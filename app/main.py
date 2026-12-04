@@ -274,7 +274,7 @@ def part_patch(pid:int,body:s.PartPatch,db:Session=Depends(db_session),u=Depends
     target=body.status or p.status
     if target in ('recommended','requested','cancelled') and (body.payment=='paid' or body.actual is not None): raise HTTPException(422,'Оплату и фактическую стоимость указывают после согласования')
     if target=='cancelled' and p.payment=='paid': raise HTTPException(422,'Нельзя отменить оплаченную закупку без урегулирования оплаты')
-    if get(db,Order,p.order_id).status in ('issued','cancelled') and target in ('approved','purchased') and target!=p.status: raise HTTPException(422,'Ремонт закрыт')
+    if get(db,Order,p.order_id).status in ('issued','cancelled') and target in ('approved','ordered','purchased') and target!=p.status: raise HTTPException(422,'Ремонт закрыт')
     if body.status is not None and body.status!=p.status:
         if body.status not in PART_TRANSITIONS[p.status]: raise HTTPException(422,'Недопустимый переход закупки')
         if body.status=='approved' and not can(u,'pricing'): raise HTTPException(403,'Согласование доступно руководителю')

@@ -41,18 +41,18 @@ def main():
                     expect(page.get_by_role('heading',name='Обзор работы')).to_be_visible();page.locator('.sidebar').get_by_text('Заявки',exact=True).click();expect(page.get_by_role('heading',name='Заявки')).to_be_visible();expect(page.locator('.ag-root')).to_be_visible()
                     page.get_by_role('button',name='Новая заявка',exact=True).click();page.get_by_label('Телефон',exact=True).fill('89000000001');page.get_by_label('Клиент',exact=True).fill('Тестовый клиент');page.get_by_label('Модель / описание').fill('Чёрный системный блок');page.get_by_label('Неисправность со слов клиента').fill('Гудит');page.get_by_label('Серийный номер / IMEI').fill('SC-TEST-582')
                     if os.getenv('UI_SCREENSHOTS'):
-                        output=Path(os.environ['UI_SCREENSHOTS']);output.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(output/'intake.png'),full_page=True)
+                        output=Path(os.environ['UI_SCREENSHOTS']);output.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(output/'intake.png'),animations='disabled')
                     page.get_by_role('button',name='Принять',exact=True).click();expect(page.get_by_text('Заявка №000001 принята')).to_be_visible()
                     # Print page (without auto print to avoid modal in automation).
                     href=page.get_by_role('link',name='Печать квитанции').get_attribute('href');doc=ctx.new_page();doc.goto(origin+href.split('?')[0]);expect(doc.get_by_text('Чёрный системный блок',exact=False)).to_be_visible();doc.emulate_media(media='print');assert doc.pdf(format='A4').startswith(b'%PDF');doc.close()
                     page.get_by_role('button',name='Открыть заявку').click();expect(page.get_by_role('heading',name='#000001 · Чёрный системный блок')).to_be_visible()
                     page.get_by_label('Диагностика',exact=True).fill('Шум вентилятора');page.get_by_role('button',name='Сохранить',exact=True).click();expect(page.get_by_role('button',name='Сохранить',exact=True)).to_be_disabled()
-                    page.get_by_role('tab',name='Смета (0)').click();page.get_by_label('Название',exact=True).fill('Чистка');page.get_by_label('Цена, ₽',exact=True).fill('1200');page.get_by_role('button',name='Добавить',exact=True).last.click();expect(page.get_by_text('Чистка',exact=True)).to_be_visible()
+                    page.get_by_role('tab',name='Смета (0)').click();page.get_by_label('Название',exact=True).fill('Чистка');page.get_by_label('Цена, ₽',exact=True).fill('1200');page.get_by_role('button',name='Добавить',exact=True).last.click();expect(page.get_by_role('cell',name='Чистка',exact=True)).to_be_visible()
                     
-                    if os.getenv('UI_SCREENSHOTS'): page.screenshot(path=str(output/'estimate.png'),full_page=True)
+                    if os.getenv('UI_SCREENSHOTS'): page.screenshot(path=str(output/'estimate.png'),animations='disabled')
                     page.get_by_role('tab',name='Запчасти (0)').click();page.get_by_label('Запчасть',exact=True).fill('Вентилятор');page.get_by_label('Ожидаемая цена, ₽').fill('300');page.get_by_role('button',name='Рекомендовать',exact=True).click();expect(page.get_by_text('Вентилятор × 1')).to_be_visible();expect(page.get_by_text('Рекомендовано',exact=True)).to_be_visible();page.get_by_role('button',name='Отправить в закупки',exact=True).click();expect(page.get_by_text('Запрошено',exact=True)).to_be_visible()
                     
-                    if os.getenv('UI_SCREENSHOTS'): page.screenshot(path=str(output/'order-parts.png'),full_page=True)
+                    if os.getenv('UI_SCREENSHOTS'): page.screenshot(path=str(output/'order-parts.png'),animations='disabled')
                     page.get_by_role('tab',name='Документы (1)').click();page.get_by_role('button',name='Смета ремонта',exact=True).click();expect(page.get_by_role('tab',name='Документы (2)')).to_be_visible()
                     if os.getenv('UI_SCREENSHOTS'):
                         output=Path(os.environ['UI_SCREENSHOTS']);output.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(output/'order-detail.png'),full_page=True)
@@ -91,7 +91,10 @@ def main():
                     me=ctx.request.get(origin+'/api/me').json();headers={'X-CSRF-Token':me['csrf']}
                     assert ctx.request.post(origin+'/api/users',headers=headers,data={'login':'buyer','name':'Закупщик','password':'test-buyer-123','roles':['buyer']}).ok
                     part=ctx.request.get(origin+'/api/parts').json()[0];assert ctx.request.patch(origin+f'/api/parts/{part["id"]}',headers=headers,data={'version':part['version'],'status':'approved'}).ok
-                    mobile=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True);buyer=mobile.new_page();watch(buyer);buyer.goto(origin);buyer.get_by_label('Логин').fill('buyer');buyer.locator('input[autocomplete=current-password]').fill('test-buyer-123');buyer.get_by_role('button',name='Войти').click();expect(buyer.get_by_role('heading',name='Закупки')).to_be_visible();buyer.get_by_role('button',name='Открыть закупку').click();buyer.get_by_label('Статус',exact=True).click();buyer.get_by_role('option',name='Куплено').click();buyer.get_by_label('Фактическая стоимость, ₽').fill('320');buyer.get_by_role('button',name='Сохранить',exact=True).click();buyer.get_by_label('Состояние закупки').click();buyer.get_by_role('option',name='Куплено',exact=True).click();expect(buyer.get_by_text('Куплено',exact=True).last).to_be_visible();assert not errors,errors
+                    mobile=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True);buyer=mobile.new_page();watch(buyer);buyer.goto(origin);buyer.get_by_label('Логин').fill('buyer');buyer.locator('input[autocomplete=current-password]').fill('test-buyer-123');buyer.get_by_role('button',name='Войти').click();expect(buyer.get_by_role('heading',name='Закупки')).to_be_visible();
+                    if os.getenv('UI_SCREENSHOTS'): buyer.screenshot(path=str(output/'buyer-active.png'),animations='disabled')
+                    assert buyer.locator('body').evaluate('(b)=>b.scrollWidth<=window.innerWidth+1')
+                    buyer.get_by_role('button',name='Открыть закупку').click();buyer.get_by_label('Статус',exact=True).click();buyer.get_by_role('option',name='Заказано',exact=True).click();buyer.get_by_role('button',name='Сохранить',exact=True).click();expect(buyer.get_by_text('Заказано',exact=True).last).to_be_visible();buyer.get_by_role('button',name='Куплено',exact=True).click();buyer.get_by_label('Фактическая стоимость, ₽').fill('320');buyer.get_by_label('Оплачено',exact=True).check();buyer.get_by_role('button',name='Сохранить',exact=True).click();buyer.get_by_label('Состояние закупки').click();buyer.get_by_role('option',name='Куплено',exact=True).click();expect(buyer.get_by_text('Куплено',exact=True).last).to_be_visible();assert not errors,errors
                     if os.getenv('UI_SCREENSHOTS'):
                         output=Path(os.environ['UI_SCREENSHOTS']);output.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(output/'order.png'),full_page=True);buyer.screenshot(path=str(output/'buyer.png'),full_page=True)
                     if os.getenv('UI_SCREENSHOTS'):
@@ -108,7 +111,7 @@ def main():
                         capture('journal-populated')
                         page.locator('.ag-root').get_by_text('HP LaserJet Pro M404',exact=True).click()
                         expect(page.get_by_role('heading',name='HP LaserJet Pro M404',exact=False)).to_be_visible();capture('order-work-populated')
-                        page.get_by_role('tab',name='Смета (1)').click();expect(page.get_by_text('Профилактическая чистка',exact=True).first).to_be_visible();capture('order-estimate-populated')
+                        page.get_by_role('tab',name='Смета (1)').click();expect(page.get_by_role('cell',name='Профилактическая чистка',exact=True)).to_be_visible();capture('order-estimate-populated')
                         page.get_by_role('tab',name='История').click();expect(page.get_by_text('История заявки',exact=True)).to_be_visible();capture('order-history')
                         page.get_by_role('button',name='Закрыть',exact=True).click()
                         views=[('Обзор','overview','Последние заявки'),('Клиенты','clients','Демо · Алексей'),('Закупки','parts','Разъём питания'),('Прайс-лист','pricing','Заправка картриджа'),('Коммерческая политика','rules','Комплект с бумагой'),('Отчёты','reports','Распределение заявок'),('Организация','settings','Реквизиты организации'),('Сотрудники','users','Закупщик')]

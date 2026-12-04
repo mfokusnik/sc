@@ -58,3 +58,20 @@ def test_staff_roles_and_session_revocation(env):
     ok(a.patch(base,json={'version':o['version'],'assignee_id':None}))
     ok(a.patch(f'/api/users/{uid}',json=change)); assert e.get('/api/me').status_code==401
     assert ok(make('engineer').get('/api/me'))['user']['roles']==['reception']
+
+
+def test_ordered_and_paid_are_independent(env):
+    make,_=env; admin,eng,buyer=[make(r) for r in ('admin','engineer','buyer')]
+    o=intake(eng)['order']; base=f'/api/orders/{o["id"]}'
+    o=ok(eng.post(base+'/parts',json={'version':o['version'],'title':'Кабель','qty':2,'estimated':20000}),201)
+    p=o['parts'][0]; path=f'/api/parts/{p["id"]}'
+    assert buyer.patch(path,json={'version':p['version'],'status':'ordered'}).status_code==422
+    p=ok(admin.patch(path,json={'version':p['version'],'status':'approved'}))
+    p=ok(buyer.patch(path,json={'version':p['version'],'status':'ordered','payment':'paid','supplier':'Поставщик'}))
+    assert p['actual'] is None and p['payment']=='paid' and p['status']=='ordered'
+    assert buyer.patch(path,json={'version':p['version'],'status':'cancelled'}).status_code==422
+    assert buyer.patch(path,json={'version':p['version'],'status':'purchased'}).status_code==422
+    p=ok(buyer.patch(path,json={'version':p['version'],'status':'purchased','actual':19000}))
+    assert p['payment']=='paid'
+    p=ok(buyer.patch(path,json={'version':p['version'],'status':'delivered'}))
+    assert ok(eng.get(base))['parts'][0]['status']=='delivered'

@@ -9,8 +9,8 @@ from .security import sha
 CATEGORIES={'pc':'Компьютер','laptop':'Ноутбук','phone':'Телефон','tablet':'Планшет','printer':'Принтер','cartridge':'Картридж','other':'Другое'}
 STATUSES={'received':'Принято','diagnostics':'Диагностика','approval':'Согласование','repair':'В ремонте','waiting_parts':'Ждёт запчасти','ready':'Готово','issued':'Выдано','cancelled':'Отказ'}
 TRANSITIONS={'received':['diagnostics','cancelled'],'diagnostics':['approval','repair','waiting_parts','ready','cancelled'],'approval':['repair','waiting_parts','ready','cancelled'],'repair':['waiting_parts','approval','ready','cancelled'],'waiting_parts':['repair','diagnostics','cancelled'],'ready':['issued','repair'],'issued':[],'cancelled':[]}
-PART_STATUSES={'recommended':'Рекомендовано','requested':'Запрошено','approved':'Согласовано','purchased':'Куплено','delivered':'Доставлено','cancelled':'Отменено'}
-PART_TRANSITIONS={'recommended':['requested','cancelled'],'requested':['approved','cancelled'],'approved':['purchased','cancelled'],'purchased':['delivered'],'delivered':[],'cancelled':[]}
+PART_STATUSES={'recommended':'Рекомендовано','requested':'Запрошено','approved':'Согласовано','ordered':'Заказано','purchased':'Куплено','delivered':'Доставлено','cancelled':'Отменено'}
+PART_TRANSITIONS={'recommended':['requested','cancelled'],'requested':['approved','cancelled'],'approved':['ordered','purchased','cancelled'],'ordered':['purchased','cancelled'],'purchased':['delivered'],'delivered':[],'cancelled':[]}
 DOC_KINDS={'intake':'Квитанция о приёме','estimate':'Смета ремонта','completion':'Акт выполненных работ'}
 
 def phone_key(s):
