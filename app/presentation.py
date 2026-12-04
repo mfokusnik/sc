@@ -15,15 +15,17 @@ def part_dict(p): return fields(p,'id','order_id','title','qty','note','status',
 def doc_dict(d): return fields(d,'id','order_id','kind','revision','digest','created_at')
 def attachment_dict(a): return fields(a,'id','order_id','document_id','kind','digest','mime','created_at')
 def line_dict(x,u):
-    d=fields(x,'id','price_item_id','title','qty','unit_price','discount','rule_id','rule_revision'); d['total']=x.qty*x.unit_price-x.discount
+    d=fields(x,'id','price_item_id','title','qty','unit_price','discount','rule_id','rule_revision','warranty_months'); d['total']=x.qty*x.unit_price-x.discount
     if can(u,'pricing'): d['unit_cost']=x.unit_cost
     return d
 
 def order_dict(db,o,u,full=False):
-    d=fields(o,'id','category','device','issue','kit','condition','attributes','status','diagnosis_fee','diagnosis_conditional','diagnosis','internal_note','assignee_id','created_by','created_at','updated_at','version')
+    d=fields(o,'id','category','device','issue','kit','condition','attributes','status','diagnosis_fee','diagnosis_conditional','diagnosis','internal_note','assignee_id','created_by','created_at','updated_at','version','paid_at','paid_by','paid_total','issued_on')
     d['client']=client_dict(get(db,Client,o.client_id)); ll=lines(db,o.id); d['total']=total_for(ll)
+    d['warranty_summary']=[{'title':x.title,'months':x.warranty_months,'until':warranty_until(o.issued_on,x.warranty_months)} for x in ll if x.warranty_months is not None]
     if full:
-        d['lines']=[line_dict(x,u) for x in ll]
+        d['lines']=[{**line_dict(x,u),'warranty_until':warranty_until(o.issued_on,x.warranty_months)} for x in ll]
+        d['paid_by_name']=db.get(User,o.paid_by).name if o.paid_by else None
         d['documents']=[doc_dict(x) for x in db.scalars(select(Document).where(Document.order_id==o.id).order_by(Document.id.desc()))]
         d['attachments']=[attachment_dict(x) for x in db.scalars(select(Attachment).where(Attachment.order_id==o.id).order_by(Attachment.id.desc()))]
         d['parts']=[part_dict(x) for x in db.scalars(select(PartRequest).where(PartRequest.order_id==o.id).order_by(PartRequest.id.desc()))]

@@ -19,7 +19,7 @@ from .domain import *
 from .presentation import *
 from .documents import render
 
-app=FastAPI(title='Мастерская / Service Center',version='0.4.3',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Мастерская / Service Center',version='0.4.5',docs_url=None,redoc_url=None,openapi_url=None)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'
@@ -175,6 +175,8 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
     o=get(db,Order,oid); check_version(o,body.version); changes={}
     if body.status is not None and body.status!=o.status:
         if body.status not in TRANSITIONS[o.status]: raise HTTPException(422,'Недопустимый переход статуса')
+        if body.status=='cancelled' and o.paid_at: raise HTTPException(422,'Сначала исправьте отметку об оплате')
+        if body.status=='issued': o.issued_on=date.fromisoformat(business_date(db))
         changes['status']=[o.status,body.status]; o.status=body.status
     for k in ('diagnosis','internal_note'):
         v=getattr(body,k)
@@ -189,6 +191,32 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
         if o.assignee_id!=body.assignee_id: changes['assignee_id']=body.assignee_id; o.assignee_id=body.assignee_id
     if changes: touch(o); event(db,u,'order.updated','order',oid,changes); db.commit()
     return order_dict(db,o,u,True)
+@app.patch('/api/orders/{oid}/payment')
+def confirm_payment(oid:int,body:s.PaymentIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    o=get(db,Order,oid); check_version(o,body.version)
+    if body.paid and o.status=='cancelled': raise HTTPException(422,'Заявка отменена')
+    if body.paid == (o.paid_at is not None): return order_dict(db,o,u,True)
+    previous=o.paid_total
+    if body.paid:
+        amount=total_for(lines(db,oid))
+        if amount<=0: raise HTTPException(422,'Нет суммы к оплате')
+        o.paid_at=now(); o.paid_by=u.id; o.paid_total=amount
+    else:
+        o.paid_at=None; o.paid_by=None; o.paid_total=None
+    touch(o); event(db,u,'payment.confirmed' if body.paid else 'payment.corrected','order',oid,{'previous_total':previous,'paid_total':o.paid_total}); db.commit()
+    return order_dict(db,o,u,True)
+
+@app.patch('/api/orders/{oid}/lines/{lid}/warranty')
+def set_warranty(oid:int,lid:int,body:s.WarrantyIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    o=get(db,Order,oid); check_version(o,body.version)
+    if o.status=='cancelled': raise HTTPException(422,'Заявка отменена')
+    line=get(db,OrderLine,lid)
+    if line.order_id!=oid: raise HTTPException(404,'Позиция не найдена')
+    if line.warranty_months!=body.months:
+        before=line.warranty_months; line.warranty_months=body.months; touch(o)
+        event(db,u,'warranty.updated','order',oid,{'line_id':lid,'title':line.title,'months':[before,body.months]}); db.commit()
+    return order_dict(db,o,u,True)
+
 @app.get('/api/prices')
 def prices(q:str='',category:str='',all:bool=False,db:Session=Depends(db_session),u=Depends(require('orders'))):
     q=q.strip().casefold(); qry=select(PriceItem).order_by(PriceItem.category,PriceItem.model,PriceItem.title)
@@ -205,9 +233,12 @@ def price_update(pid:int,body:s.PriceIn,db:Session=Depends(db_session),u=Depends
     event(db,u,'price.updated','price',p.id); db.commit(); return price_dict(p,u)
 def editable(o):
     if o.status in ('issued','cancelled'): raise HTTPException(422,'Заявка закрыта')
+def price_editable(o):
+    editable(o)
+    if o.paid_at: raise HTTPException(422,'Сначала исправьте отметку об оплате')
 @app.post('/api/orders/{oid}/lines',status_code=201)
 def add_line(oid:int,body:s.LineIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
-    o=get(db,Order,oid); check_version(o,body.version); editable(o)
+    o=get(db,Order,oid); check_version(o,body.version); price_editable(o)
     if body.price_item_id is not None:
         p=get(db,PriceItem,body.price_item_id)
         if not p.active or p.category!=o.category: raise HTTPException(422,'Позиция недоступна для категории')
@@ -216,10 +247,11 @@ def add_line(oid:int,body:s.LineIn,db:Session=Depends(db_session),u=Depends(requ
         if not body.title or body.unit_price is None: raise HTTPException(422,'Укажите название и цену')
         if body.unit_cost and not can(u,'pricing'): raise HTTPException(403,'Нет права указывать себестоимость')
         x=OrderLine(order_id=oid,title=body.title,qty=body.qty,unit_price=body.unit_price,unit_cost=body.unit_cost)
+    x.warranty_months=body.warranty_months
     db.add(x); touch(o); event(db,u,'line.added','order',oid,{'title':x.title}); db.commit(); return order_dict(db,o,u,True)
 @app.delete('/api/orders/{oid}/lines/{lid}')
 def remove_line(oid:int,lid:int,version:int,db:Session=Depends(db_session),u=Depends(require('orders'))):
-    o=get(db,Order,oid); check_version(o,version); editable(o); x=get(db,OrderLine,lid)
+    o=get(db,Order,oid); check_version(o,version); price_editable(o); x=get(db,OrderLine,lid)
     if x.order_id!=oid: raise HTTPException(404,'Позиция не найдена')
     event(db,u,'line.removed','order',oid,{'title':x.title}); db.delete(x); touch(o); db.commit(); return order_dict(db,o,u,True)
 def rule_values(body,db):
@@ -244,7 +276,7 @@ def rule_update(rid:int,body:s.RulePatch,db:Session=Depends(db_session),u=Depend
     r.revision+=1; event(db,u,'rule.updated','rule',r.id,{'before':old,'after':rule_dict(r)}); db.commit(); return rule_dict(r)
 @app.post('/api/orders/{oid}/rules/{rid}')
 def apply_rule(oid:int,rid:int,body:s.Version,db:Session=Depends(db_session),u=Depends(require('orders'))):
-    o=get(db,Order,oid); check_version(o,body.version); editable(o); r=get(db,CommercialRule,rid); ll=lines(db,oid)
+    o=get(db,Order,oid); check_version(o,body.version); price_editable(o); r=get(db,CommercialRule,rid); ll=lines(db,oid)
     if not applicable(r,o.category,total_for(ll),business_date(db)) or not r.item_id or rid in {x.rule_id for x in ll}: raise HTTPException(422,'Правило недоступно')
     p=get(db,PriceItem,r.item_id)
     if not p.active or r.discount>p.price: raise HTTPException(422,'Цена изменилась. Проверьте правило в настройках')

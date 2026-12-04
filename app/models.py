@@ -1,5 +1,5 @@
-from datetime import datetime, timezone
-from sqlalchemy import String, Text, Integer, BigInteger, Boolean, DateTime, ForeignKey, JSON, UniqueConstraint, CheckConstraint, LargeBinary
+from datetime import date, datetime, timezone
+from sqlalchemy import String, Text, Integer, BigInteger, Boolean, Date, DateTime, ForeignKey, JSON, UniqueConstraint, CheckConstraint, LargeBinary
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base
 
@@ -42,6 +42,10 @@ class Order(Base):
     status: Mapped[str] = mapped_column(String(30), default='received', index=True)
     diagnosis_fee: Mapped[int] = mapped_column(BigInteger, default=0)
     diagnosis_conditional: Mapped[bool] = mapped_column(Boolean, default=True)
+    paid_at: Mapped[datetime|None] = mapped_column(DateTime, nullable=True)
+    paid_by: Mapped[int|None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    paid_total: Mapped[int|None] = mapped_column(BigInteger, nullable=True)
+    issued_on: Mapped[date|None] = mapped_column(Date, nullable=True)
     diagnosis: Mapped[str] = mapped_column(Text, default='')
     internal_note: Mapped[str] = mapped_column(Text, default='')
     assignee_id: Mapped[int|None] = mapped_column(ForeignKey('users.id'), nullable=True)
@@ -89,6 +93,7 @@ class OrderLine(Base):
     unit_price: Mapped[int] = mapped_column(BigInteger)
     unit_cost: Mapped[int] = mapped_column(BigInteger, default=0)
     discount: Mapped[int] = mapped_column(BigInteger, default=0)
+    warranty_months: Mapped[int|None] = mapped_column(Integer, nullable=True)
     rule_id: Mapped[int|None] = mapped_column(ForeignKey('commercial_rules.id'), nullable=True)
     rule_revision: Mapped[int|None] = mapped_column(Integer, nullable=True)
     __table_args__=(CheckConstraint('qty > 0'),CheckConstraint('unit_price >= 0'),CheckConstraint('discount >= 0 AND discount <= qty * unit_price'),UniqueConstraint('order_id','rule_id'),)

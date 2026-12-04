@@ -43,6 +43,10 @@ class OrderPatch(Version):
     internal_note:str|None=Field(default=None,max_length=8000)
     assignee_id:int|None=None
     serial_number:str|None=Field(default=None,max_length=160)
+class PaymentIn(Version):
+    paid:bool
+class WarrantyIn(Version):
+    months:int|None=Field(ge=1,le=1200)
 class PriceIn(Strict):
     category:Literal['pc','laptop','phone','tablet','printer','cartridge','other']
     model:str=Field(default='',max_length=160)
@@ -62,6 +66,7 @@ class LineIn(Version):
     qty:int=Field(default=1,ge=1,le=100)
     unit_price:int|None=Field(default=None,ge=0,le=100000000)
     unit_cost:int=Field(default=0,ge=0,le=100000000)
+    warranty_months:int|None=Field(default=None,ge=1,le=1200)
 class RuleIn(Strict):
     name:str=Field(min_length=1,max_length=200)
     category:Literal['','pc','laptop','phone','tablet','printer','cartridge','other']=''

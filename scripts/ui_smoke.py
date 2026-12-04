@@ -38,7 +38,7 @@ def main():
                     if os.getenv('UI_SCREENSHOTS'):
                         output=Path(os.environ['UI_SCREENSHOTS']);output.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(output/'login.png'),full_page=True)
                     page.get_by_label('Логин').fill('admin');page.locator('input[autocomplete=current-password]').fill('test-password-123');page.get_by_role('button',name='Войти').click()
-                    expect(page.get_by_role('heading',name='Обзор работы')).to_be_visible();page.locator('.sidebar').get_by_text('Заявки',exact=True).click();expect(page.get_by_role('heading',name='Заявки')).to_be_visible();expect(page.locator('.ag-root')).to_be_visible()
+                    expect(page.get_by_role('heading',name='Обзор работы')).to_be_visible();page.locator('.sidebar').get_by_text('Заявки',exact=True).click();expect(page.locator('.mantine-AppShell-main').get_by_role('heading',name='Заявки',exact=True)).to_be_visible();expect(page.locator('.ag-root')).to_be_visible()
                     page.get_by_role('button',name='Новая заявка',exact=True).click();page.get_by_label('Телефон',exact=True).fill('89000000001');page.get_by_label('Клиент',exact=True).fill('Тестовый клиент');page.get_by_label('Модель / описание').fill('Чёрный системный блок');page.get_by_label('Неисправность со слов клиента').fill('Гудит');page.get_by_label('Серийный номер / IMEI').fill('SC-TEST-582')
                     if os.getenv('UI_SCREENSHOTS'):
                         output=Path(os.environ['UI_SCREENSHOTS']);output.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(output/'intake.png'),animations='disabled')
@@ -49,6 +49,9 @@ def main():
                     page.get_by_label('Диагностика',exact=True).fill('Шум вентилятора');page.get_by_role('button',name='Сохранить',exact=True).click();expect(page.get_by_role('button',name='Сохранить',exact=True)).to_be_disabled()
                     page.get_by_role('tab',name='Смета (0)').click();page.get_by_label('Название',exact=True).fill('Чистка');page.get_by_label('Цена, ₽',exact=True).fill('1200');page.get_by_role('button',name='Добавить',exact=True).last.click();expect(page.get_by_role('cell',name='Чистка',exact=True)).to_be_visible()
                     
+                    page.get_by_role('button',name='Гарантия: Чистка',exact=True).click()
+                    page.get_by_role('menuitem',name='6 мес.',exact=True).click()
+                    expect(page.get_by_role('button',name='Гарантия: Чистка',exact=True)).to_contain_text('6 мес.')
                     if os.getenv('UI_SCREENSHOTS'): page.screenshot(path=str(output/'estimate.png'),animations='disabled')
                     page.get_by_role('tab',name='Запчасти (0)').click();page.get_by_label('Запчасть',exact=True).fill('Вентилятор');page.get_by_label('Ожидаемая цена, ₽').fill('300');page.get_by_role('button',name='Рекомендовать',exact=True).click();expect(page.get_by_text('Вентилятор × 1')).to_be_visible();expect(page.get_by_text('Рекомендовано',exact=True)).to_be_visible();page.get_by_role('button',name='Отправить в закупки',exact=True).click();expect(page.get_by_text('Запрошено',exact=True)).to_be_visible()
                     
@@ -56,9 +59,13 @@ def main():
                     page.get_by_role('tab',name='Документы (1)').click();page.get_by_role('button',name='Смета ремонта',exact=True).click();expect(page.get_by_role('tab',name='Документы (2)')).to_be_visible()
                     if os.getenv('UI_SCREENSHOTS'):
                         output=Path(os.environ['UI_SCREENSHOTS']);output.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(output/'order-detail.png'),full_page=True)
+                    page.get_by_role('tab',name='Работа',exact=True).click()
+                    page.get_by_role('button',name='Отметить оплату',exact=True).click()
+                    expect(page.get_by_role('button',name='Исправить отметку',exact=True)).to_be_visible()
+                    if os.getenv('UI_SCREENSHOTS'): page.screenshot(path=str(output/'payment.png'),animations='disabled')
                     # Journal filter and row context survive opening/closing the drawer.
                     page.get_by_role('button',name='Закрыть',exact=True).click()
-                    expect(page.get_by_role('heading',name='Заявки')).to_be_visible()
+                    expect(page.locator('.mantine-AppShell-main').get_by_role('heading',name='Заявки',exact=True)).to_be_visible()
                     page.get_by_label('Поиск заявок').fill('Чёрный')
                     expect(page.locator('.ag-root').get_by_text('Чёрный системный блок',exact=True)).to_be_visible()
                     page.locator('.ag-root').get_by_text('Чёрный системный блок',exact=True).click()
@@ -102,7 +109,7 @@ def main():
                             r=ctx.request.fetch(origin+path,method=method,headers=headers,data=data);assert r.ok,r.text();return r.json()
                         seed_review_data(call)
                         # Screens must be captured only after real data arrives. No artificial layout prototypes.
-                        page.reload();expect(page.get_by_role('heading',name='Обзор работы')).to_be_visible();page.locator('.sidebar').get_by_text('Заявки',exact=True).click();expect(page.get_by_role('heading',name='Заявки')).to_be_visible()
+                        page.reload();expect(page.get_by_role('heading',name='Обзор работы')).to_be_visible();page.locator('.sidebar').get_by_text('Заявки',exact=True).click();expect(page.locator('.mantine-AppShell-main').get_by_role('heading',name='Заявки',exact=True)).to_be_visible()
                         expect(page.locator('.ag-root').get_by_text('HP LaserJet Pro M404',exact=True)).to_be_visible()
                         def capture(name):
                             page.locator('.mantine-AppShell-main').wait_for(state='visible')

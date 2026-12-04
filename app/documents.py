@@ -28,6 +28,13 @@ def render(doc, origin, auto_print=False):
         f'<td class="num">{rub(x["unit_price"])}</td><td class="num">{rub(x["discount"])}</td>'
         f'<td class="num">{rub(x["total"])}</td></tr>' for x in s['lines']
     )
+    warranties = ''
+    if s['kind'] == 'completion':
+        warranty_rows = ''.join(f'<tr><td>{e(x["title"])}</td><td>{e(x["warranty_months"])} мес.</td><td>{e(x.get("warranty_until") or "—")}</td></tr>' for x in s['lines'] if x.get('warranty_months') is not None)
+        if warranty_rows:
+            warranties = '<section><h3>Гарантия</h3><table><thead><tr><th>Позиция</th><th>Срок</th><th>До</th></tr></thead><tbody>'+warranty_rows+'</tbody></table></section>'
+        if s.get('paid') is True and s.get('paid_total') is not None:
+            warranties += f'<p>Оплачено: {rub(s["paid_total"])}</p>'
     pricing = ''
     if s['kind'] != 'intake':
         gross = sum(x['unit_price'] * x['qty'] for x in s['lines'])
@@ -45,4 +52,4 @@ def render(doc, origin, auto_print=False):
     <div class="org"><div><h1>{e(o['name'])}</h1><div class="org-info">ИНН {e(o['inn'])} · ОГРН {e(o['ogrn'])}<br>{e(o['address'])}<br>{e(o['phone'])}</div></div><div class="qr"><img alt="QR для сотрудника" src="data:image/png;base64,{img}"><span>Скан для сотрудника</span></div></div>
     <div class="doc-heading"><h2>{e(DOC_KINDS[s['kind']])} №{s['order_id']:06d}</h2><div class="muted">Дата {e(s['issued_at'][:10])} · Версия {s['revision']}</div></div>
     <section><h3>Клиент и оборудование</h3><div class="fields">{field('Клиент',c['name'])}{field('Телефон',c['phone'])}{field('Оборудование',s['device'])}{field('Категория',s['category'])}{field('Серийный номер / IMEI',s['serial_number']) if s.get('serial_number') else ''}<div class="wide">{field('Заявленная неисправность',s['issue'])}</div>{field('Комплектация',s['kit'])}{field('Внешнее состояние',s['condition'])}</div><div class="diagnosis">{e(diag)}</div></section>
-    {diagnosis}{pricing}{terms}<div class="signatures"><div><div class="signline"></div><div class="muted">Сотрудник: {e(s['employee'])}</div></div><div><div class="signline"></div><div class="muted">Клиент: {e(c['name'])}</div></div></div><div class="footer">ID документа {doc.id} · SHA-256 снимка данных: {e(doc.digest)}</div></main>{auto}</body></html>'''
+    {diagnosis}{pricing}{warranties}{terms}<div class="signatures"><div><div class="signline"></div><div class="muted">Сотрудник: {e(s['employee'])}</div></div><div><div class="signline"></div><div class="muted">Клиент: {e(c['name'])}</div></div></div><div class="footer">ID документа {doc.id} · SHA-256 снимка данных: {e(doc.digest)}</div></main>{auto}</body></html>'''
