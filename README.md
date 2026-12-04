@@ -99,4 +99,4 @@ python scripts/ui_smoke.py      # новый UI; нужна сборка app/ui 
 
 ## Разработка
 
-Единственная основная ветка — `main`. Локальные проверки: `python -m pytest -q`, `python scripts/http_smoke.py`, `cd frontend && npm test`. GitHub Actions запускается вручную только для необходимых проверок сборки и браузера, не при каждом коммите.
+Единственная основная ветка — `main`. Локальные проверки: `python -m pytest -q`, `python scripts/http_smoke.py`, `cd frontend && npm test`. GitHub Actions выполняет сборку Docker/React, проверку запуска PostgreSQL и браузерную приёмку только вручную или при изменении конфигурации сборки и зависимостей. Локальные unit-тесты на GitHub повторно не запускаются.

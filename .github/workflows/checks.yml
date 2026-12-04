@@ -1,38 +1,53 @@
-name: Application checks
+name: Build and browser acceptance
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/checks.yml'
+      - 'Dockerfile'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - 'requirements.txt'
 permissions:
   contents: read
 concurrency:
-  group: sc-checks-${{ github.ref }}
+  group: sc-build-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  test:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      BIND_HOST: 127.0.0.1
+      APP_PORT: 9232
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: pip install -r requirements-dev.txt
-      - run: python -m pytest -q
-      - run: python scripts/http_smoke.py
-      - run: npm install --no-audit --no-fund
-        working-directory: frontend
-      - run: npm test && npm run build
-        working-directory: frontend
-      - run: cp -r frontend/dist app/ui
-      - run: playwright install --with-deps chromium
-      - run: python scripts/print_visual.py artifacts/print
-      - run: python scripts/ui_smoke.py
+      - name: Build and start actual Compose stack
+        run: |
+          python scripts/init_env.py
+          docker compose up -d --build --wait
+          curl --fail --silent http://127.0.0.1:9232/healthz
+          curl --fail --silent http://127.0.0.1:9232/api/branding
+          mkdir -p app/ui
+          docker compose cp web:/app/app/ui/. app/ui
+      - name: Browser acceptance against built frontend
+        run: |
+          pip install -r requirements-dev.txt
+          playwright install --with-deps chromium
+          python scripts/ui_smoke.py
         env:
           UI_SCREENSHOTS: artifacts/ui
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: browser-screenshots
-          path: artifacts/
+          path: artifacts/ui
+          retention-days: 3
+          if-no-files-found: ignore
+      - name: Stop test stack
+        if: always()
+        run: docker compose down -v
