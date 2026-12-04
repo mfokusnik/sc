@@ -47,3 +47,7 @@ body{color:var(--sc-ink);background:var(--sc-canvas)}
 :root{--sc-accent:var(--mantine-primary-color-filled);--sc-active:var(--mantine-primary-color-light)}
 [data-mantine-color-scheme=dark]{--sc-accent:var(--mantine-primary-color-light-color);--sc-active:var(--mantine-primary-color-light)}
 @media(max-width:48em){.topbar .mantine-ActionIcon-root,.drawer-tools .mantine-ActionIcon-root{min-width:44px;min-height:44px}.nav-item{min-height:44px}.mantine-Input-input{font-size:16px}.login-page .mantine-Button-root{min-height:44px}}
+
+/* Personal workspace: the topbar remains usable with the navigation hidden. */
+.top-profile{border-radius:50%;flex:none}.top-profile:focus-visible{outline:2px solid var(--sc-accent);outline-offset:2px}.global-results{max-height:min(56dvh,440px);overflow:auto;overscroll-behavior:contain}.search-result[data-selected=true]{background:var(--sc-active)}.global-results .search-result{width:100%;min-height:48px}.topbar .mantine-Group-root{min-width:0}
+@media(max-width:48em){.topbar .brand-mark{width:28px;height:28px;flex:none}.topbar .top-profile{min-width:40px;min-height:44px;display:grid;place-items:center}.topbar .mantine-ActionIcon-root{min-width:40px}.intake-preview{display:none}.global-results .search-result{min-height:52px}}

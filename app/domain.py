@@ -38,7 +38,7 @@ def applicable(rule,category,total,date):
 def public_snapshot(db,order,kind,revision,actor):
     c=get(db,Client,order.client_id); o=org(db)
     items=[] if kind=='intake' else [{'title':x.title,'qty':x.qty,'unit_price':x.unit_price,'discount':x.discount,'total':x.qty*x.unit_price-x.discount} for x in lines(db,order.id)]
-    return {'schema':1,'order_id':order.id,'kind':kind,'revision':revision,'issued_at':now().isoformat()+'Z','employee':actor.name,'organization':{k:getattr(o,k) for k in ('name','inn','ogrn','address','phone','terms')},'client':{'name':c.name,'phone':c.phone},'category':CATEGORIES[order.category],'device':order.device,'issue':order.issue,'kit':order.kit,'condition':order.condition,'diagnosis_fee':order.diagnosis_fee,'diagnosis_conditional':order.diagnosis_conditional,'diagnosis':order.diagnosis if kind!='intake' else '', 'lines':items,'total':sum(x['total'] for x in items)}
+    return {'schema':1,'order_id':order.id,'kind':kind,'revision':revision,'issued_at':now().isoformat()+'Z','employee':actor.name,'organization':{k:getattr(o,k) for k in ('name','inn','ogrn','address','phone','terms')},'client':{'name':c.name,'phone':c.phone},'category':CATEGORIES[order.category],'device':order.device,'serial_number':order.attributes.get('serial_number',''),'issue':order.issue,'kit':order.kit,'condition':order.condition,'diagnosis_fee':order.diagnosis_fee,'diagnosis_conditional':order.diagnosis_conditional,'diagnosis':order.diagnosis if kind!='intake' else '', 'lines':items,'total':sum(x['total'] for x in items)}
 
 def create_document(db,order,kind,actor):
     last=db.scalar(select(func.max(Document.revision)).where(Document.order_id==order.id,Document.kind==kind)) or 0

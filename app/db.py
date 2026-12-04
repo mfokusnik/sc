@@ -9,6 +9,8 @@ def make_engine(url):
     if url.startswith('sqlite'):
         @event.listens_for(engine, 'connect')
         def pragmas(conn, _):
+            # SQLite's built-in lower() does not handle Cyrillic; match PostgreSQL search semantics.
+            conn.create_function('lower', 1, lambda x: x.lower() if isinstance(x,str) else x, deterministic=True)
             conn.execute('PRAGMA foreign_keys=ON')
             conn.execute('PRAGMA busy_timeout=5000')
     return engine

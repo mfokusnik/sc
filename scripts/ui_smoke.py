@@ -34,9 +34,12 @@ def main():
                         pg.on('pageerror',lambda e:errors.append(str(e)))
                         pg.on('console',lambda m:errors.append(m.text) if m.type=='error' and ('Content Security Policy' in m.text or 'Refused to' in m.text) else None)
                     watch(page);page.goto(origin);expect(page.locator('#root')).to_have_count(1)
-                    page.get_by_label('Логин').fill('admin');page.get_by_label('Пароль',exact=True).fill('test-password-123');page.get_by_role('button',name='Войти').click()
+                    expect(page.locator('input[autocomplete=current-password]')).to_be_visible()
+                    if os.getenv('UI_SCREENSHOTS'):
+                        output=Path(os.environ['UI_SCREENSHOTS']);output.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(output/'login.png'),full_page=True)
+                    page.get_by_label('Логин').fill('admin');page.locator('input[autocomplete=current-password]').fill('test-password-123');page.get_by_role('button',name='Войти').click()
                     expect(page.get_by_role('heading',name='Обзор работы')).to_be_visible();page.locator('.sidebar').get_by_text('Заявки',exact=True).click();expect(page.get_by_role('heading',name='Заявки')).to_be_visible();expect(page.locator('.ag-root')).to_be_visible()
-                    page.get_by_role('button',name='Новая заявка',exact=True).click();page.get_by_label('Телефон',exact=True).fill('89000000001');page.get_by_label('Клиент',exact=True).fill('Тестовый клиент');page.get_by_label('Модель / описание').fill('Чёрный системный блок');page.get_by_label('Неисправность со слов клиента').fill('Гудит');
+                    page.get_by_role('button',name='Новая заявка',exact=True).click();page.get_by_label('Телефон',exact=True).fill('89000000001');page.get_by_label('Клиент',exact=True).fill('Тестовый клиент');page.get_by_label('Модель / описание').fill('Чёрный системный блок');page.get_by_label('Неисправность со слов клиента').fill('Гудит');page.get_by_label('Серийный номер / IMEI').fill('SC-TEST-582')
                     if os.getenv('UI_SCREENSHOTS'):
                         output=Path(os.environ['UI_SCREENSHOTS']);output.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(output/'intake.png'),full_page=True)
                     page.get_by_role('button',name='Принять',exact=True).click();expect(page.get_by_text('Заявка №000001 принята')).to_be_visible()
@@ -66,8 +69,11 @@ def main():
                     expect(page.get_by_label('Поиск заявок')).to_have_value('Чёрный')
                     if os.getenv('UI_SCREENSHOTS'): page.screenshot(path=str(output/'journal.png'),full_page=True)
                     page.get_by_role('button',name='Быстрый поиск').click()
-                    page.get_by_role('textbox',name='Быстрый поиск').fill('Чёрный')
-                    page.get_by_role('button',name='#000001 · Чёрный системный блок',exact=False).click()
+                    page.get_by_role('textbox',name='Быстрый поиск').fill('SC-TEST-582')
+                    expect(page.get_by_role('button',name='#000001 · Чёрный системный блок',exact=False)).to_be_visible()
+                    expect(page.get_by_role('dialog',name='Быстрый поиск').get_by_text('Тестовый клиент',exact=True)).to_be_visible()
+                    if os.getenv('UI_SCREENSHOTS'): page.screenshot(path=str(output/'global-search.png'),full_page=True)
+                    page.get_by_role('textbox',name='Быстрый поиск').press('Enter')
                     expect(page.get_by_role('heading',name='#000001 · Чёрный системный блок')).to_be_visible()
                     # Staff scan page reached from QR.
                     scan=ctx.new_page();watch(scan);scan.goto(origin+'/?scan=1');image=Path(tmp)/'paper.png';Image.new('RGB',(300,420),'white').save(image);scan.locator('input[type=file]').set_input_files(str(image));scan.get_by_role('button',name='Сохранить скан').click();expect(scan.get_by_text('Скан сохранён · #1')).to_be_visible();scan.close()
@@ -85,7 +91,7 @@ def main():
                     me=ctx.request.get(origin+'/api/me').json();headers={'X-CSRF-Token':me['csrf']}
                     assert ctx.request.post(origin+'/api/users',headers=headers,data={'login':'buyer','name':'Закупщик','password':'test-buyer-123','roles':['buyer']}).ok
                     part=ctx.request.get(origin+'/api/parts').json()[0];assert ctx.request.patch(origin+f'/api/parts/{part["id"]}',headers=headers,data={'version':part['version'],'status':'approved'}).ok
-                    mobile=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True);buyer=mobile.new_page();watch(buyer);buyer.goto(origin);buyer.get_by_label('Логин').fill('buyer');buyer.get_by_label('Пароль',exact=True).fill('test-buyer-123');buyer.get_by_role('button',name='Войти').click();expect(buyer.get_by_role('heading',name='Закупки')).to_be_visible();buyer.get_by_role('button',name='Открыть закупку').click();buyer.get_by_label('Статус',exact=True).click();buyer.get_by_role('option',name='Куплено').click();buyer.get_by_label('Фактическая стоимость, ₽').fill('320');buyer.get_by_role('button',name='Сохранить',exact=True).click();buyer.get_by_label('Состояние закупки').click();buyer.get_by_role('option',name='Куплено',exact=True).click();expect(buyer.get_by_text('Куплено',exact=True).last).to_be_visible();assert not errors,errors
+                    mobile=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True);buyer=mobile.new_page();watch(buyer);buyer.goto(origin);buyer.get_by_label('Логин').fill('buyer');buyer.locator('input[autocomplete=current-password]').fill('test-buyer-123');buyer.get_by_role('button',name='Войти').click();expect(buyer.get_by_role('heading',name='Закупки')).to_be_visible();buyer.get_by_role('button',name='Открыть закупку').click();buyer.get_by_label('Статус',exact=True).click();buyer.get_by_role('option',name='Куплено').click();buyer.get_by_label('Фактическая стоимость, ₽').fill('320');buyer.get_by_role('button',name='Сохранить',exact=True).click();buyer.get_by_label('Состояние закупки').click();buyer.get_by_role('option',name='Куплено',exact=True).click();expect(buyer.get_by_text('Куплено',exact=True).last).to_be_visible();assert not errors,errors
                     if os.getenv('UI_SCREENSHOTS'):
                         output=Path(os.environ['UI_SCREENSHOTS']);output.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(output/'order.png'),full_page=True);buyer.screenshot(path=str(output/'buyer.png'),full_page=True)
                     if os.getenv('UI_SCREENSHOTS'):
@@ -113,7 +119,10 @@ def main():
                             expect(page.get_by_role('heading',name='Обзор работы' if label=='Обзор' else label,exact=True)).to_be_visible()
                             expect(page.get_by_text(loaded,exact=True).first).to_be_visible();capture(filename)
                         page.locator('.sidebar').get_by_text('Заявки',exact=True).click();expect(page.locator('.ag-root')).to_be_visible()
-                        page.get_by_role('button',name='Тема').click();capture('journal-dark')
+                        page.get_by_role('button',name='Тема').click();page.get_by_role('menuitem',name='Тёмная').click();expect(page.locator('html')).to_have_attribute('data-mantine-color-scheme','dark');capture('journal-dark')
+                        page.get_by_role('button',name='Скрыть меню').click();expect(page.get_by_role('button',name='Показать меню')).to_be_visible();capture('journal-hidden-sidebar')
+                        page.reload();expect(page.get_by_role('button',name='Показать меню')).to_be_visible();expect(page.locator('html')).to_have_attribute('data-mantine-color-scheme','dark')
+                        page.get_by_role('button',name='Показать меню').click();page.locator('.sidebar').get_by_text('Заявки',exact=True).click()
                         page.set_viewport_size({'width':1280,'height':720});capture('journal-1280')
                     assert not errors,errors
                     browser.close();print('PASS: React desktop, AG Grid, intake, document print, estimate, procurement, scan, buyer mobile and linked client')

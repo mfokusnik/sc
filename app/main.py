@@ -19,7 +19,7 @@ from .domain import *
 from .presentation import *
 from .documents import render
 
-app=FastAPI(title='Мастерская / Service Center',version='0.4.2',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Мастерская / Service Center',version='0.4.3',docs_url=None,redoc_url=None,openapi_url=None)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'
@@ -86,21 +86,40 @@ def logout(request:Request,response:Response,db:Session=Depends(db_session),u=De
 @app.get('/api/meta')
 def meta(db:Session=Depends(db_session),u=Depends(current)):
     o=org(db); return {'categories':CATEGORIES,'statuses':STATUSES,'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name}
+def text_matches(column, q):
+    return func.lower(column).contains(q.lower(), autoescape=True)
+
+
+def search_phone(q):
+    # Letters in a serial/model must not accidentally match a phone number.
+    if re.fullmatch(r'[+\d\s().-]+', q):
+        return phone_key(q)
+    return ''
+
+
+def serial_matches(q):
+    return text_matches(Order.attributes['serial_number'].as_string(), q)
+
+
+def client_search_conditions(q):
+    conditions=[text_matches(Client.name,q)]
+    key=search_phone(q)
+    if key: conditions.append(Client.phone_key.contains(key, autoescape=True))
+    conditions.append(Client.id.in_(select(Order.client_id).where(serial_matches(q))))
+    return conditions
+
+
 @app.get('/api/clients')
 def clients(q:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
     q=q.strip()[:100]
     if not q: return []
-    pat=f'%{q}%'; key=phone_key(q); filters=[Client.name.ilike(pat)]
-    if key: filters.append(Client.phone_key.contains(key))
-    return [client_dict(c) for c in db.scalars(select(Client).where(or_(*filters)).order_by(Client.id.desc()).limit(20))]
+    return [client_dict(c) for c in db.scalars(select(Client).where(or_(*client_search_conditions(q))).order_by(Client.id.desc()).limit(20))]
 @app.get('/api/client-directory')
 def client_directory(q:str='',limit:int=50,offset:int=0,db:Session=Depends(db_session),u=Depends(require('orders'))):
     q=q.strip()[:100]; offset=max(0,offset); limit=min(100,max(1,limit))
     filters=[]
     if q:
-        conditions=[Client.name.ilike(f'%{q}%')]; key=phone_key(q)
-        if key: conditions.append(Client.phone_key.contains(key))
-        filters.append(or_(*conditions))
+        filters.append(or_(*client_search_conditions(q)))
     counts=select(Order.client_id.label('cid'),func.count(Order.id).label('orders'),func.max(Order.created_at).label('last_order')).group_by(Order.client_id).subquery()
     rows=db.execute(select(Client,counts.c.orders,counts.c.last_order).outerjoin(counts,counts.c.cid==Client.id).where(*filters).order_by(Client.id.desc()).offset(offset).limit(limit))
     return {'total':db.scalar(select(func.count(Client.id)).where(*filters)), 'items':[{**client_dict(c),'order_count':n or 0,'last_order':last} for c,n,last in rows]}
@@ -114,9 +133,9 @@ def client_history(cid:int,limit:int=50,offset:int=0,db:Session=Depends(db_sessi
 def order_search_filters(q: str):
     q=q.strip()[:100]
     if not q: return []
-    pat=f'%{q}%'; conditions=[Order.device.ilike(pat),Order.issue.ilike(pat),Client.name.ilike(pat)]
-    key=phone_key(q)
-    if key: conditions.append(Client.phone_key.contains(key))
+    conditions=[text_matches(Order.device,q),text_matches(Order.issue,q),text_matches(Client.name,q),serial_matches(q)]
+    key=search_phone(q)
+    if key: conditions.append(Client.phone_key.contains(key, autoescape=True))
     if q.lstrip('#').isdigit() and len(q.lstrip('#'))<10: conditions.append(Order.id==int(q.lstrip('#')))
     return [or_(*conditions)]
 
@@ -160,6 +179,9 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
     for k in ('diagnosis','internal_note'):
         v=getattr(body,k)
         if v is not None and v!=getattr(o,k): changes[k]='updated'; setattr(o,k,v)
+    if body.serial_number is not None and body.serial_number!=o.attributes.get('serial_number',''):
+        if o.status in ('issued','cancelled'): raise HTTPException(422,'Закрытая заявка')
+        o.attributes={**o.attributes,'serial_number':body.serial_number}; changes['serial_number']='updated'
     if 'assignee_id' in body.model_fields_set:
         if body.assignee_id is not None:
             assignee=get(db,User,body.assignee_id)
