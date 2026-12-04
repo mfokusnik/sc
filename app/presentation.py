@@ -20,10 +20,12 @@ def line_dict(x,u):
     return d
 
 def order_dict(db,o,u,full=False):
-    d=fields(o,'id','category','device','issue','kit','condition','attributes','status','diagnosis_fee','diagnosis_conditional','diagnosis','internal_note','assignee_id','created_by','created_at','updated_at','version','paid_at','paid_by','paid_total','issued_on')
+    d=fields(o,'id','category','device','issue','kit','condition','attributes','status','diagnosis_fee','diagnosis_conditional','diagnosis','internal_note','assignee_id','created_by','created_at','updated_at','version','paid_at','paid_by','paid_total','issued_on','return_order_id','warranty_decision')
     d['client']=client_dict(get(db,Client,o.client_id)); ll=lines(db,o.id); d['total']=total_for(ll)
     d['warranty_summary']=[{'title':x.title,'months':x.warranty_months,'until':warranty_until(o.issued_on,x.warranty_months)} for x in ll if x.warranty_months is not None]
     if full:
+        d['return_evidence']=o.return_evidence
+        d['warranty_returns']=[fields(x,'id','status','warranty_decision','created_at') for x in db.scalars(select(Order).where(Order.return_order_id==o.id).order_by(Order.id.desc()))]
         d['lines']=[{**line_dict(x,u),'warranty_until':warranty_until(o.issued_on,x.warranty_months)} for x in ll]
         d['paid_by_name']=db.get(User,o.paid_by).name if o.paid_by else None
         d['documents']=[doc_dict(x) for x in db.scalars(select(Document).where(Document.order_id==o.id).order_by(Document.id.desc()))]

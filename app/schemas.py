@@ -19,6 +19,8 @@ class UserUpdate(Strict):
     password:str|None=Field(default=None,min_length=12,max_length=256)
 class Intake(Strict):
     client_id:int|None=None
+    return_order_id:int|None=Field(default=None,ge=1)
+    return_line_id:int|None=Field(default=None,ge=1)
     name:str=Field(default='',max_length=200)
     phone:str=Field(default='',max_length=50)
     category:Literal['pc','laptop','phone','tablet','printer','cartridge','other']
@@ -45,6 +47,9 @@ class OrderPatch(Version):
     serial_number:str|None=Field(default=None,max_length=160)
 class PaymentIn(Version):
     paid:bool
+class WarrantyDecision(Version):
+    decision:Literal['pending','covered','not_covered']
+    note:str=Field(default='',max_length=2000)
 class WarrantyIn(Version):
     months:int|None=Field(ge=1,le=1200)
 class PriceIn(Strict):

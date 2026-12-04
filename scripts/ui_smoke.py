@@ -85,7 +85,7 @@ def main():
                     # Staff scan page reached from QR.
                     scan=ctx.new_page();watch(scan);scan.goto(origin+'/?scan=1');image=Path(tmp)/'paper.png';Image.new('RGB',(300,420),'white').save(image);scan.locator('input[type=file]').set_input_files(str(image));scan.get_by_role('button',name='Сохранить скан').click();expect(scan.get_by_text('Скан сохранён · #1')).to_be_visible();scan.close()
                     # Linked client context and repeated intake must be real routes, not static mockups.
-                    page.get_by_role('button',name='Тестовый клиент',exact=False).click()
+                    page.locator('.drawer-workspace').get_by_role('button',name='Тестовый клиент',exact=False).click()
                     expect(page.get_by_role('heading',name='История обслуживания')).to_be_visible()
                     if os.getenv('UI_SCREENSHOTS'): page.screenshot(path=str(output/'client-history.png'),full_page=True)
                     page.get_by_role('button',name='Новая заявка',exact=True).click()
@@ -96,6 +96,32 @@ def main():
                     page.get_by_role('button',name='Закрыть',exact=True).click()
                     # Seed a buyer and approve the part over the same authenticated API session.
                     me=ctx.request.get(origin+'/api/me').json();headers={'X-CSRF-Token':me['csrf']}
+                    # Finish the original repair through the real API, then accept a return through the UI.
+                    original=ctx.request.get(origin+'/api/orders/1').json()
+                    for status in ('diagnostics','repair','ready','issued'):
+                        response=ctx.request.patch(origin+'/api/orders/1',headers=headers,data={'version':original['version'],'status':status});assert response.ok,response.text();original=response.json()
+                    page.get_by_role('button',name='Быстрый поиск').click()
+                    page.get_by_role('textbox',name='Быстрый поиск').fill('SC-TEST-582')
+                    page.get_by_role('dialog',name='Быстрый поиск').get_by_role('button',name='#000001 · Чёрный системный блок',exact=False).click()
+                    drawer=page.locator('.drawer-workspace')
+                    drawer.get_by_role('button',name='Гарантийное обращение',exact=True).click()
+                    expect(drawer.get_by_role('heading',name='Гарантийное обращение',exact=True)).to_be_visible()
+                    expect(drawer.get_by_label('Клиент',exact=True)).to_have_value('Тестовый клиент')
+                    expect(drawer.get_by_label('Модель / описание')).to_have_value('Чёрный системный блок')
+                    drawer.get_by_label('Позиция исходного ремонта').click()
+                    page.get_by_role('option',name='Чистка',exact=False).click()
+                    drawer.get_by_label('Неисправность со слов клиента').fill('Повторный шум')
+                    if os.getenv('UI_SCREENSHOTS'): page.screenshot(path=str(output/'warranty-intake.png'),animations='disabled')
+                    drawer.get_by_role('button',name='Принять',exact=True).click()
+                    expect(drawer.get_by_role('heading',name='Заявка №000002 принята',exact=True)).to_be_visible()
+                    drawer.get_by_role('button',name='Открыть заявку').click()
+                    expect(drawer.get_by_role('button',name='Исходная заявка #000001',exact=True)).to_be_visible()
+                    drawer.get_by_label('Решение по гарантии').click()
+                    page.get_by_role('option',name='Гарантийный ремонт',exact=True).click()
+                    expect(drawer.get_by_label('Решение по гарантии')).to_have_value('Гарантийный ремонт')
+                    assert ctx.request.get(origin+'/api/orders/2').json()['warranty_decision']=='covered'
+                    if os.getenv('UI_SCREENSHOTS'): page.screenshot(path=str(output/'warranty-return.png'),animations='disabled')
+                    page.get_by_role('button',name='Закрыть',exact=True).click()
                     assert ctx.request.post(origin+'/api/users',headers=headers,data={'login':'buyer','name':'Закупщик','password':'test-buyer-123','roles':['buyer']}).ok
                     part=ctx.request.get(origin+'/api/parts').json()[0];assert ctx.request.patch(origin+f'/api/parts/{part["id"]}',headers=headers,data={'version':part['version'],'status':'approved'}).ok
                     mobile=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True);buyer=mobile.new_page();watch(buyer);buyer.goto(origin);buyer.get_by_label('Логин').fill('buyer');buyer.locator('input[autocomplete=current-password]').fill('test-buyer-123');buyer.get_by_role('button',name='Войти').click();expect(buyer.get_by_role('heading',name='Закупки')).to_be_visible();

@@ -19,7 +19,7 @@ from .domain import *
 from .presentation import *
 from .documents import render
 
-app=FastAPI(title='Мастерская / Service Center',version='0.4.5',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Мастерская / Service Center',version='0.4.6',docs_url=None,redoc_url=None,openapi_url=None)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'
@@ -161,12 +161,31 @@ def orders(q:str='',status:str='',assignment:str='',limit:int=100,offset:int=0,d
     return [order_dict(db,o,u) for o in db.scalars(query.order_by(Order.id.desc()).offset(max(0,offset)).limit(min(200,max(1,limit))))]
 @app.post('/api/orders',status_code=201)
 def intake(body:s.Intake,db:Session=Depends(db_session),u=Depends(require('intake'))):
+    source=None; evidence=None
+    if body.return_line_id and not body.return_order_id:
+        raise HTTPException(422,'Выберите исходную заявку')
+    if body.return_order_id:
+        source=get(db,Order,body.return_order_id)
+        if source.status!='issued': raise HTTPException(422,'Исходная заявка ещё не выдана')
+        if body.client_id!=source.client_id: raise HTTPException(422,'Клиент должен совпадать с исходной заявкой')
+        if body.category!=source.category or body.device!=source.device: raise HTTPException(422,'Оборудование должно совпадать с исходной заявкой')
+        candidates=lines(db,source.id)
+        if body.return_line_id:
+            candidates=[x for x in candidates if x.id==body.return_line_id]
+            if not candidates: raise HTTPException(422,'Позиция не относится к исходной заявке')
+        evidence={'issued_on':source.issued_on.isoformat() if source.issued_on else None,
+                  'lines':[{'id':x.id,'title':x.title,'months':x.warranty_months,'until':warranty_until(source.issued_on,x.warranty_months)} for x in candidates],
+                  'selected_line_id':body.return_line_id}
     if body.client_id: c=get(db,Client,body.client_id)
     else:
         if not body.name or len(phone_key(body.phone))<5 or len(phone_key(body.phone))>20: raise HTTPException(422,'Укажите имя и телефон клиента')
         c=Client(name=body.name,phone=body.phone,phone_key=phone_key(body.phone)); db.add(c); db.flush()
     o=Order(client_id=c.id,created_by=u.id,category=body.category,device=body.device,issue=body.issue,kit=body.kit,condition=body.condition,attributes=body.attributes,diagnosis_fee=body.diagnosis_fee if body.diagnosis_fee is not None else org(db).diagnosis_fee,diagnosis_conditional=body.diagnosis_conditional)
-    db.add(o); db.flush(); event(db,u,'order.created','order',o.id); doc=create_document(db,o,'intake',u); db.commit()
+    if source:
+        o.return_order_id=source.id; o.return_evidence=evidence; o.warranty_decision='pending'
+    db.add(o); db.flush(); event(db,u,'order.created','order',o.id)
+    if source: event(db,u,'warranty.return_created','order',o.id,{'source_order_id':source.id,'line_id':body.return_line_id})
+    doc=create_document(db,o,'intake',u); db.commit()
     return {'order':order_dict(db,o,u,True),'document_id':doc.id}
 @app.get('/api/orders/{oid}')
 def order_get(oid:int,db:Session=Depends(db_session),u=Depends(require('orders'))): return order_dict(db,get(db,Order,oid),u,True)
@@ -176,7 +195,9 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
     if body.status is not None and body.status!=o.status:
         if body.status not in TRANSITIONS[o.status]: raise HTTPException(422,'Недопустимый переход статуса')
         if body.status=='cancelled' and o.paid_at: raise HTTPException(422,'Сначала исправьте отметку об оплате')
-        if body.status=='issued': o.issued_on=date.fromisoformat(business_date(db))
+        if body.status=='issued':
+            if o.warranty_decision=='pending': raise HTTPException(422,'Укажите результат рассмотрения гарантии перед выдачей')
+            o.issued_on=date.fromisoformat(business_date(db))
         changes['status']=[o.status,body.status]; o.status=body.status
     for k in ('diagnosis','internal_note'):
         v=getattr(body,k)
@@ -191,6 +212,15 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
         if o.assignee_id!=body.assignee_id: changes['assignee_id']=body.assignee_id; o.assignee_id=body.assignee_id
     if changes: touch(o); event(db,u,'order.updated','order',oid,changes); db.commit()
     return order_dict(db,o,u,True)
+@app.patch('/api/orders/{oid}/warranty-decision')
+def warranty_decision(oid:int,body:s.WarrantyDecision,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    o=get(db,Order,oid); check_version(o,body.version)
+    if not o.return_order_id or o.status in ('issued','cancelled'): raise HTTPException(422,'Нет открытого гарантийного обращения')
+    if o.warranty_decision!=body.decision:
+        previous=o.warranty_decision; o.warranty_decision=body.decision; touch(o)
+        event(db,u,'warranty.decision','order',oid,{'previous':previous,'decision':body.decision,'note':body.note}); db.commit()
+    return order_dict(db,o,u,True)
+
 @app.patch('/api/orders/{oid}/payment')
 def confirm_payment(oid:int,body:s.PaymentIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
     o=get(db,Order,oid); check_version(o,body.version)
