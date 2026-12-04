@@ -1,0 +1,35 @@
+import io
+from PIL import Image
+from fastapi.testclient import TestClient
+from app.main import app
+
+
+def test_public_branding_and_admin_update(env):
+    client, _ = env
+    public = TestClient(app)
+    assert public.get('/api/branding').json() == {'name': 'Тестовый сервис', 'accent': 'teal', 'icon': None}
+    admin = client()
+    settings = admin.get('/api/settings').json()
+    settings.update(name='Ремонтная мастерская', accent='blue')
+    assert admin.put('/api/settings', json=settings).status_code == 200
+    assert public.get('/api/branding').json()['name'] == 'Ремонтная мастерская'
+    assert public.get('/api/branding').json()['accent'] == 'blue'
+    assert client('buyer').put('/api/settings', json=settings).status_code == 403
+    assert admin.put('/api/settings', json={**settings, 'accent': 'invalid'}).status_code == 422
+
+
+def test_icon_upload_and_reset(env):
+    client, _ = env
+    admin = client()
+    public = TestClient(app)
+    assert public.get('/favicon.ico').headers['content-type'] == 'image/svg+xml'
+    f = io.BytesIO(); Image.new('RGB',(64,32),'red').save(f,'PNG')
+    files = {'file': ('logo.png', f.getvalue(), 'image/png')}
+    assert client('engineer').put('/api/settings/icon',files=files).status_code == 403
+    assert admin.put('/api/settings/icon',files={'file':('bad.png',b'bad','image/png')}).status_code == 422
+    assert admin.put('/api/settings/icon',files=files).status_code == 200
+    assert public.get('/api/branding').json()['icon']
+    res = public.get('/favicon.ico'); assert res.headers['content-type'] == 'image/png'
+    assert Image.open(io.BytesIO(res.content)).size == (256,256)
+    assert admin.delete('/api/settings/icon').status_code == 200
+    assert public.get('/api/branding').json()['icon'] is None

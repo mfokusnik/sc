@@ -1,0 +1,38 @@
+name: Application checks
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sc-checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+      - run: python scripts/http_smoke.py
+      - run: npm install --no-audit --no-fund
+        working-directory: frontend
+      - run: npm test && npm run build
+        working-directory: frontend
+      - run: cp -r frontend/dist app/ui
+      - run: playwright install --with-deps chromium
+      - run: python scripts/print_visual.py artifacts/print
+      - run: python scripts/ui_smoke.py
+        env:
+          UI_SCREENSHOTS: artifacts/ui
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-screenshots
+          path: artifacts/

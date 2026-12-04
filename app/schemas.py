@@ -1,0 +1,101 @@
+from pydantic import BaseModel, Field, ConfigDict, field_validator
+from typing import Literal
+from datetime import date
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+class Strict(BaseModel):
+    model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
+class Login(Strict):
+    login:str=Field(min_length=1,max_length=80)
+    password:str=Field(min_length=1,max_length=256)
+class UserIn(Login):
+    name:str=Field(min_length=1,max_length=160)
+    password:str=Field(min_length=12,max_length=256)
+    roles:list[Literal['director','reception','engineer','buyer','admin']]=Field(min_length=1,max_length=5)
+class UserUpdate(Strict):
+    name:str=Field(min_length=1,max_length=160)
+    roles:list[Literal['director','reception','engineer','buyer','admin']]=Field(min_length=1,max_length=5)
+    active:bool
+    password:str|None=Field(default=None,min_length=12,max_length=256)
+class Intake(Strict):
+    client_id:int|None=None
+    name:str=Field(default='',max_length=200)
+    phone:str=Field(default='',max_length=50)
+    category:Literal['pc','laptop','phone','tablet','printer','cartridge','other']
+    device:str=Field(min_length=1,max_length=240)
+    issue:str=Field(min_length=1,max_length=4000)
+    kit:str=Field(default='',max_length=2000)
+    condition:str=Field(default='',max_length=2000)
+    attributes:dict[str,str]=Field(default_factory=dict,max_length=40)
+    diagnosis_fee:int|None=Field(default=None,ge=0,le=100000000)
+    diagnosis_conditional:bool=True
+    @field_validator('attributes')
+    @classmethod
+    def attr_size(cls,v):
+        if any(len(k)>100 or len(x)>1000 for k,x in v.items()): raise ValueError('Характеристика слишком длинная')
+        return v
+class Version(Strict): version:int=Field(ge=1)
+class OrderPatch(Version):
+    status:str|None=None
+    diagnosis:str|None=Field(default=None,max_length=8000)
+    internal_note:str|None=Field(default=None,max_length=8000)
+    assignee_id:int|None=None
+class PriceIn(Strict):
+    category:Literal['pc','laptop','phone','tablet','printer','cartridge','other']
+    model:str=Field(default='',max_length=160)
+    aliases:list[str]=Field(default_factory=list,max_length=30)
+    title:str=Field(min_length=1,max_length=200)
+    price:int=Field(ge=0,le=100000000)
+    cost:int=Field(default=0,ge=0,le=100000000)
+    active:bool=True
+    @field_validator('aliases')
+    @classmethod
+    def alias_size(cls,v):
+        if any(len(s)>160 for s in v): raise ValueError('Слишком длинный псевдоним')
+        return v
+class LineIn(Version):
+    price_item_id:int|None=None
+    title:str=Field(default='',max_length=200)
+    qty:int=Field(default=1,ge=1,le=100)
+    unit_price:int|None=Field(default=None,ge=0,le=100000000)
+    unit_cost:int=Field(default=0,ge=0,le=100000000)
+class RuleIn(Strict):
+    name:str=Field(min_length=1,max_length=200)
+    category:Literal['','pc','laptop','phone','tablet','printer','cartridge','other']=''
+    message:str=Field(min_length=1,max_length=2000)
+    starts:date|None=None
+    ends:date|None=None
+    min_total:int=Field(default=0,ge=0,le=100000000)
+    priority:int=Field(default=0,ge=-10000,le=10000)
+    active:bool=True
+    item_id:int|None=None
+    discount:int=Field(default=0,ge=0,le=100000000)
+class RulePatch(RuleIn): revision:int=Field(ge=1)
+class PartIn(Version):
+    status:Literal['recommended','requested']='requested'
+    title:str=Field(min_length=1,max_length=240)
+    qty:int=Field(default=1,ge=1,le=1000)
+    note:str=Field(default='',max_length=4000)
+    estimated:int=Field(default=0,ge=0,le=100000000)
+class PartPatch(Version):
+    status:str|None=None
+    payment:Literal['unpaid','paid']|None=None
+    actual:int|None=Field(default=None,ge=0,le=100000000)
+    supplier:str|None=Field(default=None,max_length=200)
+class OrgIn(Strict):
+    accent: Literal['teal','blue','indigo','violet','gray','orange'] = 'teal'
+    name:str=Field(min_length=1,max_length=200)
+    inn:str=Field(default='',max_length=20)
+    ogrn:str=Field(default='',max_length=20)
+    address:str=Field(default='',max_length=300)
+    phone:str=Field(default='',max_length=50)
+    terms:str=Field(default='',max_length=4000)
+    diagnosis_fee:int=Field(default=0,ge=0,le=100000000)
+    timezone:str=Field(default='Europe/Moscow',max_length=80)
+    @field_validator('timezone')
+    @classmethod
+    def tz(cls,v):
+        try: ZoneInfo(v)
+        except (ZoneInfoNotFoundError,ValueError): raise ValueError('Неизвестный часовой пояс IANA')
+        return v
+class DocIn(Version): kind:Literal['intake','estimate','completion']

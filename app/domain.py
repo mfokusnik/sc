@@ -1,0 +1,48 @@
+import re, json
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+from sqlalchemy import select, func
+from fastapi import HTTPException
+from .models import *
+from .security import sha
+
+CATEGORIES={'pc':'Компьютер','laptop':'Ноутбук','phone':'Телефон','tablet':'Планшет','printer':'Принтер','cartridge':'Картридж','other':'Другое'}
+STATUSES={'received':'Принято','diagnostics':'Диагностика','approval':'Согласование','repair':'В ремонте','waiting_parts':'Ждёт запчасти','ready':'Готово','issued':'Выдано','cancelled':'Отказ'}
+TRANSITIONS={'received':['diagnostics','cancelled'],'diagnostics':['approval','repair','waiting_parts','ready','cancelled'],'approval':['repair','waiting_parts','ready','cancelled'],'repair':['waiting_parts','approval','ready','cancelled'],'waiting_parts':['repair','diagnostics','cancelled'],'ready':['issued','repair'],'issued':[],'cancelled':[]}
+PART_STATUSES={'recommended':'Рекомендовано','requested':'Запрошено','approved':'Согласовано','purchased':'Куплено','delivered':'Доставлено','cancelled':'Отменено'}
+PART_TRANSITIONS={'recommended':['requested','cancelled'],'requested':['approved','cancelled'],'approved':['purchased','cancelled'],'purchased':['delivered'],'delivered':[],'cancelled':[]}
+DOC_KINDS={'intake':'Квитанция о приёме','estimate':'Смета ремонта','completion':'Акт выполненных работ'}
+
+def phone_key(s):
+    digits=re.sub(r'\D','',s)
+    if len(digits)==11 and digits.startswith('8'): digits='7'+digits[1:]
+    return digits
+
+def get(db,cls,id):
+    item=db.get(cls,id)
+    if item is None: raise HTTPException(404,'Запись не найдена')
+    return item
+
+def event(db,user,kind,entity,id,detail=None): db.add(AuditEvent(user_id=user.id,kind=kind,entity=entity,entity_id=id,detail=detail or {}))
+def check_version(obj,version):
+    if obj.version!=version: raise HTTPException(409,'Запись уже изменена другим сотрудником. Обновите данные.')
+def touch(order): order.updated_at=now(); order.version+=1
+
+def org(db): return get(db,Organization,1)
+def business_date(db): return datetime.now(timezone.utc).astimezone(ZoneInfo(org(db).timezone)).date().isoformat()
+def lines(db,oid): return list(db.scalars(select(OrderLine).where(OrderLine.order_id==oid).order_by(OrderLine.id)))
+def total_for(items): return sum(x.qty*x.unit_price-x.discount for x in items)
+def applicable(rule,category,total,date):
+    return rule.active and (not rule.category or rule.category==category) and (not rule.starts or rule.starts<=date) and (not rule.ends or rule.ends>=date) and total>=rule.min_total
+
+def public_snapshot(db,order,kind,revision,actor):
+    c=get(db,Client,order.client_id); o=org(db)
+    items=[] if kind=='intake' else [{'title':x.title,'qty':x.qty,'unit_price':x.unit_price,'discount':x.discount,'total':x.qty*x.unit_price-x.discount} for x in lines(db,order.id)]
+    return {'schema':1,'order_id':order.id,'kind':kind,'revision':revision,'issued_at':now().isoformat()+'Z','employee':actor.name,'organization':{k:getattr(o,k) for k in ('name','inn','ogrn','address','phone','terms')},'client':{'name':c.name,'phone':c.phone},'category':CATEGORIES[order.category],'device':order.device,'issue':order.issue,'kit':order.kit,'condition':order.condition,'diagnosis_fee':order.diagnosis_fee,'diagnosis_conditional':order.diagnosis_conditional,'diagnosis':order.diagnosis if kind!='intake' else '', 'lines':items,'total':sum(x['total'] for x in items)}
+
+def create_document(db,order,kind,actor):
+    last=db.scalar(select(func.max(Document.revision)).where(Document.order_id==order.id,Document.kind==kind)) or 0
+    snap=public_snapshot(db,order,kind,last+1,actor)
+    digest=sha(json.dumps(snap,ensure_ascii=False,sort_keys=True,separators=(',',':')))
+    doc=Document(order_id=order.id,kind=kind,revision=last+1,snapshot=snap,digest=digest,created_by=actor.id)
+    db.add(doc); db.flush(); event(db,actor,'document.created','document',doc.id,{'order_id':order.id,'kind':kind,'revision':doc.revision}); return doc

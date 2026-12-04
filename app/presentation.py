@@ -1,0 +1,34 @@
+from sqlalchemy import select
+from .models import *
+from .domain import *
+from .security import can
+
+def fields(obj,*names): return {n:getattr(obj,n) for n in names}
+def user_dict(u): return fields(u,'id','login','name','roles','active')
+def client_dict(c): return fields(c,'id','name','phone')
+def price_dict(p,user):
+    d=fields(p,'id','category','model','aliases','title','price','active')
+    if can(user,'pricing'): d['cost']=p.cost
+    return d
+def rule_dict(r): return fields(r,'id','name','category','message','starts','ends','min_total','priority','active','revision','item_id','discount')
+def part_dict(p): return fields(p,'id','order_id','title','qty','note','status','payment','estimated','actual','supplier','version','created_at')
+def doc_dict(d): return fields(d,'id','order_id','kind','revision','digest','created_at')
+def attachment_dict(a): return fields(a,'id','order_id','document_id','kind','digest','mime','created_at')
+def line_dict(x,u):
+    d=fields(x,'id','price_item_id','title','qty','unit_price','discount','rule_id','rule_revision'); d['total']=x.qty*x.unit_price-x.discount
+    if can(u,'pricing'): d['unit_cost']=x.unit_cost
+    return d
+
+def order_dict(db,o,u,full=False):
+    d=fields(o,'id','category','device','issue','kit','condition','attributes','status','diagnosis_fee','diagnosis_conditional','diagnosis','internal_note','assignee_id','created_by','created_at','updated_at','version')
+    d['client']=client_dict(get(db,Client,o.client_id)); ll=lines(db,o.id); d['total']=total_for(ll)
+    if full:
+        d['lines']=[line_dict(x,u) for x in ll]
+        d['documents']=[doc_dict(x) for x in db.scalars(select(Document).where(Document.order_id==o.id).order_by(Document.id.desc()))]
+        d['attachments']=[attachment_dict(x) for x in db.scalars(select(Attachment).where(Attachment.order_id==o.id).order_by(Attachment.id.desc()))]
+        d['parts']=[part_dict(x) for x in db.scalars(select(PartRequest).where(PartRequest.order_id==o.id).order_by(PartRequest.id.desc()))]
+        used={x.rule_id for x in ll}; date=business_date(db)
+        d['suggestions']=[rule_dict(r) for r in db.scalars(select(CommercialRule).order_by(CommercialRule.priority.desc(),CommercialRule.id)) if r.id not in used and applicable(r,o.category,d['total'],date) and (r.item_id is None or (db.get(PriceItem,r.item_id) and db.get(PriceItem,r.item_id).active))]
+        d['next_statuses']=TRANSITIONS[o.status]
+        d['history']=[fields(a,'id','kind','detail','created_at','user_id') for a in db.scalars(select(AuditEvent).where(AuditEvent.entity=='order',AuditEvent.entity_id==o.id).order_by(AuditEvent.id.desc()).limit(100))]
+    return d

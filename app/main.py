@@ -1,0 +1,385 @@
+import asyncio, io, json, re, secrets, time
+from collections import defaultdict
+from pathlib import Path
+from urllib.parse import urlsplit
+from fastapi import FastAPI, Depends, Request, Response, HTTPException, UploadFile, File, Form, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select, or_, func, delete
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.exc import StaleDataError
+from sqlalchemy.orm import Session
+from PIL import Image, UnidentifiedImageError
+from . import schemas as s
+from .config import settings
+from .db import db_session, SessionLocal
+from .models import *
+from .security import *
+from .domain import *
+from .presentation import *
+from .documents import render
+
+app=FastAPI(title='Мастерская / Service Center',version='0.4.2',docs_url=None,redoc_url=None,openapi_url=None)
+STATIC=Path(__file__).parent/'static'
+app.mount('/static',StaticFiles(directory=STATIC),name='static')
+UI=Path(__file__).parent/'ui'
+if (UI/'index.html').is_file(): app.mount('/ui',StaticFiles(directory=UI),name='ui')
+
+@app.middleware('http')
+async def security_headers(request, call_next):
+    if request.method not in ('GET','HEAD','OPTIONS'):
+        origin=request.headers.get('origin')
+        if origin and origin.rstrip('/')!=str(request.base_url).rstrip('/'):
+            return JSONResponse({'detail':'Недопустимый источник запроса'},403)
+        if request.headers.get('sec-fetch-site')=='cross-site': return JSONResponse({'detail':'Недопустимый источник запроса'},403)
+    res=await call_next(request)
+    res.headers['X-Content-Type-Options']='nosniff'; res.headers['X-Frame-Options']='DENY'; res.headers['Referrer-Policy']='same-origin'
+    if not request.url.path.startswith('/static/'): res.headers['Cache-Control']='no-store'
+    if not request.url.path.startswith('/print/'):
+        # Mantine and AG Grid generate styles at runtime. No inline scripts or eval.
+        style="'self' 'unsafe-inline'" if request.url.path=='/' and (UI/'index.html').is_file() or request.url.path.startswith('/ui/') else "'self'"
+        res.headers['Content-Security-Policy']=f"default-src 'self'; script-src 'self'; style-src {style}; img-src 'self' blob: data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    else: res.headers['Content-Security-Policy']="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; base-uri 'none'"
+    return res
+
+@app.exception_handler(StaleDataError)
+@app.exception_handler(IntegrityError)
+async def conflict(request,exc): return JSONResponse({'detail':'Конфликт данных. Обновите страницу и повторите действие.'},409)
+
+@app.get('/',include_in_schema=False)
+def index():
+    return FileResponse(UI/'index.html' if (UI/'index.html').is_file() else STATIC/'index.html')
+
+@app.get('/legacy',include_in_schema=False)
+def legacy(): return FileResponse(STATIC/'index.html')
+@app.get('/healthz')
+def health(db:Session=Depends(db_session)):
+    db.execute(select(1)); return {'status':'ok'}
+
+attempts=defaultdict(list)
+@app.post('/api/login')
+def login(body:s.Login,request:Request,response:Response,db:Session=Depends(db_session)):
+    key=request.client.host if request.client else 'unknown'; t=time.monotonic()
+    # Local single-worker mitigation; reverse-proxy rate limits required for Internet exposure.
+    if len(attempts)>2000:
+        for k in list(attempts):
+            if not any(t-a<60 for a in attempts[k]): attempts.pop(k,None)
+        if len(attempts)>2000: raise HTTPException(429,'Попробуйте позже')
+    attempts[key]=[a for a in attempts[key] if t-a<60]
+    if len(attempts[key])>=15: raise HTTPException(429,'Слишком много попыток входа')
+    attempts[key].append(t)
+    u=db.scalar(select(User).where(User.login==body.login.lower()))
+    valid=verify(body.password,u.password_hash if u else DUMMY_HASH)
+    if not u or not valid or not u.active: raise HTTPException(401,'Неверный логин или пароль')
+    old=request.cookies.get(COOKIE)
+    if old: db.execute(delete(LoginSession).where(LoginSession.token_hash==sha(old)))
+    db.execute(delete(LoginSession).where(LoginSession.expires_at<=now()))
+    token,session=new_session(db,u,settings.session_hours); event(db,u,'login','user',u.id); db.commit()
+    response.set_cookie(COOKIE,token,httponly=True,secure=settings.cookie_secure,samesite='strict',max_age=settings.session_hours*3600,path='/')
+    return {'user':user_dict(u),'csrf':session.csrf}
+@app.get('/api/me')
+def me(request:Request,db:Session=Depends(db_session),u=Depends(current)):
+    _,session=resolve(db,request.cookies.get(COOKIE)); return {'user':user_dict(u),'csrf':session.csrf,'permissions':[p for p in PERMISSIONS if can(u,p)]}
+@app.post('/api/logout')
+def logout(request:Request,response:Response,db:Session=Depends(db_session),u=Depends(current)):
+    db.execute(delete(LoginSession).where(LoginSession.token_hash==sha(request.cookies[COOKIE]))); db.commit(); response.delete_cookie(COOKIE,path='/'); return {'ok':True}
+@app.get('/api/meta')
+def meta(db:Session=Depends(db_session),u=Depends(current)):
+    o=org(db); return {'categories':CATEGORIES,'statuses':STATUSES,'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name}
+@app.get('/api/clients')
+def clients(q:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
+    q=q.strip()[:100]
+    if not q: return []
+    pat=f'%{q}%'; key=phone_key(q); filters=[Client.name.ilike(pat)]
+    if key: filters.append(Client.phone_key.contains(key))
+    return [client_dict(c) for c in db.scalars(select(Client).where(or_(*filters)).order_by(Client.id.desc()).limit(20))]
+@app.get('/api/client-directory')
+def client_directory(q:str='',limit:int=50,offset:int=0,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    q=q.strip()[:100]; offset=max(0,offset); limit=min(100,max(1,limit))
+    filters=[]
+    if q:
+        conditions=[Client.name.ilike(f'%{q}%')]; key=phone_key(q)
+        if key: conditions.append(Client.phone_key.contains(key))
+        filters.append(or_(*conditions))
+    counts=select(Order.client_id.label('cid'),func.count(Order.id).label('orders'),func.max(Order.created_at).label('last_order')).group_by(Order.client_id).subquery()
+    rows=db.execute(select(Client,counts.c.orders,counts.c.last_order).outerjoin(counts,counts.c.cid==Client.id).where(*filters).order_by(Client.id.desc()).offset(offset).limit(limit))
+    return {'total':db.scalar(select(func.count(Client.id)).where(*filters)), 'items':[{**client_dict(c),'order_count':n or 0,'last_order':last} for c,n,last in rows]}
+
+@app.get('/api/client-directory/{cid}')
+def client_history(cid:int,limit:int=50,offset:int=0,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    c=get(db,Client,cid); limit=min(100,max(1,limit)); offset=max(0,offset)
+    query=select(Order).where(Order.client_id==cid)
+    return {'client':client_dict(c),'total':db.scalar(select(func.count(Order.id)).where(Order.client_id==cid)), 'orders':[order_dict(db,o,u) for o in db.scalars(query.order_by(Order.id.desc()).offset(offset).limit(limit))]}
+
+def order_search_filters(q: str):
+    q=q.strip()[:100]
+    if not q: return []
+    pat=f'%{q}%'; conditions=[Order.device.ilike(pat),Order.issue.ilike(pat),Client.name.ilike(pat)]
+    key=phone_key(q)
+    if key: conditions.append(Client.phone_key.contains(key))
+    if q.lstrip('#').isdigit() and len(q.lstrip('#'))<10: conditions.append(Order.id==int(q.lstrip('#')))
+    return [or_(*conditions)]
+
+def assignment_filters(assignment,u):
+    if assignment=='mine': return [Order.assignee_id==u.id]
+    if assignment=='unassigned': return [Order.assignee_id.is_(None)]
+    if assignment: raise HTTPException(422,'Неизвестный фильтр исполнителя')
+    return []
+
+@app.get('/api/order-summary')
+def order_summary(q:str='',assignment:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
+    counts=dict.fromkeys(STATUSES,0)
+    rows=db.execute(select(Order.status,func.count(Order.id)).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u)).group_by(Order.status))
+    counts.update(dict(rows.all()))
+    return counts
+
+@app.get('/api/orders')
+def orders(q:str='',status:str='',assignment:str='',limit:int=100,offset:int=0,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    query=select(Order).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u))
+    if status:
+        if status not in STATUSES: raise HTTPException(422,'Неизвестный статус')
+        query=query.where(Order.status==status)
+    return [order_dict(db,o,u) for o in db.scalars(query.order_by(Order.id.desc()).offset(max(0,offset)).limit(min(200,max(1,limit))))]
+@app.post('/api/orders',status_code=201)
+def intake(body:s.Intake,db:Session=Depends(db_session),u=Depends(require('intake'))):
+    if body.client_id: c=get(db,Client,body.client_id)
+    else:
+        if not body.name or len(phone_key(body.phone))<5 or len(phone_key(body.phone))>20: raise HTTPException(422,'Укажите имя и телефон клиента')
+        c=Client(name=body.name,phone=body.phone,phone_key=phone_key(body.phone)); db.add(c); db.flush()
+    o=Order(client_id=c.id,created_by=u.id,category=body.category,device=body.device,issue=body.issue,kit=body.kit,condition=body.condition,attributes=body.attributes,diagnosis_fee=body.diagnosis_fee if body.diagnosis_fee is not None else org(db).diagnosis_fee,diagnosis_conditional=body.diagnosis_conditional)
+    db.add(o); db.flush(); event(db,u,'order.created','order',o.id); doc=create_document(db,o,'intake',u); db.commit()
+    return {'order':order_dict(db,o,u,True),'document_id':doc.id}
+@app.get('/api/orders/{oid}')
+def order_get(oid:int,db:Session=Depends(db_session),u=Depends(require('orders'))): return order_dict(db,get(db,Order,oid),u,True)
+@app.patch('/api/orders/{oid}')
+def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    o=get(db,Order,oid); check_version(o,body.version); changes={}
+    if body.status is not None and body.status!=o.status:
+        if body.status not in TRANSITIONS[o.status]: raise HTTPException(422,'Недопустимый переход статуса')
+        changes['status']=[o.status,body.status]; o.status=body.status
+    for k in ('diagnosis','internal_note'):
+        v=getattr(body,k)
+        if v is not None and v!=getattr(o,k): changes[k]='updated'; setattr(o,k,v)
+    if 'assignee_id' in body.model_fields_set:
+        if body.assignee_id is not None:
+            assignee=get(db,User,body.assignee_id)
+            if not assignee.active or 'engineer' not in assignee.roles: raise HTTPException(422,'Назначьте активного инженера')
+        if o.assignee_id!=body.assignee_id: changes['assignee_id']=body.assignee_id; o.assignee_id=body.assignee_id
+    if changes: touch(o); event(db,u,'order.updated','order',oid,changes); db.commit()
+    return order_dict(db,o,u,True)
+@app.get('/api/prices')
+def prices(q:str='',category:str='',all:bool=False,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    q=q.strip().casefold(); qry=select(PriceItem).order_by(PriceItem.category,PriceItem.model,PriceItem.title)
+    if category: qry=qry.where(PriceItem.category==category)
+    if not (all and can(u,'pricing')): qry=qry.where(PriceItem.active==True)
+    return [price_dict(p,u) for p in db.scalars(qry) if not q or q in ' '.join([p.model,p.title,*p.aliases]).casefold()][:500]
+@app.post('/api/prices',status_code=201)
+def price_create(body:s.PriceIn,db:Session=Depends(db_session),u=Depends(require('pricing'))):
+    p=PriceItem(**body.model_dump()); db.add(p); db.flush(); event(db,u,'price.created','price',p.id); db.commit(); return price_dict(p,u)
+@app.put('/api/prices/{pid}')
+def price_update(pid:int,body:s.PriceIn,db:Session=Depends(db_session),u=Depends(require('pricing'))):
+    p=get(db,PriceItem,pid)
+    for k,v in body.model_dump().items(): setattr(p,k,v)
+    event(db,u,'price.updated','price',p.id); db.commit(); return price_dict(p,u)
+def editable(o):
+    if o.status in ('issued','cancelled'): raise HTTPException(422,'Заявка закрыта')
+@app.post('/api/orders/{oid}/lines',status_code=201)
+def add_line(oid:int,body:s.LineIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    o=get(db,Order,oid); check_version(o,body.version); editable(o)
+    if body.price_item_id is not None:
+        p=get(db,PriceItem,body.price_item_id)
+        if not p.active or p.category!=o.category: raise HTTPException(422,'Позиция недоступна для категории')
+        x=OrderLine(order_id=oid,price_item_id=p.id,title=p.title,qty=body.qty,unit_price=p.price,unit_cost=p.cost)
+    else:
+        if not body.title or body.unit_price is None: raise HTTPException(422,'Укажите название и цену')
+        if body.unit_cost and not can(u,'pricing'): raise HTTPException(403,'Нет права указывать себестоимость')
+        x=OrderLine(order_id=oid,title=body.title,qty=body.qty,unit_price=body.unit_price,unit_cost=body.unit_cost)
+    db.add(x); touch(o); event(db,u,'line.added','order',oid,{'title':x.title}); db.commit(); return order_dict(db,o,u,True)
+@app.delete('/api/orders/{oid}/lines/{lid}')
+def remove_line(oid:int,lid:int,version:int,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    o=get(db,Order,oid); check_version(o,version); editable(o); x=get(db,OrderLine,lid)
+    if x.order_id!=oid: raise HTTPException(404,'Позиция не найдена')
+    event(db,u,'line.removed','order',oid,{'title':x.title}); db.delete(x); touch(o); db.commit(); return order_dict(db,o,u,True)
+def rule_values(body,db):
+    d=body.model_dump(exclude={'revision'},mode='json'); d['starts']=d['starts'] or ''; d['ends']=d['ends'] or ''
+    if d['starts'] and d['ends'] and d['starts']>d['ends']: raise HTTPException(422,'Неверный период действия')
+    if d['item_id']:
+        p=get(db,PriceItem,d['item_id'])
+        if d['discount']>p.price: raise HTTPException(422,'Скидка превышает цену')
+    elif d['discount']: raise HTTPException(422,'Скидка требует позицию прайса')
+    return d
+@app.get('/api/rules')
+def rules(db:Session=Depends(db_session),u=Depends(require('pricing'))): return [rule_dict(r) for r in db.scalars(select(CommercialRule).order_by(CommercialRule.priority.desc(),CommercialRule.id))]
+@app.post('/api/rules',status_code=201)
+def rule_create(body:s.RuleIn,db:Session=Depends(db_session),u=Depends(require('pricing'))):
+    r=CommercialRule(**rule_values(body,db)); db.add(r); db.flush(); event(db,u,'rule.created','rule',r.id,rule_dict(r)); db.commit(); return rule_dict(r)
+@app.put('/api/rules/{rid}')
+def rule_update(rid:int,body:s.RulePatch,db:Session=Depends(db_session),u=Depends(require('pricing'))):
+    r=get(db,CommercialRule,rid)
+    if r.revision!=body.revision: raise HTTPException(409,'Правило изменено')
+    old=rule_dict(r)
+    for k,v in rule_values(body,db).items(): setattr(r,k,v)
+    r.revision+=1; event(db,u,'rule.updated','rule',r.id,{'before':old,'after':rule_dict(r)}); db.commit(); return rule_dict(r)
+@app.post('/api/orders/{oid}/rules/{rid}')
+def apply_rule(oid:int,rid:int,body:s.Version,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    o=get(db,Order,oid); check_version(o,body.version); editable(o); r=get(db,CommercialRule,rid); ll=lines(db,oid)
+    if not applicable(r,o.category,total_for(ll),business_date(db)) or not r.item_id or rid in {x.rule_id for x in ll}: raise HTTPException(422,'Правило недоступно')
+    p=get(db,PriceItem,r.item_id)
+    if not p.active or r.discount>p.price: raise HTTPException(422,'Цена изменилась. Проверьте правило в настройках')
+    db.add(OrderLine(order_id=oid,price_item_id=p.id,title=p.title,qty=1,unit_price=p.price,unit_cost=p.cost,discount=r.discount,rule_id=r.id,rule_revision=r.revision)); touch(o); event(db,u,'rule.applied','order',oid,{'rule_id':r.id,'revision':r.revision,'discount':r.discount}); db.commit(); return order_dict(db,o,u,True)
+@app.get('/api/parts')
+def parts(db:Session=Depends(db_session),u=Depends(current)):
+    if not (can(u,'buy') or can(u,'orders')): raise HTTPException(403,'Недостаточно прав')
+    query=select(PartRequest,Order.device,Order.status,User.name).join(Order,Order.id==PartRequest.order_id).join(User,User.id==PartRequest.created_by)
+    if not can(u,'orders'): query=query.where(PartRequest.status!='recommended')
+    # Active requests must never disappear behind a historical record limit.
+    return [{**part_dict(p),'device':device,'order_status':status,'requested_by':name} for p,device,status,name in db.execute(query.order_by(PartRequest.id.desc()))]
+@app.post('/api/orders/{oid}/parts',status_code=201)
+def request_part(oid:int,body:s.PartIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    o=get(db,Order,oid); check_version(o,body.version); editable(o); p=PartRequest(order_id=oid,created_by=u.id,**body.model_dump(exclude={'version'})); db.add(p); db.flush(); touch(o); event(db,u,'part.'+p.status,'order',oid,{'part_id':p.id,'title':p.title}); db.commit(); return order_dict(db,o,u,True)
+@app.post('/api/orders/{oid}/parts/{pid}/submit')
+def submit_part(oid:int,pid:int,body:s.Version,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    o=get(db,Order,oid); editable(o); p=get(db,PartRequest,pid)
+    if p.order_id!=oid: raise HTTPException(404,'Деталь не найдена в заявке')
+    check_version(p,body.version)
+    if p.status!='recommended': raise HTTPException(422,'Можно отправить только рекомендацию')
+    p.status='requested'; touch(o); event(db,u,'part.requested','order',oid,{'part_id':pid,'title':p.title}); db.commit()
+    return order_dict(db,o,u,True)
+@app.patch('/api/parts/{pid}')
+def part_patch(pid:int,body:s.PartPatch,db:Session=Depends(db_session),u=Depends(require('buy'))):
+    p=get(db,PartRequest,pid); check_version(p,body.version); changes={}
+    if p.status=='recommended': raise HTTPException(403,'Сначала отправьте рекомендацию в закупки из заявки')
+    target=body.status or p.status
+    if target in ('recommended','requested','cancelled') and (body.payment=='paid' or body.actual is not None): raise HTTPException(422,'Оплату и фактическую стоимость указывают после согласования')
+    if target=='cancelled' and p.payment=='paid': raise HTTPException(422,'Нельзя отменить оплаченную закупку без урегулирования оплаты')
+    if get(db,Order,p.order_id).status in ('issued','cancelled') and target in ('approved','purchased') and target!=p.status: raise HTTPException(422,'Ремонт закрыт')
+    if body.status is not None and body.status!=p.status:
+        if body.status not in PART_TRANSITIONS[p.status]: raise HTTPException(422,'Недопустимый переход закупки')
+        if body.status=='approved' and not can(u,'pricing'): raise HTTPException(403,'Согласование доступно руководителю')
+        if body.status=='purchased' and body.actual is None and p.actual is None: raise HTTPException(422,'Укажите фактическую стоимость')
+        changes['status']=[p.status,body.status]; p.status=body.status
+    for k in ('payment','actual','supplier'):
+        v=getattr(body,k)
+        if v is not None and v!=getattr(p,k): changes[k]=v; setattr(p,k,v)
+    if changes: event(db,u,'part.updated','order',p.order_id,{'part_id':p.id,**changes}); db.commit()
+    return part_dict(p)
+@app.post('/api/orders/{oid}/documents',status_code=201)
+def doc_create(oid:int,body:s.DocIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    o=get(db,Order,oid); check_version(o,body.version); touch(o); db.flush(); d=create_document(db,o,body.kind,u); db.commit(); return doc_dict(d)
+@app.get('/api/documents/{did}')
+def doc_get(did:int,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    d=get(db,Document,did); return {**doc_dict(d),'snapshot':d.snapshot}
+@app.get('/print/{did}',response_class=HTMLResponse)
+def print_doc(did:int,request:Request,db:Session=Depends(db_session),u=Depends(require('orders'))): return HTMLResponse(render(get(db,Document,did),str(request.base_url).rstrip('/'),request.query_params.get('auto')=='1'))
+MAX_IMAGE=10*1024*1024
+Image.MAX_IMAGE_PIXELS=25_000_000
+@app.post('/api/orders/{oid}/attachments',status_code=201)
+def upload(oid:int,file:UploadFile=File(...),kind:str=Form('equipment'),document_id:int|None=Form(None),db:Session=Depends(db_session),u=Depends(require('orders'))):
+    get(db,Order,oid)
+    if kind not in ('equipment','signed_scan'): raise HTTPException(422,'Неизвестный тип вложения')
+    if kind=='signed_scan':
+        if document_id is None or get(db,Document,document_id).order_id!=oid: raise HTTPException(422,'Укажите документ этой заявки')
+    elif document_id is not None: raise HTTPException(422,'Фото оборудования не привязано к документу')
+    data=file.file.read(MAX_IMAGE+1)
+    if len(data)>MAX_IMAGE: raise HTTPException(413,'Максимум 10 МБ')
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            if im.format not in ('JPEG','PNG','WEBP') or im.width*im.height>Image.MAX_IMAGE_PIXELS: raise ValueError()
+            mime=Image.MIME[im.format]; im.verify()
+        with Image.open(io.BytesIO(data)) as im: im.load()
+    except (UnidentifiedImageError,OSError,ValueError,Image.DecompressionBombError, SyntaxError): raise HTTPException(422,'Нужна корректная фотография JPEG, PNG или WebP')
+    a=Attachment(order_id=oid,document_id=document_id,kind=kind,digest=sha(data),mime=mime,data=data,created_by=u.id); db.add(a); db.flush(); event(db,u,'attachment.added','order',oid,{'attachment_id':a.id,'document_id':document_id,'kind':kind}); db.commit(); return attachment_dict(a)
+@app.get('/api/attachments/{aid}')
+def attachment(aid:int,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    a=get(db,Attachment,aid); ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[a.mime]; return Response(a.data,media_type=a.mime,headers={'Content-Disposition':f'inline; filename="attachment-{aid}.{ext}"'})
+@app.get('/api/branding')
+def branding(db:Session=Depends(db_session)):
+    o=org(db)
+    return {'name':o.name,'accent':o.accent,'icon':sha(o.brand_icon) if o.brand_icon else None}
+
+@app.get('/favicon.ico')
+def favicon(db:Session=Depends(db_session)):
+    o=org(db)
+    if o.brand_icon: return Response(o.brand_icon,media_type='image/png')
+    return FileResponse(STATIC/'favicon.svg',media_type='image/svg+xml')
+
+@app.put('/api/settings/icon')
+async def icon_upload(file:UploadFile=File(...),db:Session=Depends(db_session),u=Depends(require('settings'))):
+    data=await file.read(2*1024*1024+1)
+    if len(data)>2*1024*1024: raise HTTPException(413,'Изображение больше 2 МБ')
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            if im.format not in ('PNG','JPEG','WEBP') or im.width*im.height>4_000_000: raise ValueError()
+            im.load(); im=im.convert('RGBA'); im.thumbnail((256,256))
+            canvas=Image.new('RGBA',(256,256)); canvas.paste(im,((256-im.width)//2,(256-im.height)//2))
+            out=io.BytesIO(); canvas.save(out,format='PNG')
+    except (UnidentifiedImageError,OSError,ValueError,Image.DecompressionBombError,SyntaxError):
+        raise HTTPException(422,'Выберите изображение PNG, JPEG или WebP')
+    o=org(db); o.brand_icon=out.getvalue(); event(db,u,'settings.icon.updated','organization',1); db.commit()
+    return {'icon':sha(o.brand_icon)}
+
+@app.delete('/api/settings/icon')
+def icon_delete(db:Session=Depends(db_session),u=Depends(require('settings'))):
+    o=org(db); o.brand_icon=None; event(db,u,'settings.icon.deleted','organization',1); db.commit(); return {'ok':True}
+
+@app.get('/api/settings')
+def settings_get(db:Session=Depends(db_session),u=Depends(require('settings'))): return fields(org(db),*s.OrgIn.model_fields)
+@app.put('/api/settings')
+def settings_put(body:s.OrgIn,db:Session=Depends(db_session),u=Depends(require('settings'))):
+    o=org(db)
+    for k,v in body.model_dump().items(): setattr(o,k,v)
+    event(db,u,'settings.updated','organization',1); db.commit(); return fields(o,*s.OrgIn.model_fields)
+@app.get('/api/assignees')
+def assignees(db:Session=Depends(db_session),u=Depends(require('orders'))):
+    return [fields(x,'id','name') for x in db.scalars(select(User).where(User.active==True).order_by(User.name)) if 'engineer' in x.roles]
+@app.get('/api/users')
+def users(db:Session=Depends(db_session),u=Depends(current)):
+    if can(u,'users'): return [user_dict(x) for x in db.scalars(select(User).order_by(User.name))]
+    if can(u,'orders'): return [fields(x,'id','name') for x in db.scalars(select(User).where(User.active==True).order_by(User.name))]
+    raise HTTPException(403,'Недостаточно прав')
+@app.post('/api/users',status_code=201)
+def user_create(body:s.UserIn,db:Session=Depends(db_session),u=Depends(require('users'))):
+    if not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',body.login): raise HTTPException(422,'Логин: латиница, цифры, точка, дефис')
+    a=User(login=body.login.lower(),name=body.name,password_hash=ph.hash(body.password),roles=list(dict.fromkeys(body.roles)),active=True); db.add(a); db.flush(); event(db,u,'user.created','user',a.id); db.commit(); return user_dict(a)
+@app.patch('/api/users/{uid}')
+def user_update(uid:int,body:s.UserUpdate,db:Session=Depends(db_session),u=Depends(require('users'))):
+    target=get(db,User,uid); roles=list(dict.fromkeys(body.roles))
+    # Self-disable and self-demotion are disallowed to preserve administrative access.
+    if uid==u.id and (not body.active or 'admin' not in roles): raise HTTPException(422,'Нельзя отключить свою учётную запись или снять с себя права администратора')
+    if not body.active or 'engineer' not in roles:
+        assigned=db.scalar(select(func.count(Order.id)).where(Order.assignee_id==uid,Order.status.not_in(['issued','cancelled'])))
+        if assigned: raise HTTPException(422,'Сначала переназначьте незавершённые ремонты сотрудника')
+    changed_access=target.active!=body.active or set(target.roles)!=set(roles) or body.password is not None
+    target.name=body.name; target.roles=roles; target.active=body.active
+    if body.password is not None: target.password_hash=ph.hash(body.password)
+    if changed_access: db.execute(delete(LoginSession).where(LoginSession.user_id==uid))
+    event(db,u,'user.updated','user',uid,{'roles':roles,'active':body.active,'password_changed':body.password is not None}); db.commit()
+    return user_dict(target)
+@app.get('/api/reports')
+def reports(db:Session=Depends(db_session),u=Depends(require('reports'))):
+    counts={k:0 for k in STATUSES}; forder=list(db.scalars(select(Order)))
+    for o in forder: counts[o.status]+=1
+    ll=list(db.scalars(select(OrderLine).join(Order).where(Order.status=='issued')))
+    return {'counts':counts,'issued_value':total_for(ll),'issued_direct_cost':sum(x.qty*x.unit_cost for x in ll),'open_parts':db.scalar(select(func.count(PartRequest.id)).where(PartRequest.status.in_(['requested','approved','purchased'])))}
+@app.websocket('/ws')
+async def ws(socket:WebSocket):
+    origin=socket.headers.get('origin',''); host=socket.headers.get('host',''); parsed=urlsplit(origin)
+    if parsed.netloc!=host or parsed.scheme not in ('http','https'): await socket.close(code=1008); return
+    token=socket.cookies.get(COOKIE)
+    def poll(last=None):
+        with SessionLocal() as db:
+            u,_=resolve(db,token)
+            if not u: return None
+            # Generic invalidation only, no client IDs or data in socket payload.
+            return db.scalar(select(func.max(AuditEvent.id))) or 0
+    last=await asyncio.to_thread(poll)
+    if last is None: await socket.close(code=1008); return
+    await socket.accept(); await socket.send_json({'type':'connected'})
+    try:
+        while True:
+            try: await asyncio.wait_for(socket.receive_text(),timeout=2)
+            except asyncio.TimeoutError: pass
+            latest=await asyncio.to_thread(poll)
+            if latest is None: await socket.close(code=1008); return
+            if latest!=last: last=latest; await socket.send_json({'type':'changed'})
+    except (WebSocketDisconnect,RuntimeError): pass

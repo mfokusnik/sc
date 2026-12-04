@@ -1,0 +1,159 @@
+from datetime import datetime, timezone
+from sqlalchemy import String, Text, Integer, BigInteger, Boolean, DateTime, ForeignKey, JSON, UniqueConstraint, CheckConstraint, LargeBinary
+from sqlalchemy.orm import Mapped, mapped_column
+from .db import Base
+
+def now(): return datetime.now(timezone.utc).replace(tzinfo=None)
+
+class User(Base):
+    __tablename__='users'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    login: Mapped[str] = mapped_column(String(80), unique=True)
+    name: Mapped[str] = mapped_column(String(160))
+    password_hash: Mapped[str] = mapped_column(Text)
+    roles: Mapped[list] = mapped_column(JSON)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+class LoginSession(Base):
+    __tablename__='login_sessions'
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id',ondelete='CASCADE'), index=True)
+    csrf: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+class Client(Base):
+    __tablename__='clients'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    phone: Mapped[str] = mapped_column(String(50))
+    phone_key: Mapped[str] = mapped_column(String(32), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+class Order(Base):
+    __tablename__='orders'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey('clients.id'), index=True)
+    category: Mapped[str] = mapped_column(String(40), index=True)
+    device: Mapped[str] = mapped_column(String(240))
+    issue: Mapped[str] = mapped_column(Text)
+    kit: Mapped[str] = mapped_column(Text, default='')
+    condition: Mapped[str] = mapped_column(Text, default='')
+    attributes: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(30), default='received', index=True)
+    diagnosis_fee: Mapped[int] = mapped_column(BigInteger, default=0)
+    diagnosis_conditional: Mapped[bool] = mapped_column(Boolean, default=True)
+    diagnosis: Mapped[str] = mapped_column(Text, default='')
+    internal_note: Mapped[str] = mapped_column(Text, default='')
+    assignee_id: Mapped[int|None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    __mapper_args__={'version_id_col':version}
+
+class PriceItem(Base):
+    __tablename__='price_items'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    category: Mapped[str] = mapped_column(String(40))
+    model: Mapped[str] = mapped_column(String(160), default='')
+    aliases: Mapped[list] = mapped_column(JSON, default=list)
+    title: Mapped[str] = mapped_column(String(200))
+    price: Mapped[int] = mapped_column(BigInteger)
+    cost: Mapped[int] = mapped_column(BigInteger, default=0)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    __table_args__=(CheckConstraint('price >= 0'),CheckConstraint('cost >= 0'),)
+
+class CommercialRule(Base):
+    __tablename__='commercial_rules'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str] = mapped_column(String(40), default='')
+    message: Mapped[str] = mapped_column(Text)
+    starts: Mapped[str] = mapped_column(String(10), default='')
+    ends: Mapped[str] = mapped_column(String(10), default='')
+    min_total: Mapped[int] = mapped_column(BigInteger, default=0)
+    priority: Mapped[int] = mapped_column(Integer, default=0)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    item_id: Mapped[int|None] = mapped_column(ForeignKey('price_items.id'), nullable=True)
+    discount: Mapped[int] = mapped_column(BigInteger, default=0)
+    __mapper_args__={'version_id_col':revision}
+
+class OrderLine(Base):
+    __tablename__='order_lines'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id'), index=True)
+    price_item_id: Mapped[int|None] = mapped_column(ForeignKey('price_items.id'), nullable=True)
+    title: Mapped[str] = mapped_column(String(200))
+    qty: Mapped[int] = mapped_column(Integer, default=1)
+    unit_price: Mapped[int] = mapped_column(BigInteger)
+    unit_cost: Mapped[int] = mapped_column(BigInteger, default=0)
+    discount: Mapped[int] = mapped_column(BigInteger, default=0)
+    rule_id: Mapped[int|None] = mapped_column(ForeignKey('commercial_rules.id'), nullable=True)
+    rule_revision: Mapped[int|None] = mapped_column(Integer, nullable=True)
+    __table_args__=(CheckConstraint('qty > 0'),CheckConstraint('unit_price >= 0'),CheckConstraint('discount >= 0 AND discount <= qty * unit_price'),UniqueConstraint('order_id','rule_id'),)
+
+class PartRequest(Base):
+    __tablename__='part_requests'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id'), index=True)
+    title: Mapped[str] = mapped_column(String(240))
+    qty: Mapped[int] = mapped_column(Integer, default=1)
+    note: Mapped[str] = mapped_column(Text, default='')
+    status: Mapped[str] = mapped_column(String(30), default='requested', index=True)
+    payment: Mapped[str] = mapped_column(String(20), default='unpaid')
+    estimated: Mapped[int] = mapped_column(BigInteger, default=0)
+    actual: Mapped[int|None] = mapped_column(BigInteger, nullable=True)
+    supplier: Mapped[str] = mapped_column(String(200), default='')
+    created_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    __mapper_args__={'version_id_col':version}
+
+class Organization(Base):
+    __tablename__='organization'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), default='Сервисный центр')
+    accent: Mapped[str] = mapped_column(String(16), default='teal', server_default='teal')
+    brand_icon: Mapped[bytes|None] = mapped_column(LargeBinary, nullable=True)
+    inn: Mapped[str] = mapped_column(String(20), default='')
+    ogrn: Mapped[str] = mapped_column(String(20), default='')
+    address: Mapped[str] = mapped_column(String(300), default='')
+    phone: Mapped[str] = mapped_column(String(50), default='')
+    terms: Mapped[str] = mapped_column(Text, default='Стоимость ремонта согласовывается отдельно до начала работ.')
+    diagnosis_fee: Mapped[int] = mapped_column(BigInteger, default=0)
+    timezone: Mapped[str] = mapped_column(String(80), default='Europe/Moscow')
+
+class Document(Base):
+    __tablename__='documents'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id'), index=True)
+    kind: Mapped[str] = mapped_column(String(30))
+    revision: Mapped[int] = mapped_column(Integer)
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    digest: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    __table_args__=(UniqueConstraint('order_id','kind','revision'),)
+
+class Attachment(Base):
+    __tablename__='attachments'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id'), index=True)
+    document_id: Mapped[int|None] = mapped_column(ForeignKey('documents.id'), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(30))
+    digest: Mapped[str] = mapped_column(String(64))
+    mime: Mapped[str] = mapped_column(String(60))
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    created_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+class AuditEvent(Base):
+    __tablename__='audit_events'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int|None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    kind: Mapped[str] = mapped_column(String(60), index=True)
+    entity: Mapped[str] = mapped_column(String(30))
+    entity_id: Mapped[int] = mapped_column(Integer)
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
