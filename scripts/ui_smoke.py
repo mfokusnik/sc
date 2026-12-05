@@ -114,6 +114,16 @@ def main():
                     page.get_by_role('textbox',name='Быстрый поиск').fill('SC-TEST-582')
                     page.get_by_role('dialog',name='Быстрый поиск').get_by_role('button',name='#000001 · Чёрный системный блок',exact=False).click()
                     drawer=page.locator('.drawer-workspace')
+                    # Closed repair facts remain editable and old/new values are visible in history.
+                    drawer.get_by_label('Серийный номер / IMEI').fill('SC-TEST-583')
+                    drawer.get_by_role('button',name='Сохранить',exact=True).click()
+                    expect(drawer.get_by_role('button',name='Сохранить',exact=True)).to_be_disabled()
+                    revised=ctx.request.get(origin+'/api/orders/1').json()
+                    assert revised['attributes']['serial_number']=='SC-TEST-583' and revised['status']=='issued'
+                    assert any(h['detail'].get('serial_number')==['SC-TEST-582','SC-TEST-583'] for h in revised['history'])
+                    drawer.get_by_role('tab',name='История',exact=True).click()
+                    expect(drawer.get_by_text('SC-TEST-582 → SC-TEST-583',exact=True)).to_be_visible()
+                    drawer.get_by_role('tab',name='Работа',exact=True).click()
                     drawer.get_by_role('button',name='Гарантийное обращение',exact=True).click()
                     expect(drawer.get_by_role('heading',name='Гарантийное обращение',exact=True)).to_be_visible()
                     expect(drawer.get_by_label('Клиент',exact=True)).to_have_value('Тестовый клиент')
@@ -137,6 +147,17 @@ def main():
                     new_part=ctx.request.post(origin+'/api/orders/2/parts',headers=headers,data={'version':return_order['version'],'title':'Запчасть для повторного ремонта','estimated':32000,'status':'requested'});assert new_part.ok,new_part.text()
                     part=new_part.json()['parts'][0];approved=ctx.request.patch(origin+f'/api/parts/{part["id"]}',headers=headers,data={'version':part['version'],'status':'approved'});assert approved.ok,approved.text()
                     mobile=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True);buyer=mobile.new_page();watch(buyer);buyer.goto(origin);buyer.get_by_label('Логин').fill('buyer');buyer.locator('input[autocomplete=current-password]').fill('test-buyer-123');buyer.get_by_role('button',name='Войти').click();expect(buyer.get_by_role('heading',name='Закупки')).to_be_visible();
+                    # Mobile front desk: narrow viewport, separate authenticated session.
+                    phone=browser.new_context(viewport={'width':360,'height':780},is_mobile=True,has_touch=True)
+                    front=phone.new_page();watch(front);front.goto(origin);front.get_by_label('Логин').fill('admin');front.locator('input[autocomplete=current-password]').fill('test-password-123');front.get_by_role('button',name='Войти').click()
+                    dock=front.locator('.mobile-dock');expect(dock).to_be_visible();dock.get_by_role('button',name='Журнал заявок').click();expect(front.get_by_label('Поиск заявок')).to_be_visible()
+                    assert front.locator('body').evaluate('(b)=>b.scrollWidth<=window.innerWidth+1')
+                    front.get_by_label('Поиск заявок').fill('SC-TEST-583');front.locator('.directory-row').filter(has_text='Чёрный системный блок').first.click()
+                    mobile_drawer=front.locator('.drawer-workspace');expect(mobile_drawer.get_by_label('Серийный номер / IMEI')).to_be_editable()
+                    expect(mobile_drawer.get_by_role('link',name='Позвонить')).to_have_attribute('href','tel:89000000001')
+                    assert front.locator('.work-drawer-content').evaluate('(b)=>b.scrollWidth<=b.clientWidth+1')
+                    if os.getenv('UI_SCREENSHOTS'): front.screenshot(path=str(output/'mobile-order.png'),animations='disabled')
+                    phone.close()
                     if os.getenv('UI_SCREENSHOTS'): buyer.screenshot(path=str(output/'buyer-active.png'),animations='disabled')
                     assert buyer.locator('body').evaluate('(b)=>b.scrollWidth<=window.innerWidth+1')
                     buyer.locator('.procurement-card').filter(has=buyer.get_by_text('Запчасть для повторного ремонта',exact=True)).get_by_role('button',name='Открыть закупку',exact=True).click();buyer.get_by_role('textbox',name='Статус',exact=True).click();buyer.get_by_role('option',name='Заказано',exact=True).click();buyer.get_by_role('button',name='Сохранить',exact=True).click();expect(buyer.locator('.procurement-card').filter(has=buyer.get_by_text('Запчасть для повторного ремонта',exact=True)).get_by_text('Заказано',exact=True)).to_be_visible();buyer.locator('.procurement-card').filter(has=buyer.get_by_text('Запчасть для повторного ремонта',exact=True)).get_by_role('button',name='Куплено',exact=True).click();buyer.get_by_label('Фактическая стоимость, ₽').fill('320');buyer.get_by_label('Оплачено',exact=True).check();buyer.get_by_role('button',name='Сохранить',exact=True).click();buyer.get_by_role('textbox',name='Состояние закупки',exact=True).click();buyer.get_by_role('option',name='Куплено',exact=True).click();expect(buyer.locator('.procurement-card').filter(has=buyer.get_by_text('Запчасть для повторного ремонта',exact=True)).get_by_text('Куплено',exact=True)).to_be_visible();assert not errors,errors
