@@ -222,16 +222,22 @@ def assignment_filters(assignment,u):
     if assignment: raise HTTPException(422,'Неизвестный фильтр исполнителя')
     return []
 
+def warranty_filters(warranty):
+    if not warranty:return []
+    if warranty=='returns':return [Order.return_order_id.is_not(None)]
+    if warranty in ('pending','covered','not_covered'):return [Order.return_order_id.is_not(None),Order.warranty_decision==warranty]
+    raise HTTPException(422,'Неизвестный фильтр гарантии')
+
 @app.get('/api/order-summary')
-def order_summary(q:str='',assignment:str='',category:str='',extra_field:str='',extra_value:str='',status_variant:str='',scope:s.Literal['auto','active','archived','all']='auto',queue:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
+def order_summary(q:str='',assignment:str='',category:str='',extra_field:str='',extra_value:str='',status_variant:str='',warranty:str='',scope:s.Literal['auto','active','archived','all']='auto',queue:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
     counts=dict.fromkeys(STATUSES,0)
-    rows=db.execute(select(Order.status,func.count(Order.id)).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*custom_field_filters(db,extra_field,extra_value),*status_variant_filters(db,status_variant),*([] if queue and scope=='auto' else archive_filters(scope,q)),*queue_filters(db,queue)).group_by(Order.status))
+    rows=db.execute(select(Order.status,func.count(Order.id)).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*warranty_filters(warranty),*custom_field_filters(db,extra_field,extra_value),*status_variant_filters(db,status_variant),*([] if queue and scope=='auto' else archive_filters(scope,q)),*queue_filters(db,queue)).group_by(Order.status))
     counts.update(dict(rows.all()))
     return counts
 
 @app.get('/api/orders')
-def orders(q:str='',status:str='',assignment:str='',category:str='',extra_field:str='',extra_value:str='',status_variant:str='',limit:int=100,offset:int=0,scope:s.Literal['auto','active','archived','all']='auto',queue:str='',sort:s.Literal['recent','oldest','number','device','client','total_high','total_low']='recent',db:Session=Depends(db_session),u=Depends(require('orders'))):
-    query=select(Order).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*custom_field_filters(db,extra_field,extra_value),*status_variant_filters(db,status_variant),*([] if queue and scope=='auto' else archive_filters(scope,q)),*queue_filters(db,queue))
+def orders(q:str='',status:str='',assignment:str='',category:str='',extra_field:str='',extra_value:str='',status_variant:str='',warranty:str='',limit:int=100,offset:int=0,scope:s.Literal['auto','active','archived','all']='auto',queue:str='',sort:s.Literal['recent','oldest','number','device','client','total_high','total_low']='recent',db:Session=Depends(db_session),u=Depends(require('orders'))):
+    query=select(Order).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*warranty_filters(warranty),*custom_field_filters(db,extra_field,extra_value),*status_variant_filters(db,status_variant),*([] if queue and scope=='auto' else archive_filters(scope,q)),*queue_filters(db,queue))
     if status:
         if status not in STATUSES: raise HTTPException(422,'Неизвестный статус')
         query=query.where(Order.status==status)
