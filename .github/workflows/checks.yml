@@ -54,6 +54,7 @@ jobs:
         with:
           python-version: '3.13'
       - name: Build and start actual Compose stack
+        id: stack
         run: |
           mkdir -p artifacts/empty-seed
           python scripts/init_env.py
@@ -66,6 +67,7 @@ jobs:
           mkdir -p app/ui
           docker compose cp web:/app/app/ui/. app/ui
       - name: Install browser acceptance dependencies
+        id: browser_deps
         run: |
           pip install -r requirements-dev.txt
           playwright install --with-deps chromium
@@ -86,16 +88,19 @@ jobs:
       - name: Actual backup and isolated PostgreSQL restore
         run: python scripts/backup_restore_smoke.py
       - name: Personal workspace and local recommendations
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: python scripts/frontdesk_smoke.py --personal-workspace
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: New front desk API and mobile acceptance
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_frontdesk.py
           python scripts/frontdesk_smoke.py
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Compact navigation and status settings
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_status_settings.py
           node --test frontend/tests/navigation.test.js
@@ -103,60 +108,71 @@ jobs:
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Intake history suggestions
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_intake_suggestions.py
           python scripts/frontdesk_smoke.py --intake-suggestions
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Configurable intake, diagnosis and equipment storage
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_intake_config.py
           python scripts/frontdesk_smoke.py --intake-settings
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Archive, workflow rules and service commissions
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_operations.py
           python scripts/frontdesk_smoke.py --archive-dialog
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Legacy Service Desk import and access recovery
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: python -m pytest -q tests/test_service_desk_import.py tests/test_access.py
       - name: Wage ledger and outsource regression
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_wages.py tests/test_wage_timing.py
           python scripts/frontdesk_smoke.py --wages
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Collaboration and retail sale regression
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_collaboration_sales.py
           python scripts/frontdesk_smoke.py --collaboration-sales
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Client lookup and diagnostic reference regression
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_client_knowledge.py
           python scripts/frontdesk_smoke.py --client-knowledge
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Excel import and analytics regression
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_import_analytics.py
           python scripts/frontdesk_smoke.py --import-analytics
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Price and procurement regression
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_price_navigation.py
           python scripts/frontdesk_smoke.py --price-navigation
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Organization settings regression
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: python scripts/frontdesk_smoke.py --settings
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Browser acceptance against built frontend
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: python scripts/ui_smoke.py
         env:
           UI_SCREENSHOTS: artifacts/ui
