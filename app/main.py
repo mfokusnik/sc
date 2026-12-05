@@ -60,6 +60,8 @@ from .system_backup import router as system_backup_router
 app.include_router(system_backup_router)
 from .personal_workspace import router as personal_workspace_router
 app.include_router(personal_workspace_router)
+from .personal_notes import router as personal_notes_router
+app.include_router(personal_notes_router)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'
