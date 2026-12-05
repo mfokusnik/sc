@@ -293,3 +293,5 @@ body{color:var(--sc-ink);background:var(--sc-canvas)}
 .detail-tabs>.mantine-Tabs-list>.mantine-Tabs-tab{flex:0 0 auto;max-width:100%;min-height:42px;padding-inline:12px}
 .work-drawer-header{padding-right:176px}
 @media(max-width:47.99em){.work-drawer-header{padding-right:146px}.detail-tabs>.mantine-Tabs-list>.mantine-Tabs-tab{min-height:42px;padding-inline:10px}.personal-desk-modal .mantine-Input-input{font-size:16px}.personal-desk-modal .mantine-ActionIcon-root{min-width:36px;min-height:36px}}
+
+.journal-mobile-card{position:relative;min-width:0}.journal-mobile-card .directory-row{width:100%}.journal-mobile-card .directory-row>div:first-child{padding-right:38px}.journal-mobile-bookmark{position:absolute;right:8px;top:5px}
