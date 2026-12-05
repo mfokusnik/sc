@@ -49,3 +49,38 @@ def test_legacy_phone_does_not_match_unrelated_client(env):
         db.add(Client(name='Другой клиент',phone='89009999999',phone_key='79009999999'))
     found=ok(c.get('/api/clients?q=89001112233'))
     assert [x['id'] for x in found]==[old['client']['id']]
+
+def test_typed_fields_refills_history_search_and_documents(env):
+    make,_=env;director=make('director');eng=make('engineer');buyer=make('buyer')
+    fields=[
+        {'key':'drum','label':'Фотобарабан','kind':'select','options':['Новый','Изношен'],'default_value':'Изношен','print_on_documents':True,'show_in_journal':True},
+        {'key':'count','label':'Счётчик','kind':'number','required':True},
+        {'key':'test','label':'Тест печати','kind':'boolean','stage':'work'},
+        {'key':'tags','label':'Метки','kind':'multi','options':['Срочно','Повторно']},
+        {'key':'date','label':'Дата проверки','kind':'date','stage':'work'},
+    ]
+    cfg={'categories':{'cartridge':{'fields':fields},'pc':{'fields':fields}},'locations':[]}
+    assert buyer.put('/api/intake-settings',json=cfg).status_code==403
+    ok(director.put('/api/intake-settings',json=cfg))
+    payload={'name':'Клиент','phone':'89001234567','rows':[{'model':'HP 85A','quantity':2,'extra_fields':{'count':'12345','tags':'["Срочно","Повторно"]'}}]}
+    batch=ok(eng.post('/api/cartridge-intake',json=payload),201)
+    assert len(batch['orders'])==2
+    row=batch['orders'][0];url='/api/orders/'+str(row['id'])
+    o=ok(eng.get(url));values={x['key']:x['value'] for x in o['intake_details']}
+    assert values['drum']=='Изношен' and values['count']=='12345' and 'test' not in values
+    first=ok(eng.get('/api/documents/'+str(row['document_id'])))['snapshot']
+    assert first['extra_fields']==[{'label':'Фотобарабан','value':'Изношен'}]
+    assert eng.post('/api/cartridge-intake',json={'name':'Клиент','phone':'89001234567','rows':[{'model':'HP 85A','extra_fields':{'count':'abc'}}]}).status_code==422
+    assert eng.patch(url,json={'version':o['version'],'extra_fields':{'date':'2026-02-30'}}).status_code==422
+    o=ok(eng.patch(url,json={'version':o['version'],'status':'issued','extra_fields':{'test':'Да','date':'2026-12-05','drum':'Новый'}}))
+    assert o['status']=='issued'
+    assert {x['key']:x['value'] for x in o['intake_details']}['test']=='Да'
+    assert any('extra_fields' in h['detail'] for h in o['history'])
+    assert ok(eng.get('/api/documents/'+str(row['document_id'])))['snapshot']==first
+    assert row['id'] in [x['id'] for x in ok(eng.get('/api/orders?q=12345'))]
+    repair=ok(eng.post('/api/orders',json={'name':'Клиент','phone':'89001234567','category':'pc','device':'ПК','issue':'Шум','extra_fields':{'count':'2'}}),201)['order']
+    assert repair['intake_details']
+    cfg['categories']['cartridge']['fields']=[{**x,'active':False} if x['key']=='count' else x for x in fields]
+    ok(director.put('/api/intake-settings',json=cfg))
+    assert row['id'] not in [x['id'] for x in ok(eng.get('/api/orders?q=12345'))]
+    assert any(x['key']=='count' and x['value']=='12345' for x in ok(eng.get(url))['intake_details'])
