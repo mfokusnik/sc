@@ -1,13 +1,13 @@
 """On-demand diagnostic reference and similar finished cases. No AI service or GPU."""
 import re
 from pathlib import Path
-from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, func, or_, case
 from sqlalchemy.orm import Session
 from .db import db_session
 from .models import Order, OrderLine
-from .domain import CATEGORIES
+from .domain import CATEGORIES, order_number
+from .intake_suggestions import safe_model
 from .security import current, require
 
 router=APIRouter()
@@ -26,6 +26,17 @@ REFERENCES=[
  {'category':['laptop','pc'],'title':'Перегрев / шум','keywords':['перегрев','греет','горяч','шум','гудит','вентилятор','кулер','выключается'],
   'checks':['Зафиксировать условия проявления: простой, нагрузка, зарядка.','Проверить показания температур и доступную диагностику производителя.','Зафиксировать состояние вентиляции и результаты осмотра.'],
   'sources':[{'title':'iFixit: диагностика ноутбуков','url':'https://www.ifixit.com/Troubleshooting/PC_Laptop'}]}
+,
+ {'category':['printer'],'title':'Подача и замятие бумаги','keywords':['захват','замина','замят','не берет','не берёт','не подает','paper jam'],
+  'checks':['Уточнить формат бумаги, лоток и место остановки листа.','Проверить доступные участки тракта и состояние роликов по руководству модели.','Зафиксировать точный код ошибки и условия повторения.'],'sources':[]},
+ {'category':['printer','cartridge'],'title':'Дефекты печати','keywords':['полос','бледн','фон','пачка','пустые лист','тонер'],
+  'checks':['Получить образец печати и отметить направление, цвет и повторяемость дефекта.','Уточнить модель аппарата и расходника.','Разделить дефект расходника и аппарата проверкой с заведомо исправным совместимым расходником, если это допустимо.'],'sources':[]},
+ {'category':['phone','tablet','laptop'],'title':'Проблемы зарядки и аккумулятора','keywords':['не заряжа','разряжа','аккумулятор','батаре','зарядк'],
+  'checks':['Уточнить, заряжается ли устройство в выключенном состоянии и с совместимым исправным адаптером.','Проверить внешнее состояние разъёма и корпуса без разборки.','При вздутии, повреждении или сильном нагреве прекратить зарядку и действовать по правилам безопасного обращения с аккумуляторами.'],'sources':[]},
+ {'category':['phone','tablet'],'title':'Экран и сенсор','keywords':['экран','сенсор','диспле','стекло','тач'],
+  'checks':['Раздельно зафиксировать изображение, реакцию сенсора и внешние повреждения.','Уточнить предшествующий удар, попадание жидкости или замену экрана.','До сброса или обновления согласовать сохранение данных.'],'sources':[]},
+ {'category':['phone','tablet','laptop','pc','other'],'title':'Попадание жидкости','keywords':['жидкост','залит','залили','намок','вода','влаг'],
+  'checks':['Уточнить время происшествия и попытки включения после него.','Не включать и не подключать зарядку до безопасного осмотра.','Зафиксировать состояние устройства и согласовать дальнейшую диагностику и сохранение данных.'],'sources':[]}
 ]
 STOP={'нет','не','при','после','это','как','что','или','для','под','ноутбук','компьютер','телефон','модель','ремонт','система','очень'}
 def normalize(s):return ' '.join(s.casefold().replace('ё','е').split())
@@ -45,25 +56,41 @@ def knowledge(category:str='',device:str='',symptom:str='',exclude:int|None=None
     normalized=normalize(symptom)
     refs=[{'title':r['title'],'checks':r['checks'],'sources':r['sources']} for r in REFERENCES
           if category in r['category'] and any(normalize(k) in normalized for k in r['keywords'])]
-    if not words and not models:return {'references':refs,'cases':[]}
-    # Only completed repairs with actual recorded diagnosis. No client join or private notes.
-    # On-demand bounded query; no background inference. Portable SQL for SQLite/PostgreSQL.
-    issue=func.replace(func.lower(Order.issue),'ё','е')
-    model=func.replace(func.lower(Order.device),'ё','е')
+    if not words and not models:return {'references':refs,'cases':[],'history_summary':None}
+    # On-demand bounded queries; no background inference or client join.
+    issue=func.replace(func.lower(func.trim(Order.issue)),'ё','е')
+    model=func.replace(func.lower(func.trim(Order.device)),'ё','е')
     terms=[issue.contains(w,autoescape=True) for w in words]
     model_terms=[model.contains(w,autoescape=True) for w in models]
     model_exact=model==normalize(device)
-    score=case((model_exact,8),else_=0)
+    symptom_exact=issue==normalized
+    score=case((model_exact,8),else_=0) if device else 0
+    if normalized:score=score+case((symptom_exact,20),else_=0)
     for term in terms:score=score+case((term,3),else_=0)
     for term in model_terms:score=score+case((term,1),else_=0)
     filters=[Order.category==category,Order.status=='issued',func.length(func.trim(Order.diagnosis))>0]
     if exclude:filters.append(Order.id!=exclude)
-    filters.append(or_(*terms,*model_terms))
-    rows=list(db.scalars(select(Order).where(*filters).order_by(score.desc(),Order.id.desc()).limit(8)))
+    matches=[*terms,*model_terms]
+    if normalized:matches.append(symptom_exact)
+    if device:matches.append(model_exact)
+    rows=list(db.scalars(select(Order).where(*filters,or_(*matches)).order_by(score.desc(),Order.id.desc()).limit(8)))
     results=[]
     for o in rows:
-        # Historical amounts are context only, not a current tariff.
         ls=db.execute(select(OrderLine.title,OrderLine.qty).where(OrderLine.order_id==o.id).order_by(OrderLine.id).limit(12)).all()
-        results.append({'id':o.id,'device':o.device,'issue':safe_snippet(o.issue,400),'diagnosis':safe_snippet(o.diagnosis),
+        results.append({'id':o.id,'number':order_number(o),'device':o.device,'issue':safe_snippet(o.issue,400),'diagnosis':safe_snippet(o.diagnosis),
                         'issued_on':o.issued_on,'works':[{'title':t,'qty':q} for t,q in ls]})
-    return {'references':refs,'cases':results}
+    # Only exact symptom (and exact model if specified) matches contribute to
+    # descriptive statistics; do not treat similar cases as diagnoses or probabilities.
+    summary=None
+    if normalized:
+        exact=[*filters,symptom_exact]
+        if device:exact.append(model_exact)
+        ids=list(db.scalars(select(Order.id).where(*exact).order_by(Order.id.desc()).limit(51)))
+        if len(ids)>=3:
+            sample=ids[:50]
+            title_key=func.replace(func.lower(func.trim(OrderLine.title)),'ё','е')
+            count=func.count(func.distinct(OrderLine.order_id))
+            works=db.execute(select(func.min(OrderLine.title),count).where(OrderLine.order_id.in_(sample),OrderLine.line_kind=='labor').group_by(title_key).having(count>=2).order_by(count.desc(),title_key).limit(20)).all()
+            summary={'sample_size':len(sample),'limited':len(ids)>50,'exact_model':bool(device),
+                     'works':[{'title':title,'orders':n} for title,n in works if safe_model(title)][:6]}
+    return {'references':refs,'cases':results,'history_summary':summary}

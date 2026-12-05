@@ -113,3 +113,32 @@ def test_attention_queues_scope_and_stale_activity(env):
         assert sorted(x['id'] for x in rows.json())==sorted(expected)
         assert sum(admin.get('/api/order-summary',params=params).json().values())==len(expected)
     assert make('buyer').get('/api/operations/queues',params={'scope':'active'}).status_code==403
+
+
+def test_backup_publishes_only_after_success(tmp_path,monkeypatch):
+    from scripts import backup
+    import subprocess
+    import pytest
+    directory=tmp_path/'backups'
+    calls=[]
+    def fake(*args,**kwargs):
+        calls.append(args[0])
+        if args[0]=='pg_dump':kwargs['stdout'].write(b'PGDMP-test')
+        else:assert kwargs['stdin'].read()==b'PGDMP-test'
+    monkeypatch.setattr(backup,'compose',fake)
+    path=backup.create_backup(directory)
+    assert calls==['pg_dump','pg_restore']
+    assert path.read_bytes()==b'PGDMP-test'
+    assert list(directory.iterdir())==[path]
+    def fail(*args,**kwargs):
+        if args[0]=='pg_dump':kwargs['stdout'].write(b'partial')
+        raise subprocess.CalledProcessError(1,args)
+    monkeypatch.setattr(backup,'compose',fail)
+    with pytest.raises(subprocess.CalledProcessError):backup.create_backup(directory)
+    assert list(directory.iterdir())==[path]
+    def fail_check(*args,**kwargs):
+        if args[0]=='pg_dump':kwargs['stdout'].write(b'invalid')
+        else:raise subprocess.CalledProcessError(1,args)
+    monkeypatch.setattr(backup,'compose',fail_check)
+    with pytest.raises(subprocess.CalledProcessError):backup.create_backup(directory)
+    assert list(directory.iterdir())==[path]

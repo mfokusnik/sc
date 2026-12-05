@@ -40,3 +40,25 @@ def test_reference_search_issued_cases_no_client_projection(env):
     assert ok(eng.get('/api/knowledge',params={'category':'laptop','device':'ThinkPad T480','exclude':done['id']}))['cases']==[]
     assert buyer.get('/api/knowledge?category=laptop&symptom=шум').status_code==403
     assert 'Работа в сервисном центре' in ok(buyer.get('/api/guide'))['markdown']
+
+
+def test_knowledge_history_summary_only_exact_completed_cases(env):
+    from app.models import OrderLine
+    make,factory=env; eng=make('engineer')
+    p={'name':'Клиент','phone':'89001234567','category':'printer','device':'HP M404','issue':'Не захватывает бумагу'}
+    ids=[]
+    for extra in ({},{},{},{'issue':'Не печатает'},{'device':'HP M402'},{}):
+        ids.append(ok(eng.post('/api/orders',json={**p,**extra}),201)['order']['id'])
+    with factory.begin() as db:
+        for i,oid in enumerate(ids):
+            o=db.get(Order,oid);o.diagnosis='Результат диагностики'
+            o.status='issued' if i<5 else 'repair'
+            db.add(OrderLine(order_id=oid,title='Замена ролика',line_kind='labor',qty=1,unit_price=10000))
+        db.add(OrderLine(order_id=ids[0],title='Замена ролика',line_kind='labor',qty=2,unit_price=10000))
+        db.add(OrderLine(order_id=ids[1],title='Ролик',line_kind='part',qty=1,unit_price=10000))
+    data=ok(eng.get('/api/knowledge',params={'category':'printer','device':'hp m404','symptom':'не захватывает бумагу'}))
+    assert data['references']
+    assert data['history_summary']=={'sample_size':3,'limited':False,'exact_model':True,'works':[{'title':'Замена ролика','orders':3}]}
+    assert {x['id'] for x in data['cases'][:3]}==set(ids[:3])
+    assert ids[5] not in {x['id'] for x in data['cases']}
+    assert ok(eng.get('/api/knowledge',params={'category':'printer','device':'HP M404','symptom':'Не захватывает бумагу','exclude':ids[0]}))['history_summary'] is None
