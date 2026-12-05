@@ -36,3 +36,23 @@ def test_standard_phrase_lists_are_complete_and_custom_lists_preserved(env):
     p=ok(eng.get('/api/meta'))['intake_policy']['pc']['quick_phrases']
     assert p['issue']==['Свой шаблон'] and p['kit']==[]
     assert 'Следы эксплуатации' in p['condition']
+
+def test_configurable_status_variants_keep_semantics_and_history(env):
+    make,_=env;director=make('director');eng=make('engineer')
+    variants=[{'key':'testing','label':'Длительный тест','base':'repair','color':'violet'},{'key':'pickup','label':'Ожидает получения','base':'ready','color':'teal'}]
+    ok(director.put('/api/status-settings',json={'labels':STATUSES,'variants':variants}))
+    o=intake(eng)['order'];url='/api/orders/'+str(o['id'])
+    o=ok(eng.patch(url,json={'version':o['version'],'status_variant':'testing'}))
+    assert o['status']=='repair' and o['status_variant']['label']=='Длительный тест'
+    assert o['id'] in [r['id'] for r in ok(eng.get('/api/orders?status_variant=testing'))]
+    assert ok(eng.get('/api/order-summary?status_variant=testing'))['repair']==1
+    o=ok(eng.patch(url,json={'version':o['version'],'status_variant':'pickup'}))
+    assert o['status']=='ready' and o['ready_since']
+    assert any(h['detail'].get('status_variant')==['Длительный тест','Ожидает получения'] for h in o['history'])
+    variants[1]['active']=False
+    ok(director.put('/api/status-settings',json={'labels':STATUSES,'variants':variants}))
+    assert ok(eng.get(url))['status_variant']['label']=='Ожидает получения'
+    o=ok(eng.get(url))
+    assert eng.patch(url,json={'version':o['version'],'status_variant':'pickup'}).status_code==422
+    o=ok(eng.patch(url,json={'version':o['version'],'status':'repair'}))
+    assert o['status_variant'] is None and o['status']=='repair'
