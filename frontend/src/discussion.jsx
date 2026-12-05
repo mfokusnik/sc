@@ -160,3 +160,9 @@ export function Discussion({orderId,partId,active,initialFocus,onDraftChange}){
   <Modal opened={!!link} onClose={()=>Link('')} title="Ссылка на сообщение" zIndex={850}><TextInput readOnly value={link} onFocus={e=>e.currentTarget.select()}/><Text size="xs" mt="xs">Скопируйте ссылку. Она откроется только у сотрудника с доступом.</Text></Modal>
  </Stack>;
 }
+
+export function PartDiscussion({orderId,partId,initialFocus}){
+ const [opened,O]=useState(!!initialFocus),[dirty,D]=useState(false);
+ const close=async()=>{if(!dirty||await confirmDialog('Закрыть обсуждение без сохранения черновика?'))O(false)};
+ return <><Button type="button" variant="default" size="xs" onClick={()=>O(true)}>Обсуждение закупки</Button><Modal opened={opened} onClose={close} title="Обсуждение закупки" size="xl" zIndex={800} closeOnClickOutside={false}>{opened&&<Discussion orderId={orderId} partId={partId} active initialFocus={initialFocus} onDraftChange={D}/>}</Modal></>;
+}
