@@ -14,14 +14,15 @@ import {Analytics} from './analytics.jsx';
 import {GuidePage} from './knowledge.jsx';
 import {Inbox} from './collaboration.jsx';
 import {SalesList} from './sales.jsx';
+import {MyWages,StaffWages,DailyReport} from './wages.jsx';
 import {CartridgeIntake,Showcase} from './frontdesk.jsx';
 import {loadPreferences,savePreferences} from './preferences.js';
 
 const groups=[
  ['Рабочее пространство',[
-  ['overview','Обзор','orders',IconLayoutDashboard],['orders','Заявки','orders',IconListDetails],['clients','Клиенты','orders',IconUsers],['showcase','Витрина','orders',IconPackage],['sales','Продажи','orders',IconReceipt],['parts','Закупки',null,IconTruck]]],
+  ['overview','Обзор','orders',IconLayoutDashboard],['orders','Заявки','orders',IconListDetails],['mine','Мои ремонты','orders',IconTool],['accepted','Принятые мной','orders',IconListDetails],['my-wages','Мои начисления','own_wages',IconReceipt],['clients','Клиенты','orders',IconUsers],['showcase','Витрина','orders',IconPackage],['sales','Продажи','orders',IconReceipt],['parts','Закупки',null,IconTruck]]],
  ['Управление',[
-  ['prices','Прайс-лист','pricing',IconReceipt],['rules','Коммерческая политика','pricing',IconAdjustments],['reports','Отчёты','reports',IconChartBar]]],
+  ['prices','Прайс-лист','pricing',IconReceipt],['rules','Коммерческая политика','pricing',IconAdjustments],['reports','Отчёты','reports',IconChartBar],['daily-report','Ежедневная отчётность','reports',IconChartBar],['wages','Расчёты с сотрудниками','wages',IconReceipt]]],
  ['Настройки',[
   ['settings','Организация','settings',IconBuilding],['import','Импорт Excel','settings',IconFileImport],['users','Сотрудники','users',IconUsers]]]
 ];
@@ -96,10 +97,10 @@ function Workspace({session,brand}){
   </Stack></AppShell.Section></AppShell.Navbar>
   <AppShell.Main className="main-surface"><Box className="workspace"><Load query={meta}>{m=><Box key={`${page}:${route.id??''}`} className="page-enter">
    {page==='overview'&&<Overview meta={m} go={go} openOrder={openOrder} has={has}/>}
-   {page==='orders'&&<Orders meta={m} openOrder={openOrder} openClient={openClient} go={go} has={has}/>}
+   {['orders','mine','accepted'].includes(page)&&<Orders key={page} initialAssignment={page==='orders'?'':page} meta={m} openOrder={openOrder} openClient={openClient} go={go} has={has}/>}
    {page==='clients'&&<Clients openClient={openClient}/>} {page==='showcase'&&<Showcase has={has} openSales={()=>go('sales')}/>} {page==='sales'&&<SalesList openClient={openClient}/>}
    {page==='parts'&&<Parts meta={m} has={has} openOrder={openPurchaseRepair}/>}
-   {page==='prices'&&<Prices meta={m}/>}{page==='rules'&&<Rules meta={m}/>}{page==='settings'&&<Settings dirty={dirty}/>}{page==='users'&&<Users/>}{page==='import'&&<ImportPage dirty={dirty}/>} {page==='reports'&&<Analytics meta={m} openOrder={openOrder}/>} {page==='guide'&&<GuidePage/>}{page==='scan'&&<Scan id={route.id} meta={m} openOrder={openOrder}/>}
+   {page==='prices'&&<Prices meta={m}/>}{page==='rules'&&<Rules meta={m}/>}{page==='settings'&&<Settings dirty={dirty}/>}{page==='users'&&<Users/>}{page==='import'&&<ImportPage dirty={dirty}/>} {page==='reports'&&<Analytics meta={m} openOrder={openOrder}/>} {page==='my-wages'&&<MyWages go={go} openOrder={openOrder}/>} {page==='wages'&&<StaffWages openOrder={openOrder}/>} {page==='daily-report'&&<DailyReport today={m.today} openOrder={openOrder}/>} {page==='guide'&&<GuidePage/>}{page==='scan'&&<Scan id={route.id} meta={m} openOrder={openOrder}/>}
   </Box>}</Load></Box></AppShell.Main>
   {has('intake')&&!mobile&&<Box hiddenFrom="sm" className="mobile-dock"><UnstyledButton aria-label="Журнал заявок" data-active={page==='orders'||undefined} onClick={()=>go('orders')}><IconListDetails size={21}/><Text size="xs">Заявки</Text></UnstyledButton><UnstyledButton aria-label="Приём техники" onClick={()=>go('intake')}><IconPlus size={21}/><Text size="xs">Ремонт</Text></UnstyledButton><UnstyledButton aria-label="Приём картриджей" onClick={()=>go('cartridges')}><IconPrinter size={21}/><Text size="xs">Заправка</Text></UnstyledButton><UnstyledButton aria-label="Витрина" data-active={page==='showcase'||undefined} onClick={()=>go('showcase')}><IconPackage size={21}/><Text size="xs">Витрина</Text></UnstyledButton></Box>}
   <Drawer opened={drawerOpen} onClose={close} position="right" size={small||wide?'100%':overlay?.page==='client'?780:overlay?.page==='cartridges'?820:overlay?.page==='intake'?1080:1140} withCloseButton={false} closeOnClickOutside={false} transitionProps={{duration:reduce?0:240,timingFunction:'cubic-bezier(.2,.8,.2,1)'}} classNames={{body:'work-drawer-body',header:'work-drawer-header',content:'work-drawer-content'}} title={<Group gap={10} wrap="nowrap">{overlay?.back&&<ActionIcon variant="subtle" color="gray" aria-label="К предыдущей записи" onClick={back}><IconArrowLeft size={19}/></ActionIcon>}<Text size="sm" c="dimmed" visibleFrom="sm">{title} /</Text><Text size="sm" fw={650}>{drawerTitle}</Text><Group className="drawer-tools" gap={4}><Tooltip label={wide?'Свернуть':'Развернуть'}><ActionIcon color="gray" variant="subtle" aria-label={wide?'Свернуть':'Развернуть'} onClick={()=>W(x=>!x)} visibleFrom="sm">{wide?<IconMinimize size={19}/>:<IconMaximize size={19}/>}</ActionIcon></Tooltip><Tooltip label="Закрыть"><ActionIcon color="gray" variant="subtle" aria-label="Закрыть" onClick={close}><IconX size={21}/></ActionIcon></Tooltip></Group></Group>}>

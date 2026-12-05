@@ -1,0 +1,209 @@
+"""Internal piecework balance. Money in integer kopecks; no banking or payroll tax."""
+from datetime import date,datetime,time,timedelta,timezone
+from collections import defaultdict
+from typing import Literal
+from uuid import UUID
+from zoneinfo import ZoneInfo
+from fastapi import APIRouter,Depends,HTTPException
+from pydantic import Field
+from sqlalchemy import select,func,update,or_
+from sqlalchemy.orm import Session
+from .db import db_session
+from .models import User,Order,OrderLine,WageEntry,WageRequest,PartRequest,RetailSale,now
+from .schemas import Strict,Version
+from .domain import get,check_version,lines,event,org,touch,business_date
+from .security import current,require,can
+from .presentation import fields
+
+router=APIRouter()
+
+def lock_user(db,uid):
+    # Serialize accruals, payouts and rate edits for the same employee.
+    db.execute(update(User).where(User.id==uid).values(commission_percent=User.commission_percent))
+    return db.get(User,uid,populate_existing=True)
+
+def balance(db,uid):
+    return int(db.scalar(select(func.coalesce(func.sum(WageEntry.amount),0)).where(WageEntry.user_id==uid)) or 0)
+
+def active_accrual(db,oid):
+    reversed_ids=select(WageEntry.reverses_id).where(WageEntry.reverses_id.is_not(None))
+    return db.scalar(select(WageEntry).where(WageEntry.order_id==oid,WageEntry.kind=='accrual',WageEntry.id.not_in(reversed_ids)).order_by(WageEntry.id.desc()).limit(1))
+
+def accrue_on_close(db,actor,o):
+    if o.status!='issued' or not o.paid_at or not o.assignee_id or active_accrual(db,o.id):return
+    employee=lock_user(db,o.assignee_id)
+    if not employee or employee.commission_percent is None:return
+    basis=sum(x.qty*x.unit_price-x.discount for x in lines(db,o.id) if x.line_kind=='labor')
+    if basis<=0:return
+    rate=employee.commission_percent
+    amount=(basis*rate+50)//100
+    db.add(WageEntry(user_id=employee.id,actor_id=actor.id,order_id=o.id,kind='accrual',amount=amount,basis=basis,percent=rate))
+    # Audit events visible to order staff must not expose wage details.
+    event(db,actor,'wage.accrued','wage',employee.id,{'order_id':o.id})
+
+def reverse_accrual(db,actor,o):
+    a=active_accrual(db,o.id)
+    if not a:return
+    lock_user(db,a.user_id)
+    db.add(WageEntry(user_id=a.user_id,actor_id=actor.id,order_id=o.id,kind='reversal',amount=-a.amount,basis=a.basis,percent=a.percent,reverses_id=a.id,note='Исправление отметки оплаты'))
+    event(db,actor,'wage.reversed','wage',a.user_id,{'order_id':o.id})
+
+def entry_dict(e):
+    return fields(e,'id','user_id','order_id','kind','amount','basis','percent','note','created_at','reverses_id')
+def request_dict(r):
+    return fields(r,'id','user_id','amount','note','state','created_at','decided_at','entry_id')
+def account(db,u):
+    counts=dict(db.execute(select(Order.status,func.count(Order.id)).where(Order.assignee_id==u.id).group_by(Order.status)).all())
+    accepted=db.scalar(select(func.count(Order.id)).where(Order.created_by==u.id))
+    return {**fields(u,'id','name','active','commission_percent'),'balance':balance(db,u.id),'assigned':counts,'accepted':accepted}
+
+@router.get('/api/wages/mine')
+def mine(offset:int=0,db:Session=Depends(db_session),u=Depends(require('own_wages'))):
+    return detail(db,u,offset)
+def detail(db,employee,offset):
+    entries=list(db.scalars(select(WageEntry).where(WageEntry.user_id==employee.id).order_by(WageEntry.id.desc()).offset(max(0,offset)).limit(50)))
+    requests=db.scalars(select(WageRequest).where(WageRequest.user_id==employee.id).order_by(WageRequest.id.desc()).limit(50))
+    return {'account':account(db,employee),'entries':[entry_dict(e) for e in entries],
+            'total':db.scalar(select(func.count(WageEntry.id)).where(WageEntry.user_id==employee.id)),
+            'requests':[request_dict(r) for r in requests]}
+
+@router.get('/api/wages')
+def staff(db:Session=Depends(db_session),u=Depends(require('wages'))):
+    employees=[e for e in db.scalars(select(User).order_by(User.name)) if 'engineer' in e.roles or e.commission_percent is not None or db.scalar(select(WageEntry.id).where(WageEntry.user_id==e.id).limit(1))]
+    return {'accounts':[account(db,e) for e in employees],
+        'requests':[request_dict(r) for r in db.scalars(select(WageRequest).where(WageRequest.state=='pending').order_by(WageRequest.id))]}
+
+@router.get('/api/wages/staff/{uid}')
+def staff_detail(uid:int,offset:int=0,db:Session=Depends(db_session),u=Depends(require('wages'))):
+    return detail(db,get(db,User,uid),offset)
+
+class RateIn(Strict):
+    percent:int|None=Field(ge=0,le=100)
+
+@router.put('/api/wages/staff/{uid}/rate')
+def rate(uid:int,body:RateIn,db:Session=Depends(db_session),u=Depends(require('wages'))):
+    e=get(db,User,uid);e=lock_user(db,uid)
+    if 'engineer' not in e.roles:raise HTTPException(422,'Ставка назначается инженеру')
+    before=e.commission_percent;e.commission_percent=body.percent
+    event(db,u,'wage.rate_changed','wage',uid,{'before':before,'after':body.percent});db.commit()
+    return account(db,e)
+
+class RequestIn(Strict):
+    amount:int=Field(gt=0,le=100000000)
+    note:str=Field(default='',max_length=1000)
+
+@router.post('/api/wages/requests',status_code=201)
+def request_money(body:RequestIn,db:Session=Depends(db_session),u=Depends(require('own_wages'))):
+    lock_user(db,u.id)
+    if body.amount>balance(db,u.id):raise HTTPException(422,'Запрошенная сумма превышает текущий баланс')
+    existing=db.scalar(select(WageRequest).where(WageRequest.user_id==u.id,WageRequest.state=='pending').limit(1))
+    if existing:raise HTTPException(409,'Уже есть запрос на выплату')
+    r=WageRequest(user_id=u.id,amount=body.amount,note=body.note)
+    db.add(r);db.flush();event(db,u,'wage.requested','wage',u.id,{'request_id':r.id});db.commit();return request_dict(r)
+
+class PayoutIn(RequestIn):
+    request_key:UUID
+    request_id:int|None=Field(default=None,ge=1)
+
+@router.post('/api/wages/staff/{uid}/payout',status_code=201)
+def payout(uid:int,body:PayoutIn,db:Session=Depends(db_session),u=Depends(require('wages'))):
+    get(db,User,uid);lock_user(db,uid)
+    old=db.scalar(select(WageEntry).where(WageEntry.request_key==str(body.request_key)))
+    if old:
+        if old.user_id!=uid or old.amount!=-body.amount or old.kind!='payout':raise HTTPException(409,'Операция уже выполнена')
+        return entry_dict(old)
+    req=get(db,WageRequest,body.request_id) if body.request_id else None
+    if req and (req.user_id!=uid or req.state!='pending'):raise HTTPException(409,'Запрос уже обработан')
+    if body.amount>balance(db,uid):raise HTTPException(422,'Сумма превышает доступный баланс')
+    e=WageEntry(user_id=uid,actor_id=u.id,kind='payout',amount=-body.amount,note=body.note,request_key=str(body.request_key))
+    db.add(e);db.flush()
+    if req:req.state='paid' if body.amount>=req.amount else 'partial';req.decided_at=now();req.decided_by=u.id;req.entry_id=e.id
+    event(db,u,'wage.paid','wage',uid,{'entry_id':e.id});db.commit();return entry_dict(e)
+
+@router.post('/api/wages/requests/{rid}/dismiss')
+def dismiss(rid:int,db:Session=Depends(db_session),u=Depends(require('wages'))):
+    r=get(db,WageRequest,rid);lock_user(db,r.user_id);db.refresh(r)
+    if r.state!='pending':raise HTTPException(409,'Запрос уже обработан')
+    r.state='dismissed';r.decided_at=now();r.decided_by=u.id
+    event(db,u,'wage.request_dismissed','wage',r.user_id,{'request_id':rid});db.commit();return request_dict(r)
+
+class AdjustmentIn(Strict):
+    amount:int=Field(ge=-100000000,le=100000000)
+    note:str=Field(min_length=1,max_length=1000)
+    request_key:UUID
+
+@router.post('/api/wages/staff/{uid}/adjust',status_code=201)
+def adjust(uid:int,body:AdjustmentIn,db:Session=Depends(db_session),u=Depends(require('wages'))):
+    get(db,User,uid);lock_user(db,uid)
+    old=db.scalar(select(WageEntry).where(WageEntry.request_key==str(body.request_key)))
+    if old:
+        if old.user_id!=uid or old.amount!=body.amount or old.kind!='adjustment':raise HTTPException(409,'Операция уже выполнена')
+        return entry_dict(old)
+    if body.amount==0:raise HTTPException(422,'Укажите ненулевую корректировку')
+    e=WageEntry(user_id=uid,actor_id=u.id,kind='adjustment',amount=body.amount,note=body.note,request_key=str(body.request_key))
+    db.add(e);db.flush();event(db,u,'wage.adjusted','wage',uid,{'entry_id':e.id});db.commit();return entry_dict(e)
+
+class OutsourceIn(Version):
+    vendor:str=Field(default='',max_length=240)
+    note:str=Field(default='',max_length=4000)
+    cost:int|None=Field(default=None,ge=0,le=100000000)
+    paid:bool=False
+
+@router.patch('/api/orders/{oid}/outsource')
+def outsource(oid:int,body:OutsourceIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    o=get(db,Order,oid);check_version(o,body.version)
+    if body.paid and body.cost is None:raise HTTPException(422,'Укажите фактическую стоимость')
+    o.outsource_vendor=body.vendor;o.outsource_note=body.note;o.outsource_cost=body.cost
+    o.outsource_paid_at=(o.outsource_paid_at or now()) if body.paid else None
+    touch(o);event(db,u,'outsource.updated','order',oid,{'vendor':body.vendor,'paid':body.paid});db.commit()
+    return fields(o,'id','version','outsource_vendor','outsource_note','outsource_cost','outsource_paid_at')
+
+@router.get('/api/daily-report')
+def daily_report(start:date|None=None,end:date|None=None,db:Session=Depends(db_session),u=Depends(require('reports'))):
+    tz=ZoneInfo(org(db).timezone);today=date.fromisoformat(business_date(db));end=end or today;start=start or end-timedelta(days=13)
+    if not start<=end<=today or (end-start).days>365:raise HTTPException(422,'Выберите период до 366 дней')
+    lo=datetime.combine(start,time.min,tzinfo=tz).astimezone(timezone.utc).replace(tzinfo=None)
+    hi=datetime.combine(end+timedelta(days=1),time.min,tzinfo=tz).astimezone(timezone.utc).replace(tzinfo=None)
+    day=lambda dt:dt.replace(tzinfo=timezone.utc).astimezone(tz).date().isoformat()
+    rows={}
+    d=start
+    while d<=end:
+        rows[d.isoformat()]={'date':d.isoformat(),'repair':0,'sales':0,'parts':0,'outsource':0,'accrued':0,'payouts':0,'repair_count':0,'sale_count':0,'missing_parts':0}
+        d+=timedelta(days=1)
+    def within(col):return (col>=lo,col<hi)
+    for o in db.scalars(select(Order).where(*within(Order.paid_at))):
+        row=rows[day(o.paid_at)];row['repair']+=o.paid_total or 0;row['repair_count']+=1
+    for s in db.scalars(select(RetailSale).where(RetailSale.sold_on.between(start,end))):
+        row=rows[s.sold_on.isoformat()];row['sales']+=s.quantity*s.unit_price;row['sale_count']+=1
+    for p in db.scalars(select(PartRequest).where(PartRequest.payment=='paid',*within(PartRequest.paid_at))):
+        row=rows[day(p.paid_at)]
+        if p.actual is None:row['missing_parts']+=1
+        else:row['parts']+=p.actual
+    for o in db.scalars(select(Order).where(*within(Order.outsource_paid_at))):
+        rows[day(o.outsource_paid_at)]['outsource']+=o.outsource_cost or 0
+    for e in db.scalars(select(WageEntry).where(*within(WageEntry.created_at),WageEntry.kind.in_(['accrual','reversal','payout']))):
+        row=rows[day(e.created_at)]
+        if e.kind=='payout':row['payouts']-=e.amount
+        else:row['accrued']+=e.amount
+    for row in rows.values():row['difference']=row['repair']+row['sales']-row['parts']-row['outsource']-row['payouts']
+    unknown=db.scalar(select(func.count(PartRequest.id)).where(PartRequest.payment=='paid',PartRequest.paid_at.is_(None)))
+    return {'start':start,'end':end,'rows':list(reversed(list(rows.values()))),'unknown_payment_dates':unknown}
+
+@router.get('/api/daily-report/{day}')
+def daily_detail(day:date,db:Session=Depends(db_session),u=Depends(require('reports'))):
+    tz=ZoneInfo(org(db).timezone)
+    lo=datetime.combine(day,time.min,tzinfo=tz).astimezone(timezone.utc).replace(tzinfo=None)
+    hi=datetime.combine(day+timedelta(days=1),time.min,tzinfo=tz).astimezone(timezone.utc).replace(tzinfo=None)
+    def within(c):return (c>=lo,c<hi)
+    rows=[]
+    for o in db.scalars(select(Order).where(*within(Order.paid_at))):
+        rows.append({'kind':'Оплата ремонта','label':o.device,'order_id':o.id,'amount':o.paid_total})
+    for s in db.scalars(select(RetailSale).where(RetailSale.sold_on==day)):
+        rows.append({'kind':'Продажа','label':s.snapshot['product']['title'],'sale_id':s.id,'amount':s.quantity*s.unit_price})
+    for p in db.scalars(select(PartRequest).where(PartRequest.payment=='paid',*within(PartRequest.paid_at))):
+        rows.append({'kind':'Оплаченная закупка','label':p.title,'order_id':p.order_id,'amount':p.actual})
+    for o in db.scalars(select(Order).where(*within(Order.outsource_paid_at))):
+        rows.append({'kind':'Оплата аутсорса','label':o.outsource_vendor or o.device,'order_id':o.id,'amount':o.outsource_cost})
+    for e,name in db.execute(select(WageEntry,User.name).join(User,User.id==WageEntry.user_id).where(*within(WageEntry.created_at),WageEntry.kind.in_(['accrual','reversal','payout']))):
+        rows.append({'kind':{'accrual':'Начисление','reversal':'Сторно начисления','payout':'Выплата'}[e.kind],'label':name,'order_id':e.order_id,'amount':e.amount})
+    return {'items':rows}

@@ -26,8 +26,9 @@ from .knowledge import router as knowledge_router
 from .setup import router as setup_router
 from .collaboration import router as collaboration_router, pending, notify_staff, reviewers, buyers, inbox_state, resolve_superseded
 from .sales import router as sales_router
+from .wages import router as wages_router, accrue_on_close, reverse_accrual
 
-app=FastAPI(title='Мастерская / Service Center',version='0.4.12',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Мастерская / Service Center',version='0.4.13',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
 app.include_router(import_router)
 app.include_router(analytics_router)
@@ -36,6 +37,7 @@ app.include_router(knowledge_router)
 app.include_router(setup_router)
 app.include_router(collaboration_router)
 app.include_router(sales_router)
+app.include_router(wages_router)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'
@@ -163,6 +165,7 @@ def category_filters(category):
 
 def assignment_filters(assignment,u):
     if assignment=='mine': return [Order.assignee_id==u.id]
+    if assignment=='accepted': return [Order.created_by==u.id]
     if assignment=='unassigned': return [Order.assignee_id.is_(None)]
     if assignment: raise HTTPException(422,'Неизвестный фильтр исполнителя')
     return []
@@ -235,6 +238,7 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
                 resolve_superseded(db,u,o,p,'Ремонт закрыт')
         if 'assignee_id' in changes and o.assignee_id:
             notify_staff(db,u,{o.assignee_id},o,'order_assigned','Назначен ремонт: '+o.device)
+        if 'status' in changes and o.status=='issued':accrue_on_close(db,u,o)
         touch(o); event(db,u,'order.updated','order',oid,changes); db.commit()
     return order_dict(db,o,u,True)
 @app.patch('/api/orders/{oid}/warranty-decision')
@@ -256,8 +260,9 @@ def confirm_payment(oid:int,body:s.PaymentIn,db:Session=Depends(db_session),u=De
         amount=total_for(lines(db,oid))
         if amount<=0: raise HTTPException(422,'Нет суммы к оплате')
         o.paid_at=now(); o.paid_by=u.id; o.paid_total=amount
+        if o.status=='issued':accrue_on_close(db,u,o)
     else:
-        o.paid_at=None; o.paid_by=None; o.paid_total=None
+        reverse_accrual(db,u,o);o.paid_at=None; o.paid_by=None; o.paid_total=None
     touch(o); event(db,u,'payment.confirmed' if body.paid else 'payment.corrected','order',oid,{'previous_total':previous,'paid_total':o.paid_total}); db.commit()
     return order_dict(db,o,u,True)
 
@@ -297,11 +302,11 @@ def add_line(oid:int,body:s.LineIn,db:Session=Depends(db_session),u=Depends(requ
     if body.price_item_id is not None:
         p=get(db,PriceItem,body.price_item_id)
         if not p.active or p.category!=o.category: raise HTTPException(422,'Позиция недоступна для категории')
-        x=OrderLine(order_id=oid,price_item_id=p.id,title=p.title,qty=body.qty,unit_price=p.price,unit_cost=p.cost)
+        x=OrderLine(order_id=oid,price_item_id=p.id,title=p.title,qty=body.qty,unit_price=p.price,unit_cost=p.cost,line_kind=p.line_kind)
     else:
         if not body.title or body.unit_price is None: raise HTTPException(422,'Укажите название и цену')
         if body.unit_cost and not can(u,'pricing'): raise HTTPException(403,'Нет права указывать себестоимость')
-        x=OrderLine(order_id=oid,title=body.title,qty=body.qty,unit_price=body.unit_price,unit_cost=body.unit_cost)
+        x=OrderLine(order_id=oid,title=body.title,qty=body.qty,unit_price=body.unit_price,unit_cost=body.unit_cost,line_kind=body.line_kind)
     x.warranty_months=body.warranty_months
     db.add(x); touch(o); event(db,u,'line.added','order',oid,{'title':x.title}); db.commit(); return order_dict(db,o,u,True)
 @app.patch('/api/orders/{oid}/lines/{lid}')
@@ -310,8 +315,9 @@ def edit_line(oid:int,lid:int,body:s.LinePatch,db:Session=Depends(db_session),u=
     x=get(db,OrderLine,lid)
     if x.order_id!=oid: raise HTTPException(404,'Позиция не найдена')
     if body.discount>body.qty*body.unit_price: raise HTTPException(422,'Скидка превышает стоимость позиции')
-    before=fields(x,'title','qty','unit_price','discount')
-    after=body.model_dump(exclude={'version'})
+    before=fields(x,'title','qty','unit_price','discount','line_kind')
+    after=body.model_dump(exclude={'version'},exclude_none=True)
+    after.setdefault('line_kind',x.line_kind)
     if before!=after:
         for k,v in after.items(): setattr(x,k,v)
         touch(o); event(db,u,'line.updated','order',oid,{'line_id':lid,'title':x.title,'before':before,'after':after,
@@ -350,7 +356,7 @@ def apply_rule(oid:int,rid:int,body:s.Version,db:Session=Depends(db_session),u=D
     if not applicable(r,o.category,total_for(ll),business_date(db)) or not r.item_id or rid in {x.rule_id for x in ll}: raise HTTPException(422,'Правило недоступно')
     p=get(db,PriceItem,r.item_id)
     if not p.active or r.discount>p.price: raise HTTPException(422,'Цена изменилась. Проверьте правило в настройках')
-    db.add(OrderLine(order_id=oid,price_item_id=p.id,title=p.title,qty=1,unit_price=p.price,unit_cost=p.cost,discount=r.discount,rule_id=r.id,rule_revision=r.revision)); touch(o); event(db,u,'rule.applied','order',oid,{'rule_id':r.id,'revision':r.revision,'discount':r.discount}); db.commit(); return order_dict(db,o,u,True)
+    db.add(OrderLine(order_id=oid,price_item_id=p.id,title=p.title,qty=1,unit_price=p.price,unit_cost=p.cost,line_kind=p.line_kind,discount=r.discount,rule_id=r.id,rule_revision=r.revision)); touch(o); event(db,u,'rule.applied','order',oid,{'rule_id':r.id,'revision':r.revision,'discount':r.discount}); db.commit(); return order_dict(db,o,u,True)
 @app.get('/api/parts')
 def parts(db:Session=Depends(db_session),u=Depends(current)):
     if not (can(u,'buy') or can(u,'orders')): raise HTTPException(403,'Недостаточно прав')
@@ -401,6 +407,7 @@ def part_patch(pid:int,body:s.PartPatch,db:Session=Depends(db_session),u=Depends
         v=getattr(body,k)
         if v is not None and v!=getattr(p,k): changes[k]=v; setattr(p,k,v)
     if changes:
+        if 'payment' in changes:p.paid_at=now() if p.payment=='paid' else None
         o=get(db,Order,p.order_id)
         if p.status in ('ordered','purchased','delivered','cancelled') or p.actual is not None or p.payment=='paid':
             resolve_superseded(db,u,o,p,'Закупка выполнена или изменена без ожидания ответа')

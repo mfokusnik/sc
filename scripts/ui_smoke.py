@@ -123,7 +123,9 @@ def main():
                     if os.getenv('UI_SCREENSHOTS'): page.screenshot(path=str(output/'warranty-return.png'),animations='disabled')
                     page.get_by_role('button',name='Закрыть',exact=True).click()
                     assert ctx.request.post(origin+'/api/users',headers=headers,data={'login':'buyer','name':'Закупщик','password':'test-buyer-123','roles':['buyer']}).ok
-                    part=ctx.request.get(origin+'/api/parts').json()[0];assert ctx.request.patch(origin+f'/api/parts/{part["id"]}',headers=headers,data={'version':part['version'],'status':'approved'}).ok
+                    return_order=ctx.request.get(origin+'/api/orders/2').json()
+                    new_part=ctx.request.post(origin+'/api/orders/2/parts',headers=headers,data={'version':return_order['version'],'title':'Запчасть для повторного ремонта','estimated':32000,'status':'requested'});assert new_part.ok,new_part.text()
+                    part=new_part.json()['parts'][0];approved=ctx.request.patch(origin+f'/api/parts/{part["id"]}',headers=headers,data={'version':part['version'],'status':'approved'});assert approved.ok,approved.text()
                     mobile=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True);buyer=mobile.new_page();watch(buyer);buyer.goto(origin);buyer.get_by_label('Логин').fill('buyer');buyer.locator('input[autocomplete=current-password]').fill('test-buyer-123');buyer.get_by_role('button',name='Войти').click();expect(buyer.get_by_role('heading',name='Закупки')).to_be_visible();
                     if os.getenv('UI_SCREENSHOTS'): buyer.screenshot(path=str(output/'buyer-active.png'),animations='disabled')
                     assert buyer.locator('body').evaluate('(b)=>b.scrollWidth<=window.innerWidth+1')

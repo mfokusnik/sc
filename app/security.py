@@ -17,6 +17,8 @@ PERMISSIONS={
  'settings':{'admin'},
  'users':{'admin'},
  'reports':{'director','admin'},
+ 'wages':{'director','admin'},
+ 'own_wages':{'engineer','director','admin'},
 }
 COOKIE='sc_session'
 DUMMY_HASH=ph.hash('not-a-real-account')

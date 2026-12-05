@@ -14,7 +14,7 @@ from .models import Order,OrderLine,PartRequest,User
 from .security import require
 
 router=APIRouter()
-ACTIVE=('received','diagnostics','approval','repair','waiting_parts','ready')
+ACTIVE=('received','diagnostics','approval','repair','waiting_parts','outsource','ready')
 def local_day(dt,tz):
     if dt is None:return None
     return dt.replace(tzinfo=timezone.utc).astimezone(tz).date()

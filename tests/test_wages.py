@@ -1,0 +1,69 @@
+from uuid import uuid4
+from test_workflows import ok
+
+def test_wage_labor_only_both_payment_orders_and_immutable_rates(env):
+    make,_=env;admin=make();eng=make('engineer');reception=make('reception');buyer=make('buyer')
+    uid=ok(eng.get('/api/me'))['user']['id']
+    account='/api/wages/staff/'+str(uid)
+    assert eng.get('/api/wages').status_code==403
+    assert buyer.get('/api/wages/mine').status_code==403
+    assert reception.get('/api/daily-report').status_code==403
+    assert eng.put(account+'/rate',json={'percent':50}).status_code==403
+    ok(admin.put(account+'/rate',json={'percent':50}))
+    def create():
+        o=ok(eng.post('/api/orders',json={'name':'Клиент','phone':'89001234567','category':'laptop','device':'Ноутбук','issue':'Экран'}),201)['order']
+        url='/api/orders/'+str(o['id'])
+        o=ok(eng.patch(url,json={'version':o['version'],'assignee_id':uid,'status':'diagnostics'}))
+        for kind,title,price in [('labor','Замена',200000),('part','Матрица',400000),('outsource','Сторонняя пайка',100000),('unclassified','Старая позиция',50000)]:
+            o=ok(eng.post(url+'/lines',json={'version':o['version'],'title':title,'unit_price':price,'line_kind':kind}),201)
+        return url,o
+    def state(url,o,status):return ok(eng.patch(url,json={'version':o['version'],'status':status}))
+    def pay(url,o,paid=True):return ok(eng.patch(url+'/payment',json={'version':o['version'],'paid':paid}))
+    url,o=create();o=pay(url,o)
+    assert ok(eng.get('/api/wages/mine'))['account']['balance']==0
+    o=state(url,o,'ready');o=state(url,o,'issued')
+    d=ok(eng.get('/api/wages/mine'));assert d['account']['balance']==100000
+    assert d['entries'][0]['basis']==200000 and d['entries'][0]['percent']==50
+    assert len(ok(eng.get('/api/orders?assignment=accepted')))==1
+    assert not ok(reception.get('/api/orders?assignment=accepted'))
+    ok(admin.put(account+'/rate',json={'percent':40}))
+    assert ok(eng.get('/api/wages/mine'))['account']['balance']==100000
+    request=ok(eng.post('/api/wages/requests',json={'amount':40000}),201)
+    assert ok(eng.get('/api/wages/mine'))['account']['balance']==100000
+    data={'amount':40000,'request_key':str(uuid4()),'request_id':request['id']}
+    assert eng.post(account+'/payout',json=data).status_code==403
+    p=ok(admin.post(account+'/payout',json=data),201)
+    assert ok(admin.post(account+'/payout',json=data),201)['id']==p['id']
+    assert ok(eng.get('/api/wages/mine'))['account']['balance']==60000
+    o=pay(url,o,False)
+    assert ok(eng.get('/api/wages/mine'))['account']['balance']==-40000
+    o=pay(url,o)
+    assert ok(eng.get('/api/wages/mine'))['account']['balance']==40000
+    url2,o2=create();o2=state(url2,o2,'ready');o2=state(url2,o2,'issued');o2=pay(url2,o2)
+    assert ok(eng.get('/api/wages/mine'))['account']['balance']==120000
+    assert len(ok(eng.get('/api/orders?assignment=mine')))==2
+    assert eng.get(account).status_code==403
+    assert not any(h['kind'].startswith('wage.') for h in ok(reception.get(url2))['history'])
+
+def test_outsource_daily_and_old_unclassified(env):
+    make,_=env;admin=make();eng=make('engineer')
+    uid=ok(eng.get('/api/me'))['user']['id']
+    ok(admin.put('/api/wages/staff/'+str(uid)+'/rate',json={'percent':50}))
+    o=ok(eng.post('/api/orders',json={'name':'Клиент','phone':'89001234567','category':'pc','device':'ПК','issue':'Ремонт'}),201)['order']
+    url='/api/orders/'+str(o['id'])
+    o=ok(eng.patch(url,json={'version':o['version'],'status':'outsource','assignee_id':uid}))
+    assert 'ready' in o['next_statuses']
+    o=ok(eng.patch(url+'/outsource',json={'version':o['version'],'vendor':'Партнёр','cost':100000,'paid':True,'note':'Срок 2 дня'}))
+    o=ok(eng.post(url+'/lines',json={'version':o['version'],'title':'Сторонняя работа','unit_price':150000,'line_kind':'outsource'}),201)
+    o=ok(eng.post(url+'/lines',json={'version':o['version'],'title':'Старый тариф','unit_price':50000}),201)
+    assert o['lines'][-1]['line_kind']=='unclassified'
+    o=ok(eng.patch(url,json={'version':o['version'],'status':'ready'}))
+    o=ok(eng.patch(url,json={'version':o['version'],'status':'issued'}))
+    o=ok(eng.patch(url+'/payment',json={'version':o['version'],'paid':True}))
+    assert ok(eng.get('/api/wages/mine'))['account']['balance']==0
+    report=ok(admin.get('/api/daily-report'))
+    assert sum(r['repair'] for r in report['rows'])==200000
+    assert sum(r['outsource'] for r in report['rows'])==100000
+    assert sum(r['difference'] for r in report['rows'])==100000
+    detail=ok(admin.get('/api/daily-report/'+str(report['end'])))
+    assert any(r.get('order_id')==o['id'] and r['kind']=='Оплата аутсорса' for r in detail['items'])

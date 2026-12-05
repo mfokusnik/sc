@@ -13,6 +13,7 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(Text)
     roles: Mapped[list] = mapped_column(JSON)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    commission_percent: Mapped[int|None] = mapped_column(Integer, nullable=True)
 
 class LoginSession(Base):
     __tablename__='login_sessions'
@@ -46,6 +47,10 @@ class Order(Base):
     paid_by: Mapped[int|None] = mapped_column(ForeignKey('users.id'), nullable=True)
     paid_total: Mapped[int|None] = mapped_column(BigInteger, nullable=True)
     issued_on: Mapped[date|None] = mapped_column(Date, nullable=True)
+    outsource_vendor: Mapped[str] = mapped_column(String(240), default='')
+    outsource_note: Mapped[str] = mapped_column(Text, default='')
+    outsource_cost: Mapped[int|None] = mapped_column(BigInteger, nullable=True)
+    outsource_paid_at: Mapped[datetime|None] = mapped_column(DateTime, nullable=True)
     return_order_id: Mapped[int|None] = mapped_column(ForeignKey('orders.id'), nullable=True, index=True)
     return_evidence: Mapped[dict|None] = mapped_column(JSON, nullable=True)
     warranty_decision: Mapped[str|None] = mapped_column(String(20), nullable=True)
@@ -63,6 +68,7 @@ class PriceItem(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     category: Mapped[str] = mapped_column(String(40))
     model: Mapped[str] = mapped_column(String(160), default='')
+    line_kind: Mapped[str] = mapped_column(String(20), default='unclassified')
     aliases: Mapped[list] = mapped_column(JSON, default=list)
     title: Mapped[str] = mapped_column(String(200))
     price: Mapped[int] = mapped_column(BigInteger)
@@ -97,6 +103,7 @@ class OrderLine(Base):
     unit_cost: Mapped[int] = mapped_column(BigInteger, default=0)
     discount: Mapped[int] = mapped_column(BigInteger, default=0)
     warranty_months: Mapped[int|None] = mapped_column(Integer, nullable=True)
+    line_kind: Mapped[str] = mapped_column(String(20), default='unclassified')
     rule_id: Mapped[int|None] = mapped_column(ForeignKey('commercial_rules.id'), nullable=True)
     rule_revision: Mapped[int|None] = mapped_column(Integer, nullable=True)
     __table_args__=(CheckConstraint('qty > 0'),CheckConstraint('unit_price >= 0'),CheckConstraint('discount >= 0 AND discount <= qty * unit_price'),UniqueConstraint('order_id','rule_id'),)
@@ -110,6 +117,7 @@ class PartRequest(Base):
     note: Mapped[str] = mapped_column(Text, default='')
     status: Mapped[str] = mapped_column(String(30), default='requested', index=True)
     payment: Mapped[str] = mapped_column(String(20), default='unpaid')
+    paid_at: Mapped[datetime|None] = mapped_column(DateTime, nullable=True)
     estimated: Mapped[int] = mapped_column(BigInteger, default=0)
     actual: Mapped[int|None] = mapped_column(BigInteger, nullable=True)
     supplier: Mapped[str] = mapped_column(String(200), default='')
@@ -244,3 +252,30 @@ class RetailSale(Base):
     warranty_months: Mapped[int|None] = mapped_column(Integer,nullable=True)
     snapshot: Mapped[dict] = mapped_column(JSON)
     request_key: Mapped[str] = mapped_column(String(36),unique=True)
+
+class WageEntry(Base):
+    __tablename__='wage_entries'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id'),index=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    order_id: Mapped[int|None] = mapped_column(ForeignKey('orders.id'),nullable=True,index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    amount: Mapped[int] = mapped_column(BigInteger)
+    basis: Mapped[int|None] = mapped_column(BigInteger,nullable=True)
+    percent: Mapped[int|None] = mapped_column(Integer,nullable=True)
+    note: Mapped[str] = mapped_column(Text,default='')
+    reverses_id: Mapped[int|None] = mapped_column(ForeignKey('wage_entries.id'),nullable=True,unique=True)
+    request_key: Mapped[str|None] = mapped_column(String(36),nullable=True,unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=now,index=True)
+
+class WageRequest(Base):
+    __tablename__='wage_requests'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id'),index=True)
+    amount: Mapped[int] = mapped_column(BigInteger)
+    note: Mapped[str] = mapped_column(Text,default='')
+    state: Mapped[str] = mapped_column(String(20),default='pending')
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
+    decided_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
+    decided_by: Mapped[int|None] = mapped_column(ForeignKey('users.id'),nullable=True)
+    entry_id: Mapped[int|None] = mapped_column(ForeignKey('wage_entries.id'),nullable=True)

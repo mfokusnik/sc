@@ -52,7 +52,9 @@ class WarrantyDecision(Version):
     note:str=Field(default='',max_length=2000)
 class WarrantyIn(Version):
     months:int|None=Field(ge=1,le=1200)
+LineKind=Literal['labor','part','outsource','unclassified']
 class PriceIn(Strict):
+    line_kind:LineKind='unclassified'
     category:Literal['pc','laptop','phone','tablet','printer','cartridge','other']
     model:str=Field(default='',max_length=160)
     aliases:list[str]=Field(default_factory=list,max_length=30)
@@ -66,6 +68,7 @@ class PriceIn(Strict):
         if any(len(s)>160 for s in v): raise ValueError('Слишком длинный псевдоним')
         return v
 class LineIn(Version):
+    line_kind:LineKind='unclassified'
     price_item_id:int|None=None
     title:str=Field(default='',max_length=200)
     qty:int=Field(default=1,ge=1,le=100)
@@ -73,6 +76,7 @@ class LineIn(Version):
     unit_cost:int=Field(default=0,ge=0,le=100000000)
     warranty_months:int|None=Field(default=None,ge=1,le=1200)
 class LinePatch(Version):
+    line_kind:LineKind|None=None
     title:str=Field(min_length=1,max_length=200)
     qty:int=Field(ge=1,le=100)
     unit_price:int=Field(ge=0,le=100000000)

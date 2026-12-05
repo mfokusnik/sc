@@ -377,6 +377,64 @@ def check_collaboration_sales(origin):
             capture(eng,'collaboration-failure-engineer');capture(buyer,'collaboration-failure-buyer');raise
         finally:browser.close()
 
+
+def check_wages(origin):
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None),args=['--no-sandbox'])
+        ctx=browser.new_context(viewport={'width':1440,'height':900});admin=ctx.new_page()
+        csrf=login(admin,origin,'admin','test-password-123')
+        def call(path,data,method='POST'):
+            r=ctx.request.fetch(origin+path,method=method,headers={'X-CSRF-Token':csrf},data=data)
+            assert r.ok,r.text();return r.json()
+        employee=call('/api/users',{'login':'engineer','name':'Инженер испытаний','password':'test-password-123','roles':['engineer']})
+        uid=employee['id']
+        admin.locator('.sidebar').get_by_text('Расчёты с сотрудниками',exact=True).click()
+        admin.get_by_role('button',name='Инженер испытаний',exact=True).click()
+        panel=admin.get_by_role('dialog',name='Расчёты с сотрудником')
+        panel.get_by_label('Процент от работы').fill('50')
+        panel.get_by_role('button',name='Сохранить ставку').click()
+        expect(panel.get_by_role('heading',name='50%')).to_be_visible()
+        o=call('/api/orders',{'name':'Клиент','phone':'89001234567','category':'laptop','device':'Ноутбук','issue':'Матрица'})['order']
+        path='/api/orders/'+str(o['id'])
+        o=call(path,{'version':o['version'],'status':'diagnostics','assignee_id':uid},'PATCH')
+        for kind,title,amount in [('labor','Работа',200000),('part','Матрица',400000)]:
+            o=call(path+'/lines',{'version':o['version'],'title':title,'unit_price':amount,'line_kind':kind})
+        for status in ('ready','issued'):
+            o=call(path,{'version':o['version'],'status':status},'PATCH')
+        call(path+'/payment',{'version':o['version'],'paid':True},'PATCH')
+        mobile=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True,device_scale_factor=1)
+        eng=mobile.new_page();errors=[]
+        admin.on('pageerror',lambda err:errors.append(str(err)))
+        eng.on('pageerror',lambda err:errors.append(str(err)))
+        try:
+            login(eng,origin,'engineer','test-password-123')
+            eng.get_by_role('button',name='Меню',exact=True).click()
+            eng.locator('.sidebar').get_by_text('Мои начисления',exact=True).click()
+            expect(eng.get_by_role('heading',name='Мои начисления',exact=True)).to_be_visible()
+            expect(eng.get_by_text('1\xa0000,00\xa0₽',exact=True).first).to_be_visible()
+            capture(eng,'my-wages-mobile')
+            eng.get_by_role('button',name='Запросить выплату',exact=True).click()
+            eng.get_by_role('dialog',name='Запросить выплату').get_by_label('Сумма, ₽',exact=True).fill('400')
+            eng.get_by_role('button',name='Отправить запрос').click()
+            expect(eng.get_by_role('dialog',name='Запросить выплату')).to_have_count(0)
+            expect(panel.get_by_role('button',name='Выдать деньги',exact=True)).to_be_visible(timeout=12000)
+            panel.get_by_role('button',name='Выдать деньги',exact=True).click()
+            pay=admin.get_by_role('dialog',name='Отметить выплату')
+            pay.get_by_label('Деньги фактически выданы').check()
+            pay.get_by_role('button',name='Зафиксировать выплату').click()
+            expect(pay).to_have_count(0)
+            expect(eng.get_by_text('600,00\xa0₽',exact=True).first).to_be_visible(timeout=12000)
+            capture(admin,'staff-wages-desktop')
+            capture(eng,'wages-after-payout')
+            panel.get_by_role('button',name='Close').click() if panel.get_by_role('button',name='Close',exact=True).count() else panel.locator('.mantine-Drawer-close').click()
+            admin.locator('.sidebar').get_by_text('Ежедневная отчётность',exact=True).click()
+            expect(admin.get_by_role('heading',name='Ежедневная отчётность')).to_be_visible()
+            capture(admin,'daily-report')
+            assert not errors,errors
+        except Exception:
+            capture(admin,'wages-failure-admin');capture(eng,'wages-failure-engineer');raise
+        finally:browser.close()
+
 def main():
     if not (ROOT/'app/ui/index.html').is_file(): raise SystemExit('React build absent')
     with tempfile.TemporaryDirectory(prefix='sc-frontdesk-') as tmp:
@@ -395,7 +453,10 @@ def main():
                         break
                     except OSError:time.sleep(.1)
                 else:raise RuntimeError('Server did not start')
-                if '--collaboration-sales' in sys.argv:
+                if '--wages' in sys.argv:
+                    check_wages(origin)
+                    print('PASS: wage rate, live request and payout, mobile balance, daily report')
+                elif '--collaboration-sales' in sys.argv:
                     check_collaboration_sales(origin)
                     print('PASS: two live sessions, alternative and retail sale')
                 elif '--client-knowledge' in sys.argv:

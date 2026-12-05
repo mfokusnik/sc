@@ -55,7 +55,7 @@ def cartridge_intake(body:RefillBatch,db:Session=Depends(db_session),u=Depends(r
             db.add(o);db.flush()
             if row.price is not None:
                 db.add(OrderLine(order_id=o.id,price_item_id=tariff.id if tariff else None,
-                    title=title,qty=1,unit_price=row.price,unit_cost=tariff.cost if tariff else 0))
+                    title=title,qty=1,unit_price=row.price,unit_cost=tariff.cost if tariff else 0,line_kind=tariff.line_kind if tariff else 'unclassified'))
                 db.flush()
             event(db,u,'order.created','order',o.id,{'intake_kind':'refill','batch':batch})
             doc=create_document(db,o,'intake',u)
