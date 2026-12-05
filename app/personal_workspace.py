@@ -15,7 +15,7 @@ from .security import current, can
 
 router=APIRouter(prefix='/api/workspace')
 ROUTES=('overview','orders','clients','showcase','sales','parts','my-wages')
-TABS=('work','lines','parts','docs','history')
+TABS=('work','lines','parts','docs','history','discussion')
 ASSIGNMENTS=('all','mine','accepted','unassigned')
 CATEGORIES=('all','repair','cartridge')
 STATUSES=('all','received','diagnostics','approval','repair','waiting_parts','outsource','ready','issued','cancelled')
@@ -31,7 +31,7 @@ class Preferences(Strict):
     assignment:Literal['all','mine','accepted','unassigned']='all'
     category:Literal['all','repair','cartridge']='all'
     status:Literal['all','received','diagnostics','approval','repair','waiting_parts','outsource','ready','issued','cancelled']='all'
-    tabs:list[str]=Field(default_factory=lambda:list(TABS),min_length=len(TABS),max_length=len(TABS))
+    tabs:list[str]=Field(default_factory=lambda:list(TABS),min_length=len(TABS)-1,max_length=len(TABS))
     columns:list[str]=Field(default_factory=lambda:list(COLUMNS),min_length=3,max_length=len(COLUMNS))
     intake_first:Literal['client','device']='client'
     quick_actions:list[str]=Field(default_factory=lambda:list(ACTIONS),min_length=2,max_length=2)
@@ -43,6 +43,9 @@ class Preferences(Strict):
         if v is None:return v
         allowed={'pinned':ROUTES,'tabs':TABS,'columns':COLUMNS,'quick_actions':ACTIONS}[info.field_name]
         if len(set(v))!=len(v) or any(x not in allowed for x in v):raise ValueError('Недопустимые или повторяющиеся разделы')
+        if info.field_name=='tabs':
+            if set(v)==set(TABS)-{'discussion'}:return [*v,'discussion']
+            if set(v)!=set(TABS):raise ValueError('Все вкладки карточки должны быть указаны')
         if info.field_name=='columns' and not set(REQUIRED_COLUMNS)<=set(v):raise ValueError('Номер, оборудование и статус обязательны')
         return v
 
