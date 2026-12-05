@@ -663,7 +663,12 @@ async def ws(socket:WebSocket):
             u,_=resolve(db,token)
             if not u: return None
             # Generic invalidation only, no client IDs or data in socket payload.
-            return (db.scalar(select(func.max(AuditEvent.id))) or 0, inbox_state(db,u.id))
+            latest=db.scalar(select(func.max(AuditEvent.id))) or 0
+            discussion_only=False
+            if last is not None and latest>last:
+                other=db.scalar(select(AuditEvent.id).where(AuditEvent.id>last,~AuditEvent.kind.startswith('comment.')).limit(1))
+                discussion_only=other is None
+            return (latest,inbox_state(db,u.id),discussion_only)
     last=await asyncio.to_thread(poll)
     if last is None: await socket.close(code=1008); return
     await socket.accept(); await socket.send_json({'type':'connected'})
@@ -671,9 +676,9 @@ async def ws(socket:WebSocket):
         while True:
             try: await asyncio.wait_for(socket.receive_text(),timeout=2)
             except asyncio.TimeoutError: pass
-            latest=await asyncio.to_thread(poll)
+            latest=await asyncio.to_thread(poll,last[0])
             if latest is None: await socket.close(code=1008); return
-            if latest[0]!=last[0]: await socket.send_json({'type':'changed'})
+            if latest[0]!=last[0]: await socket.send_json({'type':'discussion' if latest[2] else 'changed'})
             if latest[1]!=last[1]: await socket.send_json({'type':'inbox'})
             last=latest
     except (WebSocketDisconnect,RuntimeError): pass
