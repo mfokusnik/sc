@@ -16,7 +16,7 @@ def env(tmp_path, monkeypatch):
     main.attempts.clear()
     with factory.begin() as s:
         s.add(models.Organization(id=1,name='Тестовый сервис',diagnosis_fee=50000))
-        for login,roles in [('admin',['admin','director']),('engineer',['engineer']),('buyer',['buyer']),('reception',['reception']),('director',['director'])]:
+        for login,roles in [('admin',['admin','director']),('engineer',['engineer']),('buyer',['buyer']),('reception',['reception']),('forms-director',['director'])]:
             s.add(models.User(login=login,name=login,password_hash=ph.hash('test-password-123'),roles=roles,active=True))
     def client(role='admin'):
         c=TestClient(main.app); r=c.post('/api/login',json={'login':role,'password':'test-password-123'}); assert r.status_code==200,r.text
