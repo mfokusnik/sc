@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {parseGuide,searchGuide,isRelevant,guideExcerpt,normalizeGuide,helpTopics,articleAnchor} from '../src/guide-model.js';
+import {parseGuide,searchGuide,isRelevant,guideExcerpt,normalizeGuide,helpTopics,articleAnchor,helpForError} from '../src/guide-model.js';
 const markdown=readFileSync(new URL('../../app/static/staff-guide.md',import.meta.url),'utf8');
 const articles=parseGuide(markdown);
 test('staff guide has unique article identities and meaningful sections',()=>{
@@ -165,4 +165,98 @@ test('context suggestions and cross references point to actual articles',()=>{
  assert.equal(helpTopics('parts',articles)[0].id,'purchases');
  const known=new Set(articles.map(a=>articleAnchor(a.title)));
  for(const article of articles)for(const match of article.body.matchAll(/\]\(#([^\)]+)\)/g))assert.ok(known.has(match[1]),article.id+': '+match[1]);
+});
+
+const extendedScenarios=[
+  [
+    "orders",
+    "Сначала исправьте отметку об оплате",
+    "undo-payment"
+  ],
+  [
+    "orders",
+    "Укажите результат рассмотрения гарантии перед выдачей",
+    "warranty"
+  ],
+  [
+    "orders",
+    "Нет суммы к оплате",
+    "estimate"
+  ],
+  [
+    "orders",
+    "Оплата уже отмечена в старой базе, дата неизвестна. Повторная оплата запрещена.",
+    "payment"
+  ],
+  [
+    "orders",
+    "Диагностика уже в смете",
+    "estimate"
+  ],
+  [
+    "orders",
+    "Техника уже выдана",
+    "callback-storage"
+  ],
+  [
+    "orders",
+    "Дополнительный статус отключён",
+    "save-error"
+  ],
+  [
+    "orders",
+    "Войдите в систему",
+    "login-help"
+  ],
+  [
+    "orders",
+    "Неверный CSRF-токен",
+    "login-help"
+  ],
+  [
+    "orders",
+    "запчасть есть но не видно у закупщика",
+    "purchases"
+  ],
+  [
+    "orders",
+    "хочу поменять мастера",
+    "repair"
+  ],
+  [
+    "intake,orders",
+    "ошибка в телефоне клиента",
+    "intake"
+  ],
+  [
+    "orders",
+    "можно ли удалить дубликат",
+    "duplicate"
+  ],
+  [
+    "orders",
+    "забыл где квитанция",
+    "documents"
+  ],
+  [
+    "buy",
+    "Нельзя отменить оплаченную закупку без урегулирования оплаты",
+    "purchases"
+  ],
+  [
+    "forms,orders",
+    "поле не появилось после сохранения",
+    "forms"
+  ]
+];
+for(const [roles,query,expected] of extendedScenarios)test('help follow-up: '+query,()=>{
+ const visible=articles.filter(a=>isRelevant(a,p=>roles.split(',').includes(p)));
+ assert.equal(searchGuide(visible,query)[0]?.id,expected);
+});
+test('recognized error messages open the exact article without passing raw message',()=>{
+ for(const [,query,expected] of [...extendedScenarios.slice(0,9),extendedScenarios[14]])assert.equal(helpForError(query),expected);
+ assert.equal(helpForError('unrecognized'),null);
+ assert.equal(helpForError('unknown',409),'save-error');
+ assert.equal(helpForError('unknown',403),'missing-action');
+ assert.equal(helpForError('unknown',0),'connection');
 });
