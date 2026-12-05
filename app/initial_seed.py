@@ -71,13 +71,14 @@ def read_rows(book, name):
     return result
 
 
-def read_seed():
-    path = seed_path()
-    if path is None:
-        raise HTTPException(422, 'Файл начальной базы не найден')
+def read_seed(raw=None):
     try:
-        with path.open('rb') as f:
-            raw = f.read(MAX_BYTES + 1)
+        if raw is None:
+            path = seed_path()
+            if path is None:
+                raise HTTPException(422, 'Файл начальной базы не найден')
+            with path.open('rb') as f:
+                raw = f.read(MAX_BYTES + 1)
         if not raw or len(raw) > MAX_BYTES:
             raise ValueError('size')
         with ZipFile(BytesIO(raw)) as archive:
@@ -110,20 +111,21 @@ def read_seed():
         raise HTTPException(422, 'Начальная база повреждена или имеет неподдерживаемую структуру') from None
 
 
-def describe_seed():
-    if seed_path() is None:
+def describe_seed(raw=None):
+    if raw is None and seed_path() is None:
         return None
     try:
-        data, token = read_seed()
+        data, token = read_seed(raw)
     except HTTPException:
+        if raw is not None: raise
         return {'available':False, 'error':'Начальная база не прошла проверку'}
     return {'available':True, 'token':token, 'repairs':len(data['SC_перенос']),
             'refills':len(data['Заправки']), 'clients':len(data['Клиенты'])+len(data['Клиенты_заправок']),
             'staff':len(data['Сотрудники']), 'completed':sum(r[8]=='Выполнен' for r in data['SC_перенос'])}
 
 
-def restore_seed(db, admin, token, completed_status='ready'):
-    data, actual_token = read_seed()
+def restore_seed(db, admin, token, completed_status='ready', raw=None):
+    data, actual_token = read_seed(raw)
     if token != actual_token:
         raise HTTPException(409, 'Файл начальной базы изменился. Обновите страницу.')
     # This function is never a generic merge: only a freshly created admin may invoke it.

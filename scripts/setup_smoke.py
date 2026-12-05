@@ -1,5 +1,4 @@
 """First installation acceptance against a NEW isolated Docker Compose stack."""
-import subprocess
 import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
@@ -18,8 +17,17 @@ def main():
             page.get_by_label('Логин',exact=True).fill('owner')
             page.get_by_label('Пароль',exact=True).fill('test-password-123')
             page.get_by_label('Повторите пароль',exact=True).fill('test-password-123')
-            page.get_by_role('button',name='Создать администратора').click()
-            expect(page.get_by_role('heading',name='Обзор работы')).to_be_visible()
+            if os.getenv('SC_TEST_RESTORE')=='1':
+                status=ctx.request.get(origin+'/api/setup/status').json()
+                assert status['seed']['repairs']==5487 and status['seed']['refills']==1374,status
+                expect(page.get_by_text('5487 ремонтов',exact=False)).to_be_visible()
+                page.get_by_role('checkbox',name='Восстановить старую базу').check()
+                page.get_by_label('Статус «Выполнен» (1475)').click()
+                page.get_by_role('option',name='Выдано',exact=True).click()
+                page.get_by_role('button',name='Создать администратора и восстановить').click()
+            else:
+                page.get_by_role('button',name='Создать администратора',exact=True).click()
+            expect(page.get_by_role('heading',name='Обзор работы')).to_be_visible(timeout=120000)
             me=ctx.request.get(origin+'/api/me').json()
             assert me['user']['login']=='owner' and 'settings' in me['permissions']
             assert ctx.request.get(origin+'/api/setup/status').json()=={'required':False}

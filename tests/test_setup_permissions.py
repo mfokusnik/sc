@@ -123,3 +123,35 @@ def test_invalid_seed_can_be_skipped(env,tmp_path,monkeypatch):
     assert c.post('/api/setup',json={**payload,'restore':True,'seed_token':'bad'}).status_code==422
     with factory() as db:assert db.scalar(select(func.count(User.id)))==0
     assert c.post('/api/setup',json=payload).status_code==201
+
+
+def test_uploaded_seed_restoration(env,tmp_path,monkeypatch):
+    from scripts.seed_fixture import make_seed
+    from app import initial_seed
+    from app.models import Order,Client,WageEntry
+    _,factory=env
+    monkeypatch.setattr(initial_seed,'ROOT',tmp_path)
+    path=tmp_path/'upload.xlsx';make_seed(path)
+    raw=path.read_bytes()
+    with factory.begin() as db:
+        db.execute(delete(LoginSession));db.execute(delete(User));db.add(SetupState(id=1))
+    c=TestClient(app)
+    assert c.get('/api/setup/status').json()=={'required':True}
+    assert c.post('/api/setup/seed/inspect',files={'file':('bad.xlsx',b'broken')}).status_code==422
+    upload={'file':('upload.xlsx',raw)}
+    preview=c.post('/api/setup/seed/inspect',files=upload)
+    assert preview.status_code==200,preview.text
+    assert preview.json()['repairs']==1 and preview.json()['refills']==1
+    import json
+    body={'login':'owner','password':'test-password-123','restore':True,'completed_status':'ready','seed_token':preview.json()['token']}
+    assert c.post('/api/setup/seed/restore',files=upload,data={'config':json.dumps({**body,'seed_token':'wrong'})}).status_code==409
+    with factory() as db:assert db.scalar(select(func.count(User.id)))==0
+    result=c.post('/api/setup/seed/restore',files=upload,data={'config':json.dumps(body)})
+    assert result.status_code==201,result.text
+    assert result.json()['restored']['repairs']==1
+    assert c.post('/api/setup/seed/inspect',files=upload).status_code==409
+    assert c.post('/api/setup/seed/restore',files=upload,data={'config':json.dumps(body)}).status_code==409
+    with factory() as db:
+        assert db.scalar(select(func.count(Order.id)))==2
+        assert db.scalar(select(func.count(Client.id)))==2
+        assert db.scalar(select(func.count(WageEntry.id)))==0

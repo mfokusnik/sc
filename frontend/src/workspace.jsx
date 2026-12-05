@@ -1,6 +1,6 @@
 import {confirmDialog} from './dialogs.jsx';
 import React,{useEffect,useState,useRef,useCallback} from 'react';
-import {ActionIcon,Alert,AppShell,Avatar,Box,Burger,Button,Center,Checkbox,Select,Group,Loader,Menu,Modal,Drawer,NavLink,Paper,PasswordInput,ScrollArea,Stack,Text,TextInput,Title,Tooltip,UnstyledButton,Kbd,Divider,useMantineColorScheme} from '@mantine/core';
+import {ActionIcon,Alert,AppShell,Avatar,Box,Burger,Button,Center,Checkbox,Select,FileInput,Group,Loader,Menu,Modal,Drawer,NavLink,Paper,PasswordInput,ScrollArea,Stack,Text,TextInput,Title,Tooltip,UnstyledButton,Kbd,Divider,useMantineColorScheme} from '@mantine/core';
 import {useDisclosure,useHotkeys,useDebouncedValue,useReducedMotion,useMediaQuery} from '@mantine/hooks';
 import {IconListDetails,IconPlus,IconTruck,IconReceipt,IconAdjustments,IconChartBar,IconBuilding,IconUsers,IconLogout,IconSunMoon,IconTool,IconSearch,IconChevronDown,IconArrowUpRight,IconMaximize,IconMinimize,IconX,IconArrowRight,IconLayoutDashboard,IconArrowLeft,IconDeviceDesktop,IconPackage,IconPrinter,IconFileImport} from '@tabler/icons-react';
 import {useQueryClient} from '@tanstack/react-query';
@@ -49,21 +49,27 @@ function SetupGate({onLogin,brand}){
  if(q.isError)return <Center h="100dvh"><Alert color="red">Не удалось проверить состояние установки.<Button ml="sm" onClick={()=>q.refetch()}>Повторить</Button></Alert></Center>;
  return q.data.required?<FirstSetup brand={brand} seed={q.data.seed} onLogin={onLogin} refresh={()=>q.refetch()}/>:<Login brand={brand} onLogin={onLogin}/>;
 }
-function FirstSetup({brand,seed,onLogin,refresh}){
- const [restore,R]=useState(false),[completed,CS]=useState(null);
+function FirstSetup({brand,seed:serverSeed,onLogin,refresh}){
+ const [restore,R]=useState(false),[completed,CS]=useState(null),[file,F]=useState(null),[uploaded,U]=useState(null);
+ const inspect=useAction(),seed=file?uploaded:serverSeed;
+ const chooseFile=v=>{F(v);U(null);R(false);CS(null);if(v){const fd=new FormData();fd.append('file',v);inspect.run(()=>api('/setup/seed/inspect','POST',fd),r=>{U(r);R(true)})}};
  const [login,L]=useState(''),[password,P]=useState(''),[confirm,C]=useState(''),[error,E]=useState('');
  const {busy,run}=useAction();
  const submit=e=>{e.preventDefault();E('');if(password!==confirm){E('Пароли не совпадают');return}
-  run(async()=>{try{return await api('/setup','POST',{login,password,restore:restore&&!!seed?.available,seed_token:restore?seed?.token:null,completed_status:completed||'ready'})}catch(err){if(err.status===409)await refresh();throw err}},onLogin)};
+  const config={login,password,restore:restore&&!!seed?.available,seed_token:restore?seed?.token:null,completed_status:completed||'ready'};
+  run(async()=>{try{if(config.restore&&file){const fd=new FormData();fd.append('file',file);fd.append('config',JSON.stringify(config));return await api('/setup/seed/restore','POST',fd)}return await api('/setup','POST',config)}catch(err){if(err.status===409)await refresh();throw err}},onLogin)};
  return <Center className="login-page" mih="100dvh" p="md"><Paper className="login-paper" withBorder p={{base:'lg',sm:'xl'}} w="100%" maw={460}><form onSubmit={submit}><Stack gap="md">
  <Group wrap="nowrap"><Brand brand={brand}/><Title order={2} size="h3">Первичная настройка</Title></Group>
  <Text size="sm" c="dimmed">Создайте учётную запись администратора.</Text>
  <TextInput label="Логин" aria-label="Логин" autoComplete="username" required maxLength={80} value={login} onChange={e=>L(e.currentTarget.value)}/>
  <PasswordInput label="Пароль" aria-label="Пароль" autoComplete="new-password" required minLength={12} maxLength={256} description="Не менее 12 символов" value={password} onChange={e=>P(e.currentTarget.value)}/>
  <PasswordInput label="Повторите пароль" aria-label="Повторите пароль" autoComplete="new-password" required value={confirm} error={error||undefined} onChange={e=>{C(e.currentTarget.value);E('')}}/>
- {seed?.available&&<Paper withBorder p="sm"><Stack gap="xs"><Checkbox label="Восстановить старую базу" checked={restore} onChange={e=>R(e.currentTarget.checked)}/><Text size="sm" c="dimmed">{seed.repairs} ремонтов · {seed.refills} заправок · {seed.clients} клиентских записей · {seed.staff} сотрудников</Text>{restore&&<><Select label={'Статус «Выполнен» ('+seed.completed+')'} data={[{value:'ready',label:'Готово к выдаче'},{value:'issued',label:'Выдано'}]} placeholder="Выберите статус" value={completed} onChange={CS} allowDeselect={false}/><Text size="xs" c="dimmed">Сотрудники без доступа. Исторические оплаты без даты и зарплаты не начисляются. Спорные клиенты сохраняются отдельно.</Text></>}</Stack></Paper>}
+ <FileInput label="Готовая база из Excel" description={serverSeed?.available?'На сервере найдена база. При необходимости можно выбрать другую книгу.':'Выберите готовую книгу восстановления или начните с чистой базы.'} placeholder="Выбрать .xlsx" accept=".xlsx" clearable value={file} onChange={chooseFile} disabled={busy||inspect.busy}/>
+ {inspect.busy&&<Text size="sm" c="dimmed">Проверяем структуру книги…</Text>}
+ {file&&!uploaded&&!inspect.busy&&<Alert color="orange">Файл не прошёл проверку. Выберите другой или очистите поле.</Alert>}
+ {seed?.available&&<Paper withBorder p="sm"><Stack gap="xs"><Checkbox label="Восстановить старую базу" checked={restore} disabled={busy||inspect.busy} onChange={e=>R(e.currentTarget.checked)}/><Text size="sm" c="dimmed">{seed.repairs} ремонтов · {seed.refills} заправок · {seed.clients} клиентских записей · {seed.staff} сотрудников</Text>{restore&&<><Select label={'Статус «Выполнен» ('+seed.completed+')'} data={[{value:'ready',label:'Готово к выдаче'},{value:'issued',label:'Выдано'}]} placeholder="Выберите статус" value={completed} onChange={CS} allowDeselect={false}/><Text size="xs" c="dimmed">Сотрудники без доступа. Исторические оплаты без даты и зарплаты не начисляются. Спорные клиенты сохраняются отдельно.</Text></>}</Stack></Paper>}
  {seed&&!seed.available&&<Alert color="orange">{seed.error}. Можно начать с чистой базы или исправить файл на сервере.</Alert>}
- <Button size="md" type="submit" loading={busy} disabled={restore&&seed?.available&&!completed}>{restore&&seed?.available?'Создать администратора и восстановить':'Создать администратора'}</Button>
+ <Button size="md" type="submit" loading={busy} disabled={inspect.busy||!!(file&&!uploaded)||!!(restore&&seed?.available&&!completed)}>{restore&&seed?.available?'Создать администратора и восстановить':'Создать администратора'}</Button>
  </Stack></form></Paper></Center>
 }
 function Login({onLogin,brand}){

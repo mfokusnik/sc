@@ -1,7 +1,7 @@
 """First visitor creates the administrator on a deliberately isolated empty installation."""
 import re
-from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import Field, field_validator
+from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile, File, Form
+from pydantic import Field, field_validator, ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from .config import settings
@@ -11,7 +11,7 @@ from .schemas import Strict
 from .security import ph, COOKIE, new_session
 from .domain import event
 from .presentation import user_dict
-from .initial_seed import describe_seed, restore_seed
+from .initial_seed import describe_seed, restore_seed, MAX_BYTES
 from typing import Literal
 
 router=APIRouter(prefix='/api/setup')
@@ -65,8 +65,7 @@ def setup_status(db:Session=Depends(db_session)):
     seed=describe_seed()
     return {'required':True, **({'seed':seed} if seed is not None else {})}
 
-@router.post('',status_code=201)
-def setup_create(body:SetupIn,response:Response,db:Session=Depends(db_session)):
+def finish_setup(body, response, db, raw=None):
     u=create_initial_admin(db,body)
     from .starter_prices import seed_prices
     seed_prices(db)
@@ -74,8 +73,44 @@ def setup_create(body:SetupIn,response:Response,db:Session=Depends(db_session)):
     settings_row=org(db)
     settings_row.wage_trigger='paid'
     settings_row.wage_default_percent=50
-    restored=restore_seed(db,u,body.seed_token,body.completed_status) if body.restore else None
+    restored=restore_seed(db,u,body.seed_token,body.completed_status,raw) if body.restore else None
     token,session=new_session(db,u,settings.session_hours)
     db.commit()
     response.set_cookie(COOKIE,token,httponly=True,secure=settings.cookie_secure,samesite='strict',max_age=settings.session_hours*3600,path='/')
     return {'user':user_dict(u),'csrf':session.csrf,**({'restored':restored} if restored is not None else {})}
+
+
+@router.post('',status_code=201)
+def setup_create(body:SetupIn,response:Response,db:Session=Depends(db_session)):
+    return finish_setup(body,response,db)
+
+
+def uploaded_seed(db, file):
+    if initialized(db):
+        raise HTTPException(409,'Первичная настройка уже завершена')
+    try:
+        if not (file.filename or '').lower().endswith('.xlsx'):
+            raise HTTPException(422,'Выберите готовую книгу .xlsx')
+        raw=file.file.read(MAX_BYTES+1)
+        if not raw or len(raw)>MAX_BYTES:
+            raise HTTPException(413,'Файл должен быть не больше 10 МБ')
+        return raw
+    finally:
+        file.file.close()
+
+
+@router.post('/seed/inspect')
+def inspect_uploaded_seed(file:UploadFile=File(...),db:Session=Depends(db_session)):
+    return describe_seed(uploaded_seed(db,file))
+
+
+@router.post('/seed/restore',status_code=201)
+def restore_uploaded_seed(response:Response,file:UploadFile=File(...),config:str=Form(...),db:Session=Depends(db_session)):
+    raw=uploaded_seed(db,file)
+    try:
+        body=SetupIn.model_validate_json(config)
+    except ValidationError:
+        raise HTTPException(422,'Проверьте параметры установки') from None
+    if not body.restore or not body.seed_token:
+        raise HTTPException(422,'Сначала проверьте файл и подтвердите восстановление')
+    return finish_setup(body,response,db,raw)
