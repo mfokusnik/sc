@@ -115,11 +115,16 @@ def test_client_directory_and_history(env):
     make,_=env; a=make(); e=make('engineer'); b=make('buyer')
     first=intake(a)['order']; cid=first['client']['id']
     second=ok(a.post('/api/orders',json={'client_id':cid,'category':'laptop','device':'Ноутбук','issue':'Шум'}),201)['order']
-    other=intake(a,device='Принтер')['order']
+    # Same name and normalized phone now intentionally reuse the original client.
+    repeated=intake(a,device='Повторный приём')['order']
+    assert repeated['client']['id']==cid
+    # A different person with the same phone must remain a separate contact.
+    other=ok(a.post('/api/orders',json={'name':'Другой клиент','phone':'8 (900) 000-00-01','category':'printer','device':'Принтер','issue':'Гудит'}),201)['order']
+    assert other['client']['id']!=cid
     directory=ok(e.get('/api/client-directory',params={'q':'79000000001','limit':1})); assert directory['total']==2 and len(directory['items'])==1
-    history=ok(e.get(f'/api/client-directory/{cid}')); assert history['total']==2 and {r['id'] for r in history['orders']}=={first['id'],second['id']}
+    history=ok(e.get(f'/api/client-directory/{cid}')); assert history['total']==3 and {r['id'] for r in history['orders']}=={first['id'],second['id'],repeated['id']}
     assert other['id'] not in {r['id'] for r in history['orders']}
-    assert ok(e.get(f'/api/client-directory/{cid}',params={'offset':1,'limit':1}))['orders'][0]['id']==first['id']
+    assert ok(e.get(f'/api/client-directory/{cid}',params={'offset':2,'limit':1}))['orders'][0]['id']==first['id']
     assert b.get('/api/client-directory').status_code==403 and b.get(f'/api/client-directory/{cid}').status_code==403
     assert e.get('/api/client-directory/999999').status_code==404
 
