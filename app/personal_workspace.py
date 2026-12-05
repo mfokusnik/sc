@@ -225,7 +225,7 @@ class JournalRemember(Strict):
 
 def journal_snapshot(row):
     data=row.journal if row and row.journal else {}
-    return {'remember':data.get('remember',True),'last':data.get('last'),'views':data.get('views',[])}
+    return {'remember':data.get('remember',True),'last':data.get('last'),'views':data.get('views',[]),'default_id':data.get('default_id')}
 
 @router.get('/journal')
 def get_journal(db:Session=Depends(db_session),u=Depends(require('orders'))):
@@ -268,4 +268,17 @@ def update_journal_view(vid:str,body:NamedView,db:Session=Depends(db_session),u=
 def delete_journal_view(vid:str,db:Session=Depends(db_session),u=Depends(require('orders'))):
     row=locked(db,u);data=journal_snapshot(row)
     data['views']=[v for v in data['views'] if v['id']!=vid]
+    if data['default_id']==vid:data['default_id']=None
+    row.journal=data;db.commit();return data
+
+class JournalDefault(Strict):
+    view_id:str|None=Field(default=None,max_length=32)
+
+@router.put('/journal/default')
+def journal_default(body:JournalDefault,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    row=locked(db,u);data=journal_snapshot(row)
+    if body.view_id and not any(v['id']==body.view_id for v in data['views']):raise HTTPException(404,'Представление не найдено')
+    data['default_id']=body.view_id
+    data['last']=None
+    if body.view_id:data['remember']=False
     row.journal=data;db.commit();return data
