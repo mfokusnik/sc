@@ -17,7 +17,7 @@ from .client_lookup import resolve_intake_client
 from .operations import assign_number
 from .domain import order_number
 from .cartridge_models import clean_model
-from .intake_config import public_policy, extra_details, extra_search
+from .intake_config import public_policy, extra_details, extra_projection
 
 router=APIRouter()
 
@@ -69,7 +69,7 @@ def cartridge_intake(body:RefillBatch,db:Session=Depends(db_session),u=Depends(r
             title=tariff.title if tariff else 'Заправка'
             o=Order(client_id=c.id,created_by=u.id,category='cartridge',device=row.model,
                     issue=title+(' · '+row.note if row.note else ''),
-                    attributes={'intake_kind':'refill','cartridge_batch':batch,'custom_search':extra_search(policy,details)},
+                    attributes={'intake_kind':'refill','cartridge_batch':batch,**extra_projection(policy,details)},
                     intake_details=details,
                     diagnosis_fee=0,diagnosis_conditional=False)
             assign_number(db,o);db.add(o);db.flush()
