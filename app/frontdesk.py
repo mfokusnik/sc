@@ -17,6 +17,7 @@ from .client_lookup import resolve_intake_client
 from .operations import assign_number
 from .domain import order_number
 from .cartridge_models import clean_model
+from .intake_config import public_policy, extra_details, extra_search
 
 router=APIRouter()
 
@@ -26,6 +27,13 @@ class RefillRow(Strict):
     service_id:int|None=Field(default=None,ge=1)
     price:int|None=Field(default=None,ge=0,le=100000000)
     note:str=Field(default='',max_length=1000)
+    extra_fields:dict[str,str]=Field(default_factory=dict,max_length=40)
+
+    @field_validator('extra_fields')
+    @classmethod
+    def extra_size(cls,v):
+        if any(len(k)>36 or len(x)>1000 for k,x in v.items()):raise ValueError('Слишком длинное дополнительное поле')
+        return v
 
     @field_validator('model')
     @classmethod
@@ -46,21 +54,23 @@ def cartridge_intake(body:RefillBatch,db:Session=Depends(db_session),u=Depends(r
         raise HTTPException(422,'Не более 20 картриджей за один приём')
     # Resolve every tariff before writing anything; reject a stale quote.
     prepared=[]
+    policy=public_policy(db)['cartridge']
     for row in body.rows:
         tariff=get(db,PriceItem,row.service_id) if row.service_id else None
         if tariff and (not tariff.active or tariff.category!='cartridge'):
             raise HTTPException(422,'Выберите действующую услугу заправки')
         if tariff and row.price!=tariff.price:
             raise HTTPException(409,'Цена услуги изменилась. Выберите услугу заново.')
-        prepared.append((row,tariff))
+        prepared.append((row,tariff,extra_details(policy,row.extra_fields)))
     c=resolve_intake_client(db,body.client_id,body.name,body.phone)
     batch=str(uuid4()); result=[]
-    for row,tariff in prepared:
+    for row,tariff,details in prepared:
         for _ in range(row.quantity):
             title=tariff.title if tariff else 'Заправка'
             o=Order(client_id=c.id,created_by=u.id,category='cartridge',device=row.model,
                     issue=title+(' · '+row.note if row.note else ''),
-                    attributes={'intake_kind':'refill','cartridge_batch':batch},
+                    attributes={'intake_kind':'refill','cartridge_batch':batch,'custom_search':extra_search(policy,details)},
+                    intake_details=details,
                     diagnosis_fee=0,diagnosis_conditional=False)
             assign_number(db,o);db.add(o);db.flush()
             if row.price is not None:
