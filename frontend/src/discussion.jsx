@@ -77,7 +77,7 @@ function CommentCard({row,onReply,onEdit,onPin,onDelete,onJump,onReact,onCopy,on
      {row.body&&<Box className="discussion-markdown"><ReactMarkdown remarkPlugins={[strikePlugin]} components={markdownComponents}>{row.body}</ReactMarkdown></Box>}
      {!!row.refs.length&&<Group gap={5} mt="xs">{row.refs.map(r=><ReferenceChip key={refKey(r)} r={r}/>)}</Group>}
      {!!row.photo_ids.length&&<Group gap="xs" mt="sm" className="discussion-photos">{row.photo_ids.map(id=><Anchor key={id} href={photoUrl(row.id,id)} onClick={e=>{e.preventDefault();onGallery(row,id)}} aria-label={'Открыть фотографию '+id}><Image src={photoUrl(row.id,id)} alt="Фото из комментария" loading="lazy" w={124} h={100} fit="cover" radius="sm"/></Anchor>)}</Group>}
-     <Group gap={4} mt={6}>{reactionKinds.map(([kind,emoji,label])=>{const r=row.reactions?.find(x=>x.kind===kind);return <Button key={kind} size="compact-xs" color={r?.mine?'teal':'gray'} variant={r?.mine?'light':'subtle'} aria-label={label} aria-pressed={!!r?.mine} title={label} onClick={()=>onReact(row,kind,!r?.mine)} disabled={busy}>{emoji}{r?.count?' '+r.count:''}</Button>})}</Group><Button variant="subtle" color="gray" size="compact-xs" mt={5} leftSection={<IconArrowBackUp size={14}/>} onClick={()=>onReply(row)} disabled={busy}>Ответить</Button>
+     <Group gap={4} mt={6}>{reactionKinds.map(([kind,emoji,label])=>{const r=row.reactions?.find(x=>x.kind===kind);return <Button key={kind} size="compact-xs" color={r?.mine?'teal':'gray'} variant={r?.mine?'light':'subtle'} aria-label={label} aria-pressed={!!r?.mine} title={label+(r?.staff?.length?': '+r.staff.join(', '):'')} onClick={()=>onReact(row,kind,!r?.mine)} disabled={busy}>{emoji}{r?.count?' '+r.count:''}</Button>})}</Group><Button variant="subtle" color="gray" size="compact-xs" mt={5} leftSection={<IconArrowBackUp size={14}/>} onClick={()=>onReply(row)} disabled={busy}>Ответить</Button>
     </>}
    </Box>
   </Group>
@@ -140,7 +140,7 @@ export function Discussion({orderId,partId,active,initialFocus,onDraftChange}){
   }P(next)}finally{photoGate.current=false;PB(false)}
  };
  const submit=()=>run(async()=>{
-  if(!ready||photoBusy||!body.trim()&&!photos.length&&!refs.length&&!editing?.photo_ids.length)return;
+  if(!ready||photoGate.current||photoBusy||!body.trim()&&!photos.length&&!refs.length&&!editing?.photo_ids.length)return;
   const selected=refs.filter(r=>body.includes(labelRef(r))).map(({kind,id})=>({kind,id}));
   if(!body.trim()&&!photos.length&&!selected.length&&!editing?.photo_ids.length)return;
   let row;
