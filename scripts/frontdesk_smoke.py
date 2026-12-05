@@ -308,6 +308,20 @@ def check_client_knowledge(origin):
             expect(modal.get_by_text('Нет питания / нет запуска',exact=True)).to_be_visible()
             capture(page,'diagnostic-reference')
             modal.get_by_role('button',name='Закрыть справочник',exact=True).click()
+            # Open context help while intake contains unsaved data; closing help must not reset it.
+            page.locator('.drawer-tools').get_by_role('button',name='Помощь по заявке').click()
+            help_dialog=page.get_by_role('dialog',name='Помощь по текущему разделу')
+            expect(help_dialog.get_by_role('heading',name='Помощь в текущем разделе')).to_be_visible()
+            help_dialog.get_by_role('textbox',name='Поиск по руководству').fill('не сохраняется заявка')
+            first=help_dialog.locator('.guide-result').first
+            expect(first.get_by_role('heading')).to_have_text('Не сохраняется заявка или изменения')
+            first.click()
+            expect(help_dialog.locator('.guide-article h2')).to_have_text('Не сохраняется заявка или изменения')
+            expect(help_dialog.get_by_text('Продолжить с моими изменениями',exact=True).first).to_be_visible()
+            capture(page,'guide-context-desktop')
+            help_dialog.get_by_role('button',name='Закрыть помощь').click()
+            expect(drawer.get_by_role('textbox',name='Модель / описание',exact=True)).to_have_value('ThinkPad T480')
+            expect(drawer.get_by_label('Неисправность со слов клиента',exact=True)).to_have_value('Не включается')
             page.locator('.drawer-tools').get_by_role('button',name='Закрыть').click()
             page.get_by_role('dialog',name='Несохранённые изменения').get_by_role('button',name='Не сохранять',exact=True).click()
             page.get_by_role('button',name='Профиль').click()
@@ -337,6 +351,14 @@ def check_client_knowledge(origin):
             drawer.get_by_label('Телефон',exact=True).fill('89001234567')
             expect(drawer.get_by_label('Клиент',exact=True)).to_have_value('Иван Петров')
             fits(page);capture(page,'client-autofill-refill-mobile')
+            page.locator('.drawer-tools').get_by_role('button',name='Помощь по заявке').click()
+            help_dialog=page.get_by_role('dialog',name='Помощь по текущему разделу')
+            help_dialog.get_by_role('textbox',name='Поиск по руководству').fill('нет тарифа')
+            expect(help_dialog.locator('.guide-result').first.get_by_role('heading')).to_have_text('Приём на заправку')
+            help_dialog.locator('.guide-result').first.click()
+            fits(page);capture(page,'guide-context-mobile')
+            help_dialog.get_by_role('button',name='Закрыть помощь').click()
+            expect(drawer.get_by_label('Клиент',exact=True)).to_have_value('Иван Петров')
             assert not errors,errors
         except Exception:
             capture(page,'client-knowledge-failure');raise
