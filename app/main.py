@@ -167,7 +167,7 @@ def client_history(cid:int,limit:int=50,offset:int=0,db:Session=Depends(db_sessi
 def order_search_filters(q: str):
     q=q.strip()[:100]
     if not q: return []
-    conditions=[text_matches(Order.device,q),text_matches(Order.issue,q),text_matches(Client.name,q),serial_matches(q),text_matches(Order.attributes['legacy_number'].as_string(),q)]
+    conditions=[text_matches(Order.device,q),text_matches(Order.issue,q),text_matches(Client.name,q),serial_matches(q),text_matches(Order.attributes['legacy_number'].as_string(),q.lstrip('#'))]
     key=search_phone(q)
     if key: conditions.extend([Client.phone_key.contains(key,autoescape=True),Client.id.in_(select(Order.client_id).where(text_matches(Order.attributes['legacy_phones'].as_string(),key)))])
     if re.fullmatch(r'[A-Za-z0-9]+-\d{1,9}',q.lstrip('#')):
@@ -191,13 +191,13 @@ def assignment_filters(assignment,u):
 @app.get('/api/order-summary')
 def order_summary(q:str='',assignment:str='',category:str='',scope:s.Literal['auto','active','archived','all']='auto',queue:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
     counts=dict.fromkeys(STATUSES,0)
-    rows=db.execute(select(Order.status,func.count(Order.id)).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*([] if queue else archive_filters(scope,q)),*queue_filters(db,queue)).group_by(Order.status))
+    rows=db.execute(select(Order.status,func.count(Order.id)).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*([] if queue and scope=='auto' else archive_filters(scope,q)),*queue_filters(db,queue)).group_by(Order.status))
     counts.update(dict(rows.all()))
     return counts
 
 @app.get('/api/orders')
 def orders(q:str='',status:str='',assignment:str='',category:str='',limit:int=100,offset:int=0,scope:s.Literal['auto','active','archived','all']='auto',queue:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
-    query=select(Order).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*([] if queue else archive_filters(scope,q)),*queue_filters(db,queue))
+    query=select(Order).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*([] if queue and scope=='auto' else archive_filters(scope,q)),*queue_filters(db,queue))
     if status:
         if status not in STATUSES: raise HTTPException(422,'Неизвестный статус')
         query=query.where(Order.status==status)
@@ -250,11 +250,11 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
     if body.serial_number is not None and body.serial_number!=o.attributes.get('serial_number',''):
         if o.status in ('issued','cancelled'): raise HTTPException(422,'Закрытая заявка')
         o.attributes={**o.attributes,'serial_number':body.serial_number}; changes['serial_number']='updated'
-    if 'assignee_id' in body.model_fields_set:
+    if 'assignee_id' in body.model_fields_set and body.assignee_id!=o.assignee_id:
         if body.assignee_id is not None:
             assignee=get(db,User,body.assignee_id)
             if not assignee.active or 'engineer' not in assignee.roles: raise HTTPException(422,'Назначьте активного инженера')
-        if o.assignee_id!=body.assignee_id: changes['assignee_id']=body.assignee_id; o.assignee_id=body.assignee_id
+        changes['assignee_id']=body.assignee_id; o.assignee_id=body.assignee_id
     if changes:
         if o.status in ('issued','cancelled'):
             for p in db.scalars(select(PartRequest).where(PartRequest.order_id==oid)):

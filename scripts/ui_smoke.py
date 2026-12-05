@@ -49,7 +49,7 @@ def main():
                         output=Path(os.environ['UI_SCREENSHOTS']);output.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(output/'login.png'),full_page=True)
                     page.get_by_label('Логин').fill('admin');page.locator('input[autocomplete=current-password]').fill('test-password-123');page.get_by_role('button',name='Войти').click()
                     expect(page.get_by_role('heading',name='Обзор работы')).to_be_visible();page.locator('.sidebar').get_by_text('Заявки',exact=True).click();expect(page.locator('.mantine-AppShell-main').get_by_role('heading',name='Заявки',exact=True)).to_be_visible();expect(page.locator('.ag-root')).to_be_visible()
-                    page.get_by_role('button',name='Новая заявка',exact=True).click();page.get_by_label('Телефон',exact=True).fill('89000000001');page.get_by_label('Клиент',exact=True).fill('Тестовый клиент');page.get_by_label('Модель / описание').fill('Чёрный системный блок');page.get_by_label('Неисправность со слов клиента').fill('Гудит');page.get_by_label('Серийный номер / IMEI').fill('SC-TEST-582')
+                    page.get_by_role('button',name='Новая заявка',exact=True).click();page.get_by_label('Телефон',exact=True).fill('89000000001');page.get_by_label('Клиент',exact=True).fill('Тестовый клиент');page.get_by_label('Модель / описание').fill('Чёрный системный блок');page.get_by_label('Неисправность со слов клиента',exact=True).fill('Гудит');page.get_by_label('Серийный номер / IMEI').fill('SC-TEST-582')
                     if os.getenv('UI_SCREENSHOTS'):
                         output=Path(os.environ['UI_SCREENSHOTS']);output.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(output/'intake.png'),animations='disabled')
                     page.get_by_role('button',name='Принять',exact=True).click();expect(page.get_by_text('Заявка №000001 принята')).to_be_visible()
@@ -70,7 +70,7 @@ def main():
                     if os.getenv('UI_SCREENSHOTS'):
                         output=Path(os.environ['UI_SCREENSHOTS']);output.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(output/'order-detail.png'),full_page=True)
                     page.get_by_role('tab',name='Работа',exact=True).click()
-                    page.get_by_role('button',name='Отметить оплату',exact=True).click()
+                    page.get_by_role('button',name='Отметить оплату',exact=True).click();page.get_by_role('dialog',name='Подтверждение оплаты').get_by_role('button',name='Отметить оплату',exact=True).click()
                     expect(page.get_by_role('button',name='Исправить отметку',exact=True)).to_be_visible()
                     if os.getenv('UI_SCREENSHOTS'): page.screenshot(path=str(output/'payment.png'),animations='disabled')
                     # Journal filter and row context survive opening/closing the drawer.
@@ -120,7 +120,7 @@ def main():
                     expect(drawer.get_by_label('Модель / описание')).to_have_value('Чёрный системный блок')
                     drawer.get_by_label('Позиция исходного ремонта').click()
                     page.get_by_role('option',name='Чистка',exact=False).click()
-                    drawer.get_by_label('Неисправность со слов клиента').fill('Повторный шум')
+                    drawer.get_by_label('Неисправность со слов клиента',exact=True).fill('Повторный шум')
                     if os.getenv('UI_SCREENSHOTS'): page.screenshot(path=str(output/'warranty-intake.png'),animations='disabled')
                     drawer.get_by_role('button',name='Принять',exact=True).click()
                     expect(drawer.get_by_role('heading',name='Заявка №000002 принята',exact=True)).to_be_visible()

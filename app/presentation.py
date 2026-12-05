@@ -29,6 +29,10 @@ def order_dict(db,o,u,full=False):
     d.update(storage_key=o.storage_key,storage_label=location_label(db,o.storage_key),intake_details=o.intake_details,diagnosis_price_id=o.diagnosis_price_id,diagnosis_title=o.diagnosis_title)
     d.update(number=order_number(o),archived=o.archived,callback_on=o.callback_on,ready_since=o.ready_since)
     d['client']=client_dict(get(db,Client,o.client_id)); ll=lines(db,o.id); d['total']=total_for(ll)
+    d['has_estimate']=bool(ll)
+    assignee=db.get(User,o.assignee_id) if o.assignee_id else None
+    d['assignee_name']=assignee.name if assignee else None
+    d['assignee_active']=assignee.active if assignee else None
     d['warranty_summary']=[{'title':x.title,'months':x.warranty_months,'until':warranty_until(o.issued_on,x.warranty_months)} for x in ll if x.warranty_months is not None]
     if full:
         d['return_evidence']=o.return_evidence

@@ -14,6 +14,8 @@ function RefillRow({row,change,remove,removable,autofocus=false}){
  const model=cleanModel(row.model),[q]=useDebouncedValue(model,180);
  const tariff=useData(['refill-tariff',q],'/prices?category=cartridge&q='+encodeURIComponent(q),q.length>=2);
  const choices=q===model?tariff.data||[]:[];
+ const pending=model.length>=2&&(q!==model||tariff.isFetching);
+ useEffect(()=>{if(!!row.lookupPending!==pending)change({lookupPending:pending})},[pending,row.lookupPending]);
  const models=useData(['refill-models',q],'/intake/models?category=cartridge&q='+encodeURIComponent(q));
  const suggestions=q===model?(models.data||[]).map(x=>x.value):[];
  const exact=choices.filter(p=>p.model_match&&p.active);
@@ -46,7 +48,7 @@ export function CartridgeIntake({initialClient,dirty,openOrder,preferences={},tr
  return <form className="refill-form" onSubmit={save}><Stack gap="md">
   <Heading title="Приём на заправку"/>
   {(preferences.intake_first==="device")?[deviceSection,clientSection]:[clientSection,deviceSection]}
-  <Group className="refill-footer" justify="space-between" align="center"><Box><Text size="xs" c="dimmed">{units} шт.</Text><Text fw={700} size="lg">{!validPrices?'—':unknown===rows.length?'Сумма уточняется':rub(total)}{validPrices&&unknown>0&&unknown<rows.length&&<Text span size="xs" c="dimmed"> + уточняется</Text>}</Text></Box><Button type="submit" loading={action.busy} disabled={!validPrices||units<1||units>20||rows.some(r=>!cleanModel(r.model)||!Number.isInteger(r.quantity)||r.quantity<1)} leftSection={<IconCheck size={18}/>}>Принять картриджи</Button></Group>
+  <Group className="refill-footer" justify="space-between" align="center"><Box><Text size="xs" c="dimmed">{units} шт.</Text><Text fw={700} size="lg">{!validPrices?'—':unknown===rows.length?'Сумма уточняется':rub(total)}{validPrices&&unknown>0&&unknown<rows.length&&<Text span size="xs" c="dimmed"> + уточняется</Text>}</Text></Box><Button type="submit" loading={action.busy} disabled={!validPrices||units<1||units>20||rows.some(r=>r.lookupPending||!cleanModel(r.model)||!Number.isInteger(r.quantity)||r.quantity<1)} leftSection={<IconCheck size={18}/>}>Принять картриджи</Button></Group>
  </Stack></form>
 }
 

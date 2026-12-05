@@ -38,7 +38,7 @@ jobs:
           export DATABASE_URL=sqlite:///./ci-test.db
           alembic upgrade head
           python -m app.bootstrap
-          python -m pytest -q tests/test_setup_permissions.py tests/test_service_desk_import.py tests/test_intake_suggestions.py tests/test_frontdesk.py tests/test_personal_workspace.py
+          python -m pytest -q tests/test_setup_permissions.py tests/test_service_desk_import.py tests/test_intake_suggestions.py tests/test_frontdesk.py tests/test_personal_workspace.py tests/test_daily_workflow.py
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
