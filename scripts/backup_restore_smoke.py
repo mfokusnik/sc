@@ -37,7 +37,7 @@ def main():
         assert local_dump.stat().st_size>0
         origin='http://127.0.0.1:'+os.environ.get('APP_PORT','9232')
         opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
-        login=urllib.request.Request(origin+'/api/login',data=json.dumps({'login':'admin','password':'test-password-123'}).encode(),headers={'Content-Type':'application/json'})
+        login=urllib.request.Request(origin+'/api/login',data=json.dumps({'login':'owner','password':'test-password-123'}).encode(),headers={'Content-Type':'application/json'})
         with opener.open(login,timeout=20) as response:
             assert response.status==200
         with opener.open(origin+'/api/system/backup-status',timeout=20) as response:
