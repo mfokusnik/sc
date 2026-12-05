@@ -258,6 +258,24 @@ class PartAlternative(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
     decided_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
 
+class OrderComment(Base):
+    __tablename__='order_comments'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id'),index=True)
+    author_id: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    reply_to_id: Mapped[int|None] = mapped_column(ForeignKey('order_comments.id'),nullable=True)
+    body: Mapped[str] = mapped_column(Text,default='')
+    refs: Mapped[list] = mapped_column(JSON,default=list)
+    photo_ids: Mapped[list] = mapped_column(JSON,default=list)
+    request_key: Mapped[str] = mapped_column(String(36))
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
+    edited_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
+    deleted_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
+    pinned: Mapped[bool] = mapped_column(Boolean,default=False)
+    version: Mapped[int] = mapped_column(Integer,default=1,nullable=False)
+    __mapper_args__={'version_id_col':version}
+    __table_args__=(UniqueConstraint('order_id','author_id','request_key',name='uq_comment_request'),)
+
 class StaffNotification(Base):
     __tablename__='staff_notifications'
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -265,6 +283,7 @@ class StaffNotification(Base):
     actor_id: Mapped[int] = mapped_column(ForeignKey('users.id'))
     order_id: Mapped[int] = mapped_column(ForeignKey('orders.id'))
     part_id: Mapped[int|None] = mapped_column(ForeignKey('part_requests.id'),nullable=True)
+    comment_id: Mapped[int|None] = mapped_column(ForeignKey('order_comments.id'),nullable=True)
     kind: Mapped[str] = mapped_column(String(40))
     message: Mapped[str] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
