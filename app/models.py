@@ -165,3 +165,20 @@ class AuditEvent(Base):
     entity_id: Mapped[int] = mapped_column(Integer)
     detail: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+class CatalogProduct(Base):
+    __tablename__='catalog_products'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(240))
+    category: Mapped[str] = mapped_column(String(100), default='')
+    sku: Mapped[str] = mapped_column(String(100), default='')
+    condition: Mapped[str] = mapped_column(String(16))
+    description: Mapped[str] = mapped_column(Text, default='')
+    location: Mapped[str] = mapped_column(String(100), default='')
+    price: Mapped[int] = mapped_column(BigInteger)
+    quantity: Mapped[int] = mapped_column(Integer, default=0)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    search_key: Mapped[str] = mapped_column(Text)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    __mapper_args__={'version_id_col':version}
+    __table_args__=(CheckConstraint('price >= 0'),CheckConstraint('quantity >= 0'),CheckConstraint("condition IN ('new','used')"))

@@ -18,8 +18,10 @@ from .security import *
 from .domain import *
 from .presentation import *
 from .documents import render
+from .frontdesk import router as frontdesk_router
 
-app=FastAPI(title='Мастерская / Service Center',version='0.4.6',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Мастерская / Service Center',version='0.4.7',docs_url=None,redoc_url=None,openapi_url=None)
+app.include_router(frontdesk_router)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'
@@ -139,6 +141,12 @@ def order_search_filters(q: str):
     if q.lstrip('#').isdigit() and len(q.lstrip('#'))<10: conditions.append(Order.id==int(q.lstrip('#')))
     return [or_(*conditions)]
 
+def category_filters(category):
+    if category=='repair': return [Order.category!='cartridge']
+    if category=='cartridge': return [Order.category=='cartridge']
+    if category: raise HTTPException(422,'Неизвестная категория')
+    return []
+
 def assignment_filters(assignment,u):
     if assignment=='mine': return [Order.assignee_id==u.id]
     if assignment=='unassigned': return [Order.assignee_id.is_(None)]
@@ -146,15 +154,15 @@ def assignment_filters(assignment,u):
     return []
 
 @app.get('/api/order-summary')
-def order_summary(q:str='',assignment:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
+def order_summary(q:str='',assignment:str='',category:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
     counts=dict.fromkeys(STATUSES,0)
-    rows=db.execute(select(Order.status,func.count(Order.id)).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u)).group_by(Order.status))
+    rows=db.execute(select(Order.status,func.count(Order.id)).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category)).group_by(Order.status))
     counts.update(dict(rows.all()))
     return counts
 
 @app.get('/api/orders')
-def orders(q:str='',status:str='',assignment:str='',limit:int=100,offset:int=0,db:Session=Depends(db_session),u=Depends(require('orders'))):
-    query=select(Order).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u))
+def orders(q:str='',status:str='',assignment:str='',category:str='',limit:int=100,offset:int=0,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    query=select(Order).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category))
     if status:
         if status not in STATUSES: raise HTTPException(422,'Неизвестный статус')
         query=query.where(Order.status==status)
@@ -193,7 +201,7 @@ def order_get(oid:int,db:Session=Depends(db_session),u=Depends(require('orders')
 def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depends(require('orders'))):
     o=get(db,Order,oid); check_version(o,body.version); changes={}
     if body.status is not None and body.status!=o.status:
-        if body.status not in TRANSITIONS[o.status]: raise HTTPException(422,'Недопустимый переход статуса')
+        if body.status not in order_transitions(o): raise HTTPException(422,'Недопустимый переход статуса')
         if body.status=='cancelled' and o.paid_at: raise HTTPException(422,'Сначала исправьте отметку об оплате')
         if body.status=='issued':
             if o.warranty_decision=='pending': raise HTTPException(422,'Укажите результат рассмотрения гарантии перед выдачей')

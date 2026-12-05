@@ -88,7 +88,7 @@ def main():
                     page.locator('.drawer-workspace').get_by_role('button',name='Тестовый клиент',exact=False).click()
                     expect(page.get_by_role('heading',name='История обслуживания')).to_be_visible()
                     if os.getenv('UI_SCREENSHOTS'): page.screenshot(path=str(output/'client-history.png'),full_page=True)
-                    page.get_by_role('button',name='Новая заявка',exact=True).click()
+                    page.locator('.drawer-workspace').get_by_role('button',name='Новая заявка',exact=True).click()
                     expect(page.get_by_label('Клиент',exact=True)).to_have_value('Тестовый клиент')
                     expect(page.get_by_label('Телефон',exact=True)).to_have_value('89000000001')
                     page.get_by_role('button',name='К предыдущей записи').click()

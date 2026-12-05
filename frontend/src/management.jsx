@@ -6,7 +6,7 @@ import {queues,matchesQueue,filterParts,nextPartAction,supplierLinks} from './pr
 import {IconPlus,IconArrowRight,IconSearch,IconTruck,IconReceipt,IconAdjustments,IconClock,IconBuilding,IconUsers,IconFileText,IconCheck,IconExternalLink} from '@tabler/icons-react';
 import {api,options,rub,cents,number,dateTime,roleNames,partTransitions} from './api.js';
 import {Heading,Panel,Status,GridTable,Load,useData,useAction,notify} from './shared.jsx';
-function EditModal({title,onClose,children,dirty=false}){return <Drawer opened position="right" onClose={()=>{if(!dirty||window.confirm('Закрыть без сохранения?'))onClose()}} title={title} size={520} closeOnClickOutside={false} transitionProps={{duration:220}}>{children}</Drawer>}
+function EditModal({title,onClose,children,dirty=false}){const mobile=useMediaQuery('(max-width:47.99em)');return <Drawer opened position="right" onClose={()=>{if(!dirty||window.confirm('Закрыть без сохранения?'))onClose()}} title={title} size={mobile?'100%':520} closeOnClickOutside={false} transitionProps={{duration:220}}>{children}</Drawer>}
 function SupplierLinks({note}){const links=supplierLinks(note);return links.length>0&&<Group gap={6} wrap="wrap">{links.map((url,i)=><Button key={url} component="a" href={url} target="_blank" rel="noopener noreferrer" variant="default" size="compact-sm" leftSection={<IconExternalLink size={14}/>} onClick={e=>e.stopPropagation()}>Поставщик{links.length>1?` ${i+1}`:''}</Button>)}</Group>}
 export function Parts({meta,has,openOrder}){
  const q=useData(['parts'],'/parts');const mobile=useMediaQuery('(max-width: 47.99em)');const [editing,E]=useState(null),[filter,F]=useState(has('buy')?'active':'all'),[search,S]=useState(''),[payment,P]=useState('all');

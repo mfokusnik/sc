@@ -36,13 +36,15 @@ def render(doc, origin, auto_print=False):
         if s.get('paid') is True and s.get('paid_total') is not None:
             warranties += f'<p>Оплачено: {rub(s["paid_total"])}</p>'
     pricing = ''
-    if s['kind'] != 'intake':
+    if s['kind'] != 'intake' or (s.get('intake_kind')=='refill' and s['lines']):
         gross = sum(x['unit_price'] * x['qty'] for x in s['lines'])
         discounts = sum(x['discount'] for x in s['lines'])
         pricing = f'''<section><h3>Работы и материалы</h3>
         <table><thead><tr><th>Наименование</th><th class="num">Кол.</th><th class="num">Цена</th><th class="num">Скидка</th><th class="num">Сумма</th></tr></thead><tbody>{rows}</tbody></table>
         <div class="totals"><div><span>Стоимость позиций</span><b>{rub(gross)}</b></div><div><span>Скидки</span><b>{rub(discounts)}</b></div><div class="grand"><span>Итого</span><strong>{rub(s['total'])}</strong></div></div></section>'''
     diag = f'Диагностика: {rub(s["diagnosis_fee"])}.' + (' При последующем ремонте — бесплатно.' if s['diagnosis_conditional'] else '')
+    if s.get('intake_kind')=='refill':
+        diag = 'Заправка картриджа' + (' · Стоимость согласована при приёме.' if s['lines'] else ' · Стоимость уточняется.')
     diagnosis = f'<section><h3>Заключение диагностики</h3><p class="value">{e(s["diagnosis"])}</p></section>' if s['diagnosis'] else ''
     terms = f'<section><h3>Условия обслуживания</h3><p class="value small">{e(o["terms"])}</p></section>' if o['terms'] else ''
     return_ref = f'<div class="muted">Повторное обращение по заявке №{int(s["return_order_id"]):06d}</div>' if s.get('return_order_id') else ''

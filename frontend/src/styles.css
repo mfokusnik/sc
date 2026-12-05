@@ -58,3 +58,38 @@ body{color:var(--sc-ink);background:var(--sc-canvas)}
 .procurement-queues{display:flex;gap:4px;padding:10px 12px;overflow-x:auto;scrollbar-width:thin;border-bottom:1px solid var(--sc-line);overscroll-behavior-inline:contain}.procurement-queue{display:flex;align-items:center;gap:8px;white-space:nowrap;flex:none;padding:9px 10px;border-radius:7px;min-height:38px;color:var(--sc-muted);transition:background var(--sc-motion)}.procurement-queue:hover{background:var(--sc-hover)}.procurement-queue[aria-pressed=true]{background:var(--sc-active);color:var(--sc-accent)}.queue-count{background:var(--sc-canvas);padding:2px 6px;border-radius:5px;font-variant-numeric:tabular-nums;color:var(--sc-ink)}.procurement-search{flex:1;min-width:180px;max-width:400px}.procurement-select{width:172px}.procurement-card{display:flex;flex-direction:column;gap:10px;padding:14px 12px;border-bottom:1px solid var(--sc-line)}.procurement-card:last-child{border-bottom:0}.procurement-card .mantine-Button-root{min-height:44px}.procurement-card .mantine-Badge-root{flex:none}.procurement-card .money{white-space:nowrap}
 @media(max-width:48em){.procurement-queues{padding:8px;gap:3px}.procurement-queue{min-height:44px}.procurement-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.procurement-search{grid-column:1/-1;min-width:0;max-width:none}.procurement-select{width:100%;min-width:0}.intake-footer .mantine-Button-root{width:100%;min-height:46px}.intake-footer{padding-bottom:max(12px,env(safe-area-inset-bottom));margin-top:16px}}
 @media(prefers-reduced-motion:reduce){.procurement-queue{transition:none}}
+
+/* Front desk: responsive content, not a shrunk desktop grid. */
+.showcase-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,180px) minmax(150px,190px);gap:10px;padding:14px;border-bottom:1px solid var(--sc-line)}
+.showcase-card{display:block;text-align:left;width:100%;padding:14px;min-height:84px;border-bottom:1px solid var(--sc-line)}
+.showcase-card:hover{background:var(--sc-hover)}
+.showcase-card .money{white-space:nowrap;flex-shrink:0}
+.refill-row{background:var(--sc-surface)}
+.refill-footer{position:sticky;bottom:0;background:var(--sc-surface);border-top:1px solid var(--sc-line);padding:12px 0;z-index:2}
+.mobile-dock{position:fixed;bottom:0;left:0;right:0;z-index:90;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--sc-surface);border-top:1px solid var(--sc-line);padding:4px 4px max(4px,env(safe-area-inset-bottom))}
+.mobile-dock button{min-width:0;min-height:54px;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--sc-muted)}
+.mobile-dock button[data-active]{color:var(--sc-accent);background:var(--sc-active)}
+@media(min-width:48em){.mobile-dock{display:none!important}}
+@media(max-width:47.99em){
+ .app-shell:has(.mobile-dock) .main-surface{padding-bottom:calc(68px + env(safe-area-inset-bottom))}
+ .workspace,.drawer-workspace{padding:14px 12px 20px;min-width:0}
+ .work-drawer-content{width:100vw!important;max-width:100vw!important}
+ .work-drawer-header{padding-inline:12px}
+ .work-drawer-header .mantine-Drawer-title{max-width:calc(100% - 52px);overflow-wrap:anywhere}
+ .drawer-workspace .page-heading h2{font-size:22px}
+ .journal-toolbar{flex-direction:column;align-items:stretch;gap:8px}
+ .journal-toolbar .mantine-TextInput-root{width:100%;max-width:none!important}
+ .journal-filters{gap:8px;align-items:stretch}
+ .journal-filters>div{min-width:0}
+ .showcase-toolbar{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:10px;gap:8px}
+ .showcase-toolbar>.mantine-TextInput-root{grid-column:1/-1}
+ .refill-form .mantine-Input-input,.showcase-page .mantine-Input-input,.intake-section .mantine-Input-input{min-height:44px;font-size:16px}
+ .refill-form .mantine-Button-root,.showcase-page .mantine-Button-root{min-height:44px}
+ .refill-footer{padding-bottom:max(12px,env(safe-area-inset-bottom));gap:8px}
+ .refill-footer .mantine-Button-root{flex:1;min-width:164px}
+ .device-picker .mantine-Button-root{min-height:44px}
+ .detail-tabs .mantine-Tabs-list{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+ .detail-tabs .mantine-Tabs-tab{flex-shrink:0;min-height:44px}
+ .topbar .mantine-Group-root{gap:5px}
+ .intake-section{padding-bottom:8px}
+}

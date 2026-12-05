@@ -34,11 +34,18 @@ jobs:
           curl --fail --silent http://127.0.0.1:9232/api/branding
           mkdir -p app/ui
           docker compose cp web:/app/app/ui/. app/ui
-      - name: Browser acceptance against built frontend
+      - name: Install browser acceptance dependencies
         run: |
           pip install -r requirements-dev.txt
           playwright install --with-deps chromium
-          python scripts/ui_smoke.py
+      - name: New front desk API and mobile acceptance
+        run: |
+          python -m pytest -q tests/test_frontdesk.py
+          python scripts/frontdesk_smoke.py
+        env:
+          UI_SCREENSHOTS: artifacts/ui
+      - name: Browser acceptance against built frontend
+        run: python scripts/ui_smoke.py
         env:
           UI_SCREENSHOTS: artifacts/ui
       - uses: actions/upload-artifact@v4

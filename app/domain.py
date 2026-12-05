@@ -10,6 +10,12 @@ from .security import sha
 CATEGORIES={'pc':'Компьютер','laptop':'Ноутбук','phone':'Телефон','tablet':'Планшет','printer':'Принтер','cartridge':'Картридж','other':'Другое'}
 STATUSES={'received':'Принято','diagnostics':'Диагностика','approval':'Согласование','repair':'В ремонте','waiting_parts':'Ждёт запчасти','ready':'Готово','issued':'Выдано','cancelled':'Отказ'}
 TRANSITIONS={'received':['diagnostics','cancelled'],'diagnostics':['approval','repair','waiting_parts','ready','cancelled'],'approval':['repair','waiting_parts','ready','cancelled'],'repair':['waiting_parts','approval','ready','cancelled'],'waiting_parts':['repair','diagnostics','cancelled'],'ready':['issued','repair'],'issued':[],'cancelled':[]}
+def order_transitions(order):
+    current=TRANSITIONS[order.status]
+    if order.attributes.get('intake_kind')=='refill' and order.status=='received':
+        return [*current,'repair','ready']
+    return current
+
 PART_STATUSES={'recommended':'Рекомендовано','requested':'Запрошено','approved':'Согласовано','ordered':'Заказано','purchased':'Куплено','delivered':'Доставлено','cancelled':'Отменено'}
 PART_TRANSITIONS={'recommended':['requested','cancelled'],'requested':['approved','cancelled'],'approved':['ordered','purchased','cancelled'],'ordered':['purchased','cancelled'],'purchased':['delivered'],'delivered':[],'cancelled':[]}
 DOC_KINDS={'intake':'Квитанция о приёме','estimate':'Смета ремонта','completion':'Акт выполненных работ'}
@@ -44,8 +50,9 @@ def warranty_until(issued_on, months):
 
 def public_snapshot(db,order,kind,revision,actor):
     c=get(db,Client,order.client_id); o=org(db)
-    items=[] if kind=='intake' else [{'title':x.title,'qty':x.qty,'unit_price':x.unit_price,'discount':x.discount,'total':x.qty*x.unit_price-x.discount,'warranty_months':x.warranty_months,'warranty_until':warranty_until(order.issued_on,x.warranty_months)} for x in lines(db,order.id)]
-    return {'schema':1,'order_id':order.id,'kind':kind,'revision':revision,'issued_at':now().isoformat()+'Z','employee':actor.name,'organization':{k:getattr(o,k) for k in ('name','inn','ogrn','address','phone','terms')},'client':{'name':c.name,'phone':c.phone},'category':CATEGORIES[order.category],'device':order.device,'serial_number':order.attributes.get('serial_number',''),'issue':order.issue,'kit':order.kit,'condition':order.condition,'diagnosis_fee':order.diagnosis_fee,'diagnosis_conditional':order.diagnosis_conditional,'diagnosis':order.diagnosis if kind!='intake' else '', 'lines':items,'total':sum(x['total'] for x in items),'paid':order.paid_at is not None if kind=='completion' else None,'paid_total':order.paid_total if kind=='completion' else None,'issued_on':order.issued_on.isoformat() if order.issued_on else None,'return_order_id':order.return_order_id}
+    refill=order.attributes.get('intake_kind')=='refill'
+    items=[] if kind=='intake' and not refill else [{'title':x.title,'qty':x.qty,'unit_price':x.unit_price,'discount':x.discount,'total':x.qty*x.unit_price-x.discount,'warranty_months':x.warranty_months,'warranty_until':warranty_until(order.issued_on,x.warranty_months)} for x in lines(db,order.id)]
+    return {'schema':1,'intake_kind':'refill' if refill else 'repair','order_id':order.id,'kind':kind,'revision':revision,'issued_at':now().isoformat()+'Z','employee':actor.name,'organization':{k:getattr(o,k) for k in ('name','inn','ogrn','address','phone','terms')},'client':{'name':c.name,'phone':c.phone},'category':CATEGORIES[order.category],'device':order.device,'serial_number':order.attributes.get('serial_number',''),'issue':order.issue,'kit':order.kit,'condition':order.condition,'diagnosis_fee':order.diagnosis_fee,'diagnosis_conditional':order.diagnosis_conditional,'diagnosis':order.diagnosis if kind!='intake' else '', 'lines':items,'total':sum(x['total'] for x in items),'paid':order.paid_at is not None if kind=='completion' else None,'paid_total':order.paid_total if kind=='completion' else None,'issued_on':order.issued_on.isoformat() if order.issued_on else None,'return_order_id':order.return_order_id}
 
 def create_document(db,order,kind,actor):
     last=db.scalar(select(func.max(Document.revision)).where(Document.order_id==order.id,Document.kind==kind)) or 0

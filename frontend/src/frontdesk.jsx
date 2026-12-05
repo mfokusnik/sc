@@ -1,0 +1,73 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {ActionIcon,Alert,Badge,Box,Button,Checkbox,Drawer,Group,NumberInput,Paper,Select,SimpleGrid,Stack,Table,Text,TextInput,Textarea,Title,UnstyledButton,Anchor} from '@mantine/core';
+import {useDebouncedValue,useMediaQuery} from '@mantine/hooks';
+import {IconPlus,IconTrash,IconPrinter,IconSearch,IconChevronLeft,IconChevronRight,IconPackage,IconCheck} from '@tabler/icons-react';
+import {api,cents,rub,number} from './api.js';
+import {Heading,Load,useData,useAction,notify} from './shared.jsx';
+
+const newRow=id=>({id,model:'',quantity:1,service_id:null,price:'',note:''});
+function RefillRow({row,change,remove,removable}){
+ const [q]=useDebouncedValue(row.model.trim(),220);
+ const tariff=useData(['refill-tariff',q],'/prices?category=cartridge&q='+encodeURIComponent(q),q.length>=2);
+ const choices=q===row.model.trim()?tariff.data||[]:[];
+ const data=choices.map(p=>({value:String(p.id),label:p.title+' · '+rub(p.price)}));
+ if(row.service_id&&!data.some(x=>x.value===String(row.service_id)))data.push({value:String(row.service_id),label:row.service_title+' · '+rub(row.tariff_price)});
+ return <Paper withBorder p="sm" className="refill-row"><Stack gap="xs">
+  <Group wrap="nowrap" align="end"><TextInput flex={1} label="Модель картриджа" required value={row.model} onChange={e=>change({model:e.currentTarget.value,service_id:null,service_title:null,tariff_price:null,price:''})} placeholder="HP 85A / CE285A"/><NumberInput w={82} label="Кол-во" min={1} max={20} allowDecimal={false} value={row.quantity} onChange={v=>change({quantity:v})}/>{removable&&<ActionIcon aria-label="Удалить картридж" variant="subtle" color="red" size="lg" onClick={remove}><IconTrash size={18}/></ActionIcon>}</Group>
+  <SimpleGrid cols={{base:1,sm:2}} spacing="xs"><Select label="Услуга из прайса" placeholder="Выбрать тариф" searchable clearable disabled={row.model.trim().length<2} data={data} value={row.service_id?String(row.service_id):null} onChange={v=>{const p=choices.find(x=>String(x.id)===v);change(p?{service_id:p.id,service_title:p.title,tariff_price:p.price,price:String(p.price/100)}:{service_id:null,service_title:null,tariff_price:null,price:''})}}/><TextInput label="Цена за шт., ₽" inputMode="decimal" placeholder="Уточняется" readOnly={!!row.service_id} value={row.price} onChange={e=>change({price:e.currentTarget.value})}/></SimpleGrid>
+  <TextInput label="Примечание" placeholder="При необходимости" value={row.note} onChange={e=>change({note:e.currentTarget.value})}/>
+ </Stack></Paper>
+}
+
+export function CartridgeIntake({initialClient,dirty,openOrder}){
+ const [name,N]=useState(initialClient?.name||''),[phone,P]=useState(initialClient?.phone||''),[selected,S]=useState(initialClient||null),[field,F]=useState('phone');
+ const [rows,R]=useState([newRow(1)]),[receipt,RE]=useState(null);const serial=useRef(1),action=useAction();
+ const value=(field==='phone'?phone:name).trim(),[q]=useDebouncedValue(value,250);
+ const enabled=!selected&&q.length>=(field==='phone'?5:3),clients=useData(['clients',q],'/clients?q='+encodeURIComponent(q),enabled);
+ const matches=enabled&&q===value?clients.data||[]:[];
+ const mark=()=>{dirty.current=true};
+ useEffect(()=>()=>{dirty.current=false},[dirty]);
+ const change=(id,patch)=>{mark();R(old=>old.map(r=>r.id===id?{...r,...patch}:r))};
+ const units=rows.reduce((a,r)=>a+(Number.isInteger(r.quantity)?r.quantity:0),0);
+ let total=0,unknown=false,validPrices=true;
+ for(const r of rows){try{if(!r.price.trim())unknown=true;else total+=cents(r.price)*(Number.isInteger(r.quantity)?r.quantity:0)}catch{validPrices=false}}
+ const save=e=>{e.preventDefault();action.run(()=>api('/cartridge-intake','POST',{client_id:selected?.id??null,name,phone,rows:rows.map(r=>({model:r.model,quantity:r.quantity,service_id:r.service_id,price:r.price.trim()?cents(r.price):null,note:r.note}))}),r=>{dirty.current=false;RE(r)})};
+ if(receipt)return <Stack gap="md"><Heading title="Картриджи приняты" sub={receipt.client.name}/><Button component="a" href={'/print/cartridges/'+receipt.batch_id+'?auto=1'} target="_blank" rel="noopener" leftSection={<IconPrinter size={18}/>}>Печать квитанций</Button><Paper withBorder>{receipt.orders.map(o=><Group key={o.id} className="directory-row" wrap="wrap" justify="space-between"><Box><Anchor component="button" onClick={()=>openOrder(o.id)}>#{number(o.id)} · {o.device}</Anchor><Text c="dimmed" size="xs">{o.service}</Text></Box><Text fw={600}>{o.price===null?'Уточняется':rub(o.price)}</Text></Group>)}</Paper></Stack>;
+ return <form className="refill-form" onSubmit={save}><Stack gap="md">
+  <Heading title="Приём на заправку"/>
+  <Paper withBorder p="md"><Stack gap="xs"><SimpleGrid cols={{base:1,sm:2}}><TextInput data-autofocus label="Телефон" inputMode="tel" autoComplete="tel" required value={phone} onChange={e=>{mark();S(null);F('phone');P(e.currentTarget.value)}}/><TextInput label="Клиент" required value={name} onChange={e=>{mark();S(null);F('name');N(e.currentTarget.value)}}/></SimpleGrid>{matches.map(c=><UnstyledButton className="search-result" type="button" key={c.id} onClick={()=>{mark();S(c);N(c.name);P(c.phone)}}><Group justify="space-between"><Text fw={600} size="sm">{c.name}</Text><Text size="sm">{c.phone}</Text></Group></UnstyledButton>)}{selected&&<Text c="teal" size="xs">Существующий клиент</Text>}</Stack></Paper>
+  <Stack gap="xs">{rows.map(r=><RefillRow key={r.id} row={r} change={patch=>change(r.id,patch)} removable={rows.length>1} remove={()=>{mark();R(old=>old.filter(x=>x.id!==r.id))}}/>)}</Stack>
+  <Button type="button" variant="light" leftSection={<IconPlus size={18}/>} disabled={rows.length>=20||units>=20} onClick={()=>{mark();R(old=>[...old,newRow(++serial.current)])}}>Добавить картридж</Button>
+  <Group className="refill-footer" justify="space-between" align="center"><Box><Text size="xs" c="dimmed">{units} шт.</Text><Text fw={700} size="lg">{validPrices?rub(total):'—'}{unknown&&<Text span size="xs" c="dimmed"> + уточняется</Text>}</Text></Box><Button type="submit" loading={action.busy} disabled={!validPrices||units<1||units>20||rows.some(r=>!r.model.trim()||!Number.isInteger(r.quantity)||r.quantity<1)} leftSection={<IconCheck size={18}/>}>Принять картриджи</Button></Group>
+ </Stack></form>
+}
+
+const blank={title:'',category:'',sku:'',condition:'new',description:'',location:'',price:'',quantity:1,active:true};
+const conditionNames={new:'Новый',used:'Б/у'};
+function ProductEditor({item,close}){
+ const [form,F]=useState(item.id?{...item,price:String(item.price/100)}:{...blank});
+ const [dirty,D]=useState(false),action=useAction(),mobile=useMediaQuery('(max-width:47.99em)');
+ const set=(k,v)=>{D(true);F(old=>({...old,[k]:v}))};
+ const save=e=>{e.preventDefault();action.run(()=>{const {id,...v}=form;return api(id?'/showcase/'+id:'/showcase',id?'PUT':'POST',{...v,price:cents(v.price)})},close)};
+ return <Drawer opened position="right" size={mobile?'100%':520} title={item.id?'Товар':'Новый товар'} closeOnClickOutside={false} onClose={()=>{if(!dirty||window.confirm('Закрыть без сохранения?'))close()}}><form onSubmit={save}><Stack>
+ <TextInput label="Название" required value={form.title} onChange={e=>set('title',e.currentTarget.value)}/><SimpleGrid cols={{base:1,sm:2}}><TextInput label="Категория" value={form.category} onChange={e=>set('category',e.currentTarget.value)}/><TextInput label="Артикул" value={form.sku} onChange={e=>set('sku',e.currentTarget.value)}/></SimpleGrid>
+ <Select label="Состояние" data={Object.entries(conditionNames).map(([value,label])=>({value,label}))} allowDeselect={false} value={form.condition} onChange={v=>set('condition',v)}/><Textarea label="Характеристики и состояние" minRows={3} autosize value={form.description} onChange={e=>set('description',e.currentTarget.value)}/>
+ <SimpleGrid cols={2}><TextInput label="Розничная цена, ₽" required inputMode="decimal" value={form.price} onChange={e=>set('price',e.currentTarget.value)}/><NumberInput label="В наличии, шт." min={0} max={100000} allowDecimal={false} required value={form.quantity} onChange={v=>set('quantity',v)}/></SimpleGrid>
+ <TextInput label="Место хранения" value={form.location} onChange={e=>set('location',e.currentTarget.value)}/><Checkbox label="Показывать на витрине" checked={form.active} onChange={e=>set('active',e.currentTarget.checked)}/><Button type="submit" loading={action.busy} disabled={!Number.isInteger(form.quantity)||form.quantity<0}>Сохранить</Button>
+ </Stack></form></Drawer>
+}
+
+export function Showcase({has}){
+ const [value,V]=useState(''),[q]=useDebouncedValue(value.trim(),220),[condition,C]=useState(''),[availability,A]=useState('available'),[offset,O]=useState(0),[editing,E]=useState(null),[detail,DT]=useState(null);
+ const manage=has('pricing'),mobile=useMediaQuery('(max-width:47.99em)');
+ const query=useData(['showcase',q,condition,availability,offset],'/showcase?'+new URLSearchParams({q,condition,availability,offset:String(offset)}));
+ const rows=query.data?.items||[],selected=rows.find(p=>p.id===detail);
+ const open=p=>DT(p.id);
+ return <Stack gap="md" className="showcase-page"><Heading title="Витрина">{manage&&<Button leftSection={<IconPlus size={17}/>} onClick={()=>E({})}>Новый товар</Button>}</Heading>
+ <Paper withBorder className="workspace-sheet"><Box className="showcase-toolbar"><TextInput aria-label="Поиск товаров" placeholder="Название, артикул, характеристики" leftSection={<IconSearch size={18}/>} value={value} onChange={e=>{V(e.currentTarget.value);O(0)}}/><Select aria-label="Состояние товара" data={[{value:'all',label:'Все товары'},{value:'new',label:'Новые'},{value:'used',label:'Б/у'}]} value={condition||'all'} allowDeselect={false} onChange={v=>{C(v==='all'?'':v);O(0)}}/><Select aria-label="Наличие товара" data={[{value:'available',label:'В наличии'},{value:'all',label:'Все остатки'},{value:'out',label:'Нет в наличии'},...(manage?[{value:'archived',label:'Архив'}]:[])]} value={availability} allowDeselect={false} onChange={v=>{A(v);O(0)}}/></Box>
+ <Load query={query}>{data=><>{mobile?<Stack gap={0}>{data.items.map(p=><UnstyledButton key={p.id} className="showcase-card" onClick={()=>open(p)}><Group justify="space-between" wrap="nowrap" align="start"><Box style={{minWidth:0}} flex={1}><Text fw={650}>{p.title}</Text><Text size="xs" c="dimmed">{[p.category,p.sku].filter(Boolean).join(' · ')}</Text></Box><Text fw={750} className="money">{rub(p.price)}</Text></Group><Group gap={8} justify="space-between"><Group gap={6}><Badge variant="light" color="gray">{conditionNames[p.condition]}</Badge><Text size="sm" c={p.quantity?'teal':'dimmed'}>{p.quantity?p.quantity+' шт.':'Нет в наличии'}</Text></Group><Text size="xs" c="dimmed">{p.location}</Text></Group></UnstyledButton>)}</Stack>:<Table.ScrollContainer minWidth={570}><Table highlightOnHover verticalSpacing="sm"><Table.Thead><Table.Tr><Table.Th>Товар</Table.Th><Table.Th>Состояние</Table.Th><Table.Th>Наличие</Table.Th><Table.Th>Цена</Table.Th></Table.Tr></Table.Thead><Table.Tbody>{data.items.map(p=><Table.Tr key={p.id}><Table.Td><Anchor component="button" fw={600} onClick={()=>open(p)}>{p.title}</Anchor><Text size="xs" c="dimmed">{[p.category,p.sku,p.location].filter(Boolean).join(' · ')}</Text></Table.Td><Table.Td>{conditionNames[p.condition]}</Table.Td><Table.Td>{p.quantity} шт.</Table.Td><Table.Td fw={700} className="money">{rub(p.price)}</Table.Td></Table.Tr>)}</Table.Tbody></Table></Table.ScrollContainer>}{!data.items.length&&<Text c="dimmed" ta="center" py="xl">Товары не найдены</Text>}<Group className="sheet-footer" justify="space-between"><Text size="xs" c="dimmed">{data.total?offset+1:0}–{Math.min(offset+data.items.length,data.total)} из {data.total}</Text><Group gap={4}><ActionIcon aria-label="Предыдущая страница" variant="default" disabled={!offset} onClick={()=>O(Math.max(0,offset-50))}><IconChevronLeft size={18}/></ActionIcon><ActionIcon aria-label="Следующая страница" variant="default" disabled={offset+50>=data.total} onClick={()=>O(offset+50)}><IconChevronRight size={18}/></ActionIcon></Group></Group></>}</Load>
+ </Paper>
+ {selected&&<Drawer opened position="right" size={mobile?'100%':480} title="Товар" onClose={()=>DT(null)}><Stack gap="md"><Title order={3}>{selected.title}</Title><Title order={2}>{rub(selected.price)}</Title><Group><Badge variant="light" color="gray">{conditionNames[selected.condition]}</Badge><Text c={selected.quantity?'teal':'dimmed'}>{selected.quantity?'В наличии: '+selected.quantity+' шт.':'Нет в наличии'}</Text></Group>{selected.sku&&<Text size="sm">Артикул: {selected.sku}</Text>}{selected.location&&<Text size="sm">Место хранения: {selected.location}</Text>}{selected.description&&<Text className="preserve">{selected.description}</Text>}{manage&&<Button variant="default" onClick={()=>{DT(null);E(selected)}}>Редактировать</Button>}</Stack></Drawer>}
+ {editing&&<ProductEditor item={editing} close={()=>E(null)}/>}
+ </Stack>
+}
