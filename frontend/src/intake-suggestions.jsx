@@ -62,3 +62,28 @@ export function DeviceHistory({category,serial,exclude,meta,onModel,openOrder}){
  </>}
  </Stack></Box>}</Load>}</Stack>;
 }
+
+
+// Upload only on an explicit action; candidates are never applied automatically.
+export function LabelReader({onModel,onSerial}){
+ const available=useQuery({queryKey:['label-reader-available'],queryFn:({signal})=>api('/intake/label-reader','GET',undefined,signal),staleTime:300000});
+ const [result,R]=useState(null),[busy,B]=useState(false),[error,E]=useState('');
+ const input=React.useRef(null),gate=React.useRef(false),mounted=React.useRef(true);
+ React.useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
+ if(!available.data?.available)return null;
+ const read=async file=>{if(!file||gate.current)return;gate.current=true;B(true);R(null);E('');try{
+   if(file.size>6*1024*1024)throw Error('Фотография должна быть не больше 6 МБ');
+   const body=new FormData();body.append('file',file);const data=await api('/intake/label-reader','POST',body);
+   if(mounted.current)R(data);
+ }catch(e){if(mounted.current)E(e.message)}finally{gate.current=false;if(mounted.current)B(false)}};
+ return <Stack gap={5}><input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';read(file)}}/>
+ <Button type="button" variant="subtle" size="compact-sm" style={{alignSelf:'flex-start'}} loading={busy} onClick={()=>input.current?.click()}>Прочитать наклейку с фото</Button>
+ {error&&<Text size="xs" c="red" role="alert">{error}</Text>}
+ {result&&<Box className="intake-client-devices"><Stack gap={5}><Group justify="space-between"><Text size="xs" fw={650}>Распознано на наклейке</Text><Button type="button" variant="subtle" size="compact-xs" onClick={()=>R(null)}>Скрыть</Button></Group>
+ <Text size="xs" c="dimmed">Сверьте значения с наклейкой. Фото не сохраняется, поля не меняются без вашего выбора.</Text>
+ {result.models.map(v=><Button type="button" variant="light" size="compact-sm" key={'m:'+v} onClick={()=>onModel(v)}>Модель: {v}</Button>)}
+ {result.serials.map(v=><Button type="button" variant="light" size="compact-sm" key={'s:'+v} onClick={()=>onSerial(v)}>S/N: {v}</Button>)}
+ {!!result.codes?.length&&<><Text size="xs" c="dimmed">Штрихкоды: выбирайте только код, который действительно обозначает серийный номер.</Text>{result.codes.map(c=><Button type="button" variant="default" size="compact-sm" key={'b:'+c.value} onClick={()=>onSerial(c.value)}>Код: {c.value} ({c.format})</Button>)}</>}
+ {result.warning&&<Text size="xs" c="orange">{result.warning}</Text>}
+ {!result.models.length&&!result.serials.length&&!result.codes?.length&&<Text size="xs">Не найдены поля Model/S/N или подходящие коды. Снимите наклейку крупнее и без бликов.</Text>}</Stack></Box>}</Stack>
+}

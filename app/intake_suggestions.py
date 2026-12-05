@@ -12,6 +12,9 @@ from .models import Order,Client,PriceItem,OrderLine
 from .schemas import Strict
 from .cartridge_models import model_candidate,search_key
 from .security import require
+from .local_assist import category_candidates
+from .search_index import device_key,postgres,similar_device
+from .category_classifier import configured_prediction
 
 router=APIRouter()
 FIELDS=('issue','kit','condition')
@@ -66,7 +69,7 @@ def models(category:str,q:str=Query(default='',max_length=240),db:Session=Depend
     if category=='cartridge':return cartridge_models(db,q)
     q=' '.join(q.strip().lower().split())
     if len(q)==1:return []
-    key=func.lower(func.trim(Order.device))
+    key=device_key()
     filters=[Order.category==category,func.length(func.trim(Order.device)).between(2,160)]
     # Each term must match, so "lenovo t480" can find "Ноутбук Lenovo ThinkPad T480".
     if q:
@@ -84,6 +87,18 @@ def models(category:str,q:str=Query(default='',max_length=240),db:Session=Depend
         if k in seen or not safe_model(text):continue
         seen.add(k);results.append({'value':text,'uses':count})
         if len(results)==8:break
+    if not results and postgres(db) and len(q)>=5 and re.search(r'[a-zа-яё]',q,re.I) and re.fullmatch(r'[\w .()+/-]+',q):
+        # Fuzzy fallback only. Do not confuse numeric model variants.
+        similar,quality=similar_device(q)
+        rows=db.execute(select(Order.device,func.count(Order.id).label('uses'),quality.label('quality'))
+            .where(Order.category==category,similar,quality>=0.45,func.length(Order.device).between(2,160))
+            .group_by(Order.device).order_by(quality.desc(),func.count(Order.id).desc(),Order.device).limit(40)).all()
+        for value,count,_ in rows:
+            k=normalized(value)
+            if k in seen or not safe_model(value):continue
+            if re.findall(r'\d+',q)!=re.findall(r'\d+',value):continue
+            seen.add(k);results.append({'value':value,'uses':count})
+            if len(results)==8:break
     return results
 
 @router.get('/api/intake/phrases')
@@ -148,3 +163,27 @@ def device_history(body:DeviceHistoryIn,db:Session=Depends(db_session),u=Depends
                       'issued_on':row.issued_on,'works':[{'title':title,'warranty_until':warranty_until(row.issued_on,months) if row.status=='issued' else None}
                                                         for title,months in lines if safe_model(title)]})
     return {'items':items,'limited':len(rows)>20,'usable':True}
+
+
+@router.get('/api/intake/category-hint')
+def category_hint(device:str=Query(default='',max_length=240),db:Session=Depends(db_session),u=Depends(require('intake'))):
+    empty={'category':None,'source':None,'examples':0}
+    device=device.strip()
+    if not safe_model(device):return empty
+    hints=category_candidates(device)
+    if len(hints)>1:return empty
+    if len(hints)==1:return {'category':hints[0],'source':'rule','examples':0}
+    # A generic manufacturer is not a model. Infer from repeated exact
+    # historical descriptions only when all matching categories agree.
+    if not (any(c.isdigit() for c in device) and any(c.isalpha() for c in device)):
+        return empty
+    rows=db.execute(select(Order.category,func.count(Order.id))
+        .where(func.lower(func.trim(Order.device))==device.lower())
+        .group_by(Order.category)).all()
+    if len(rows)==1 and rows[0][0] in CATEGORIES and rows[0][0]!='other' and rows[0][1]>=2:
+        return {'category':rows[0][0],'source':'history','examples':rows[0][1]}
+    if rows:return empty  # Never override ambiguous or insufficient exact history.
+    prediction=configured_prediction(device)
+    if prediction in CATEGORIES and prediction!='other':
+        return {'category':prediction,'source':'classifier','examples':0}
+    return empty

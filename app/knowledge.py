@@ -8,6 +8,8 @@ from .db import db_session
 from .models import Order, OrderLine
 from .domain import CATEGORIES, order_number
 from .intake_suggestions import safe_model
+from .local_assist import symptom_groups
+from .search_index import issue_key,model_key,postgres,symptom_fts
 from .security import current, require
 
 router=APIRouter()
@@ -54,23 +56,33 @@ def knowledge(category:str='',device:str='',symptom:str='',exclude:int|None=None
     device=device.strip()[:160];symptom=symptom.strip()[:500]
     words=tokens(symptom);models=tokens(device,4)
     normalized=normalize(symptom)
+    groups=symptom_groups(category,symptom)
+    labels=[{'key':g['key'],'label':g['label']} for g in groups]
+    group_refs={title for g in groups for title in g['references']}
     refs=[{'title':r['title'],'checks':r['checks'],'sources':r['sources']} for r in REFERENCES
-          if category in r['category'] and any(normalize(k) in normalized for k in r['keywords'])]
-    if not words and not models:return {'references':refs,'cases':[],'history_summary':None}
+          if category in r['category'] and (r['title'] in group_refs or any(normalize(k) in normalized for k in r['keywords']))]
+    if not normalized and not device:return {'references':refs,'cases':[],'history_summary':None,'symptom_groups':labels}
     # On-demand bounded queries; no background inference or client join.
-    issue=func.replace(func.lower(func.trim(Order.issue)),'ё','е')
-    model=func.replace(func.lower(func.trim(Order.device)),'ё','е')
+    issue=issue_key()
+    model=model_key()
     terms=[issue.contains(w,autoescape=True) for w in words]
     model_terms=[model.contains(w,autoescape=True) for w in models]
+    group_terms=[or_(*(issue.contains(a,autoescape=True) for a in g['aliases'])) for g in groups]
     model_exact=model==normalize(device)
     symptom_exact=issue==normalized
     score=case((model_exact,8),else_=0) if device else 0
     if normalized:score=score+case((symptom_exact,20),else_=0)
     for term in terms:score=score+case((term,3),else_=0)
     for term in model_terms:score=score+case((term,1),else_=0)
+    for term in group_terms:score=score+case((term,6),else_=0)
     filters=[Order.category==category,Order.status=='issued',func.length(func.trim(Order.diagnosis))>0]
     if exclude:filters.append(Order.id!=exclude)
-    matches=[*terms,*model_terms]
+    matches=[*terms,*model_terms,*group_terms]
+    if postgres(db) and words:
+        # FTS adds inflection-aware matches; exact and symptom aliases keep priority.
+        fts=symptom_fts(normalized)
+        matches.append(fts)
+        score=score+case((fts,4),else_=0)
     if normalized:matches.append(symptom_exact)
     if device:matches.append(model_exact)
     rows=list(db.scalars(select(Order).where(*filters,or_(*matches)).order_by(score.desc(),Order.id.desc()).limit(8)))
@@ -93,4 +105,4 @@ def knowledge(category:str='',device:str='',symptom:str='',exclude:int|None=None
             works=db.execute(select(func.min(OrderLine.title),count).where(OrderLine.order_id.in_(sample),OrderLine.line_kind=='labor').group_by(title_key).having(count>=2).order_by(count.desc(),title_key).limit(20)).all()
             summary={'sample_size':len(sample),'limited':len(ids)>50,'exact_model':bool(device),
                      'works':[{'title':title,'orders':n} for title,n in works if safe_model(title)][:6]}
-    return {'references':refs,'cases':results,'history_summary':summary}
+    return {'references':refs,'cases':results,'history_summary':summary,'symptom_groups':labels}

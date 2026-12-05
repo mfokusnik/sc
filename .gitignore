@@ -13,3 +13,5 @@ app/ui
 
 backups/
 *.dump
+
+sc-category-model.json

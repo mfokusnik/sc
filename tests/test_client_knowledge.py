@@ -62,3 +62,28 @@ def test_knowledge_history_summary_only_exact_completed_cases(env):
     assert {x['id'] for x in data['cases'][:3]}==set(ids[:3])
     assert ids[5] not in {x['id'] for x in data['cases']}
     assert ok(eng.get('/api/knowledge',params={'category':'printer','device':'HP M404','symptom':'Не захватывает бумагу','exclude':ids[0]}))['history_summary'] is None
+
+
+def test_knowledge_abbreviations_and_symptom_aliases(env):
+    make,factory=env;eng=make('engineer')
+    def done(category,device,issue):
+        o=ok(eng.post('/api/orders',json={'name':'Клиент','phone':'89001234567','category':category,
+            'device':device,'issue':issue}),201)['order']
+        with factory.begin() as db:
+            row=db.get(Order,o['id']);row.status='issued';row.diagnosis='Осмотр выполнен'
+        return o['id']
+    match=done('laptop','XQZ-42','Нет питания')
+    other=done('laptop','XQZ-42','Разбит корпус')
+    wrong_category=done('phone','XQZ-42','Нет питания')
+    data=ok(eng.get('/api/knowledge',params={'category':'laptop','symptom':'не вкл'}))
+    assert [c['id'] for c in data['cases']]==[match]
+    assert data['symptom_groups']==[{'key':'power','label':'Нет питания / запуска'}]
+    assert any(r['title']=='Нет питания / нет запуска' for r in data['references'])
+    assert data['history_summary'] is None
+    data=ok(eng.get('/api/knowledge',params={'category':'laptop','device':'XQZ-42','symptom':'не вкл'}))
+    assert data['cases'][0]['id']==match
+    assert wrong_category not in {c['id'] for c in data['cases']}
+    printer=done('printer','M404','Не захватывает бумагу')
+    data=ok(eng.get('/api/knowledge',params={'category':'printer','symptom':'зажёвывает бумагу'}))
+    assert data['cases'][0]['id']==printer
+    assert any(g['key']=='paper_feed' for g in data['symptom_groups'])
