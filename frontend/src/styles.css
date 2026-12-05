@@ -231,3 +231,20 @@ body{color:var(--sc-ink);background:var(--sc-canvas)}
 @media(max-width:64em){.guide-layout{grid-template-columns:190px minmax(0,1fr);gap:18px}}
 @media(max-width:48em){.guide-layout{display:block}.guide-sidebar{position:static;margin-bottom:14px}.guide-mobile-nav{display:flex;min-height:44px}.guide-nav-wrap{display:none}.guide-nav-wrap[data-open]{display:block;margin-top:8px;background:var(--sc-surface);border:1px solid var(--sc-line);border-radius:8px;padding:8px}.guide-nav{max-height:50dvh;padding:4px}.guide-nav-item,.guide-nav-home{min-height:40px}.guide-searchbar{gap:9px;margin:12px 0 14px}.guide-searchbar>.mantine-SegmentedControl-root{width:100%}.guide-searchbar>.mantine-TextInput-root{width:100%}.guide-searchbar input{font-size:16px}.guide-article{padding:16px}.guide-prose{font-size:15px;line-height:1.7}.guide-demo-header{padding:10px 12px}.guide-demo-table th,.guide-demo-table td{padding:8px 6px}.guide-article-footer{flex-direction:column}.guide-neighbor{width:100%}.guide-demo .mantine-Stack-root{min-width:0}.guide-demo .mantine-Badge-root{max-width:100%;white-space:normal;height:auto;min-height:20px}.guide-demo .mantine-Badge-label{overflow-wrap:anywhere;white-space:normal}}
 @media(prefers-reduced-motion:reduce){.guide-topic,.guide-result{transition:none}}
+
+/* Contextual help is independent of the active editor. */
+.guide-compact .guide-layout{display:block}
+.guide-compact .guide-sidebar{position:static;margin-bottom:14px}
+.guide-compact .guide-mobile-nav{display:flex;min-height:42px}
+.guide-compact .guide-nav-wrap{display:none}
+.guide-compact .guide-nav-wrap[data-open]{display:block;margin-top:8px;background:var(--sc-surface);border:1px solid var(--sc-line);border-radius:8px;padding:8px}
+.guide-compact .guide-nav{max-height:36dvh;padding:4px}
+.guide-compact .guide-searchbar{margin-top:4px}
+.guide-compact .guide-article{padding:clamp(16px,3vw,24px)}
+.guide-compact .guide-article-title{font-size:clamp(22px,3vw,28px)}
+.guide-compact .guide-topic{min-height:64px}
+.guide-related{border-top:1px solid var(--sc-line);padding-top:18px;margin-top:24px}
+.guide-crosslink{display:inline;text-align:left;white-space:normal;line-height:inherit;font-size:inherit}
+.guide-demo-conflict{background:var(--mantine-color-orange-light);color:var(--mantine-color-orange-light-color);border-radius:7px;padding:12px}
+.work-drawer-header{padding-right:132px}
+@media(max-width:47.99em){.work-drawer-header{padding-right:100px}.drawer-tools{gap:3px}.guide-compact .guide-searchbar input{font-size:16px}.guide-compact .guide-article{padding:14px}.guide-compact .guide-welcome{display:none}}
