@@ -39,7 +39,7 @@ def check(origin):
         admin.get_by_role('button',name='Новый товар').click()
         admin.get_by_role('textbox',name=re.compile('^Название')).fill('Ноутбук Lenovo T480')
         admin.get_by_label('Артикул',exact=True).fill('T480-01')
-        admin.get_by_label('Состояние',exact=True).click()
+        admin.get_by_role('dialog',name='Новый товар').get_by_label('Состояние',exact=True).click()
         admin.get_by_role('option',name='Б/у',exact=True).click()
         admin.get_by_label('Розничная цена, ₽').fill('25000')
         admin.get_by_label('Место хранения').fill('Полка 2')
@@ -266,6 +266,54 @@ def check_import_analytics(origin):
             capture(page,'import-analytics-failure');raise
         finally:browser.close()
 
+
+def check_client_knowledge(origin):
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None),args=['--no-sandbox'])
+        ctx=browser.new_context(viewport={'width':1440,'height':900});page=ctx.new_page();errors=[]
+        page.on('pageerror',lambda err:errors.append(str(err)))
+        try:
+            csrf=login(page,origin,'admin','test-password-123')
+            def call(path,data):
+                r=ctx.request.post(origin+path,headers={'X-CSRF-Token':csrf},data=data)
+                assert r.ok,r.text
+                return r.json()
+            call('/api/orders',{'name':'Иван Петров','phone':'89001234567','category':'laptop','device':'ThinkPad T480','issue':'Не включается'})
+            page.locator('.sidebar').get_by_text('Заявки',exact=True).click()
+            page.get_by_role('button',name='Новая заявка',exact=True).click()
+            drawer=page.locator('.drawer-workspace')
+            drawer.get_by_label('Телефон',exact=True).fill('+79001234567')
+            expect(drawer.get_by_label('Клиент',exact=True)).to_have_value('Иван Петров')
+            capture(page,'client-autofill-desktop')
+            drawer.get_by_label('Телефон',exact=True).fill('89007654321')
+            expect(drawer.get_by_label('Клиент',exact=True)).to_have_value('')
+            drawer.get_by_role('button',name='Ноутбук',exact=True).click()
+            drawer.get_by_label('Модель / описание').fill('ThinkPad T480')
+            drawer.get_by_label('Неисправность со слов клиента').fill('Не включается')
+            drawer.get_by_role('button',name='Диагностика и похожие ремонты').click()
+            modal=page.get_by_role('dialog',name='Диагностика и похожие ремонты')
+            expect(modal.get_by_text('Нет питания / нет запуска',exact=True)).to_be_visible()
+            capture(page,'diagnostic-reference')
+            modal.get_by_role('button',name='Close',exact=True).click()
+            page.once('dialog',lambda d:d.accept())
+            page.locator('.drawer-tools').get_by_role('button',name='Закрыть').click()
+            page.get_by_role('button',name='Профиль').click()
+            page.get_by_role('menuitem',name='Руководство сотрудника').click()
+            expect(page.get_by_role('heading',name='Руководство сотрудника',exact=True)).to_be_visible()
+            page.get_by_role('textbox',name='Поиск по руководству').fill('гаранти')
+            expect(page.get_by_role('heading',name='Повторное обращение по гарантии')).to_be_visible()
+            assert len(ctx.pages)==1
+            capture(page,'guide-desktop')
+            page.set_viewport_size({'width':390,'height':844})
+            page.locator('.mobile-dock').get_by_role('button',name='Приём картриджей').click()
+            drawer.get_by_label('Телефон',exact=True).fill('89001234567')
+            expect(drawer.get_by_label('Клиент',exact=True)).to_have_value('Иван Петров')
+            fits(page);capture(page,'client-autofill-refill-mobile')
+            assert not errors,errors
+        except Exception:
+            capture(page,'client-knowledge-failure');raise
+        finally:browser.close()
+
 def main():
     if not (ROOT/'app/ui/index.html').is_file(): raise SystemExit('React build absent')
     with tempfile.TemporaryDirectory(prefix='sc-frontdesk-') as tmp:
@@ -284,7 +332,10 @@ def main():
                         break
                     except OSError:time.sleep(.1)
                 else:raise RuntimeError('Server did not start')
-                if '--import-analytics' in sys.argv:
+                if '--client-knowledge' in sys.argv:
+                    check_client_knowledge(origin)
+                    print('PASS: exact client autofill, diagnostic reference, in-app guide')
+                elif '--import-analytics' in sys.argv:
                     check_import_analytics(origin)
                     print('PASS: Excel import and reports desktop/mobile')
                 elif '--price-navigation' in sys.argv:

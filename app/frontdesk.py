@@ -13,6 +13,7 @@ from .security import require, can
 from .domain import get, phone_key, event, check_version, create_document
 from .presentation import fields, client_dict
 from .documents import render
+from .client_lookup import resolve_intake_client
 
 router=APIRouter()
 
@@ -42,14 +43,7 @@ def cartridge_intake(body:RefillBatch,db:Session=Depends(db_session),u=Depends(r
         if tariff and row.price!=tariff.price:
             raise HTTPException(409,'Цена услуги изменилась. Выберите услугу заново.')
         prepared.append((row,tariff))
-    if body.client_id:
-        c=get(db,Client,body.client_id)
-    else:
-        key=phone_key(body.phone)
-        if not body.name or not 5<=len(key)<=20:
-            raise HTTPException(422,'Укажите имя и телефон клиента')
-        c=Client(name=body.name,phone=body.phone,phone_key=key)
-        db.add(c);db.flush()
+    c=resolve_intake_client(db,body.client_id,body.name,body.phone)
     batch=str(uuid4()); result=[]
     for row,tariff in prepared:
         for _ in range(row.quantity):

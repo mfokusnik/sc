@@ -104,3 +104,12 @@ body{color:var(--sc-ink);background:var(--sc-canvas)}
 .analytics-page .mantine-Tabs-tab{flex-shrink:0}
 @media(max-width:64em){.analytics-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:47.99em){.import-map-row{grid-template-columns:minmax(0,1fr);gap:4px}.import-steps .mantine-Stepper-stepLabel{display:none}.import-steps .mantine-Stepper-stepBody{display:none}.analytics-metric{padding:12px}.analytics-page .mantine-SegmentedControl-root{max-width:100%;overflow-x:auto}.analytics-page .mantine-Tabs-tab{min-height:44px}}
+
+/* Compact exact-match client suggestions; no growing list on partial numbers. */
+.client-match-list{border:1px solid var(--sc-line);border-radius:6px;max-height:240px;overflow:auto}
+.client-match{display:block;width:100%;padding:10px 12px;text-align:left;min-height:44px;border-bottom:1px solid var(--sc-line)}
+.client-match:last-child{border-bottom:0}.client-match:hover,.client-match:focus-visible{background:var(--sc-hover)}
+.staff-guide-section{font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.staff-guide-section h1{font-size:22px;margin:0 0 12px}.staff-guide-section h2{font-size:18px;margin:0 0 10px}
+.staff-guide-section p,.staff-guide-section ul{margin:8px 0}.staff-guide-section li+li{margin-top:5px}
+.staff-guide-section a{color:var(--sc-accent)}

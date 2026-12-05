@@ -21,11 +21,15 @@ from .documents import render
 from .frontdesk import router as frontdesk_router
 from .legacy_import import router as import_router
 from .analytics import router as analytics_router
+from .client_lookup import router as client_router, resolve_intake_client
+from .knowledge import router as knowledge_router
 
-app=FastAPI(title='Мастерская / Service Center',version='0.4.9',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Мастерская / Service Center',version='0.4.10',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
 app.include_router(import_router)
 app.include_router(analytics_router)
+app.include_router(client_router)
+app.include_router(knowledge_router)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'
@@ -188,10 +192,7 @@ def intake(body:s.Intake,db:Session=Depends(db_session),u=Depends(require('intak
         evidence={'issued_on':source.issued_on.isoformat() if source.issued_on else None,
                   'lines':[{'id':x.id,'title':x.title,'months':x.warranty_months,'until':warranty_until(source.issued_on,x.warranty_months)} for x in candidates],
                   'selected_line_id':body.return_line_id}
-    if body.client_id: c=get(db,Client,body.client_id)
-    else:
-        if not body.name or len(phone_key(body.phone))<5 or len(phone_key(body.phone))>20: raise HTTPException(422,'Укажите имя и телефон клиента')
-        c=Client(name=body.name,phone=body.phone,phone_key=phone_key(body.phone)); db.add(c); db.flush()
+    c=resolve_intake_client(db,body.client_id,body.name,body.phone)
     o=Order(client_id=c.id,created_by=u.id,category=body.category,device=body.device,issue=body.issue,kit=body.kit,condition=body.condition,attributes=body.attributes,diagnosis_fee=body.diagnosis_fee if body.diagnosis_fee is not None else org(db).diagnosis_fee,diagnosis_conditional=body.diagnosis_conditional)
     if source:
         o.return_order_id=source.id; o.return_evidence=evidence; o.warranty_decision='pending'

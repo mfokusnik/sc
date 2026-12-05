@@ -4,6 +4,7 @@ import {useDebouncedValue,useMediaQuery} from '@mantine/hooks';
 import {IconPlus,IconTrash,IconPrinter,IconSearch,IconChevronLeft,IconChevronRight,IconPackage,IconCheck} from '@tabler/icons-react';
 import {api,cents,rub,number} from './api.js';
 import {Heading,Load,useData,useAction,notify} from './shared.jsx';
+import {ClientFields} from './client-intake.jsx';
 
 const newRow=id=>({id,model:'',quantity:1,service_id:null,price:'',note:''});
 function RefillRow({row,change,remove,removable}){
@@ -20,11 +21,8 @@ function RefillRow({row,change,remove,removable}){
 }
 
 export function CartridgeIntake({initialClient,dirty,openOrder}){
- const [name,N]=useState(initialClient?.name||''),[phone,P]=useState(initialClient?.phone||''),[selected,S]=useState(initialClient||null),[field,F]=useState('phone');
+ const [name,N]=useState(initialClient?.name||''),[phone,P]=useState(initialClient?.phone||''),[selected,S]=useState(initialClient||null);
  const [rows,R]=useState([newRow(1)]),[receipt,RE]=useState(null);const serial=useRef(1),action=useAction();
- const value=(field==='phone'?phone:name).trim(),[q]=useDebouncedValue(value,250);
- const enabled=!selected&&q.length>=(field==='phone'?5:3),clients=useData(['clients',q],'/clients?q='+encodeURIComponent(q),enabled);
- const matches=enabled&&q===value?clients.data||[]:[];
  const mark=()=>{dirty.current=true};
  useEffect(()=>()=>{dirty.current=false},[dirty]);
  const change=(id,patch)=>{mark();R(old=>old.map(r=>r.id===id?{...r,...patch}:r))};
@@ -35,7 +33,7 @@ export function CartridgeIntake({initialClient,dirty,openOrder}){
  if(receipt)return <Stack gap="md"><Heading title="Картриджи приняты" sub={receipt.client.name}/><Button component="a" href={'/print/cartridges/'+receipt.batch_id+'?auto=1'} target="_blank" rel="noopener" leftSection={<IconPrinter size={18}/>}>Печать квитанций</Button><Paper withBorder>{receipt.orders.map(o=><Group key={o.id} className="directory-row" wrap="wrap" justify="space-between"><Box><Anchor component="button" onClick={()=>openOrder(o.id)}>#{number(o.id)} · {o.device}</Anchor><Text c="dimmed" size="xs">{o.service}</Text></Box><Text fw={600}>{o.price===null?'Уточняется':rub(o.price)}</Text></Group>)}</Paper></Stack>;
  return <form className="refill-form" onSubmit={save}><Stack gap="md">
   <Heading title="Приём на заправку"/>
-  <Paper withBorder p="md"><Stack gap="xs"><SimpleGrid cols={{base:1,sm:2}}><TextInput data-autofocus label="Телефон" inputMode="tel" autoComplete="tel" required value={phone} onChange={e=>{mark();S(null);F('phone');P(e.currentTarget.value)}}/><TextInput label="Клиент" required value={name} onChange={e=>{mark();S(null);F('name');N(e.currentTarget.value)}}/></SimpleGrid>{matches.map(c=><UnstyledButton className="search-result" type="button" key={c.id} onClick={()=>{mark();S(c);N(c.name);P(c.phone)}}><Group justify="space-between"><Text fw={600} size="sm">{c.name}</Text><Text size="sm">{c.phone}</Text></Group></UnstyledButton>)}{selected&&<Text c="teal" size="xs">Существующий клиент</Text>}</Stack></Paper>
+  <Paper withBorder p="md"><Stack gap="xs"><ClientFields name={name} phone={phone} selected={selected} onValues={(v,c)=>{mark();S(c);N(v.name);P(v.phone)}} onSelect={c=>{mark();S(c);N(c.name);P(c.phone)}}/></Stack></Paper>
   <Stack gap="xs">{rows.map(r=><RefillRow key={r.id} row={r} change={patch=>change(r.id,patch)} removable={rows.length>1} remove={()=>{mark();R(old=>old.filter(x=>x.id!==r.id))}}/>)}</Stack>
   <Button type="button" variant="light" leftSection={<IconPlus size={18}/>} disabled={rows.length>=20||units>=20} onClick={()=>{mark();R(old=>[...old,newRow(++serial.current)])}}>Добавить картридж</Button>
   <Group className="refill-footer" justify="space-between" align="center"><Box><Text size="xs" c="dimmed">{units} шт.</Text><Text fw={700} size="lg">{validPrices?rub(total):'—'}{unknown&&<Text span size="xs" c="dimmed"> + уточняется</Text>}</Text></Box><Button type="submit" loading={action.busy} disabled={!validPrices||units<1||units>20||rows.some(r=>!r.model.trim()||!Number.isInteger(r.quantity)||r.quantity<1)} leftSection={<IconCheck size={18}/>}>Принять картриджи</Button></Group>
