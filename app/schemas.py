@@ -45,13 +45,14 @@ class Intake(Strict):
     @classmethod
     def attr_size(cls,v):
         if any(len(k)>100 or len(x)>1000 for k,x in v.items()): raise ValueError('Характеристика слишком длинная')
-        if any(k.startswith('legacy_') or k in ('intake_kind','cartridge_batch','custom_search','custom_values') for k in v): raise ValueError('Служебные характеристики недоступны для записи')
+        if any(k.startswith('legacy_') or k in ('intake_kind','cartridge_batch','custom_search','custom_values','_status_variant') for k in v): raise ValueError('Служебные характеристики недоступны для записи')
         if len(v.get('serial_number',''))>160: raise ValueError('Серийный номер слишком длинный')
         if 'serial_number' in v: v={**v,'serial_number':v['serial_number'].strip()}
         return v
 class Version(Strict): version:int=Field(ge=1)
 class OrderPatch(Version):
     status:str|None=None
+    status_variant:str|None=Field(default=None,max_length=36)
     diagnosis:str|None=Field(default=None,max_length=8000)
     internal_note:str|None=Field(default=None,max_length=8000)
     assignee_id:int|None=None
