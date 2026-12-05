@@ -430,8 +430,10 @@ def check_collaboration_sales(origin):
             editor=drawer.get_by_role('textbox',name='Текст комментария')
             editor.fill('**Проверка** ~~старое~~')
             drawer.get_by_role('button',name='Упомянуть сотрудника',exact=True).click()
-            expect(drawer.locator('.discussion-choice').filter(has_text='@admin').first).to_be_visible()
-            drawer.locator('.discussion-choice').filter(has_text='@admin').first.click()
+            admin_name=admin_ctx.request.get(origin+'/api/me').json()['user']['name']
+            staff_choice=drawer.locator('.discussion-choice').filter(has_text='@'+admin_name).first
+            expect(staff_choice).to_be_visible()
+            staff_choice.click()
             drawer.get_by_role('button',name='Указать услугу',exact=True).click()
             editor.press_sequentially('Чистка тестовая')
             expect(drawer.locator('.discussion-choice').filter(has_text='#Чистка тестовая').first).to_be_visible()
@@ -454,6 +456,10 @@ def check_collaboration_sales(origin):
             editor.fill('Ответ на проверку')
             drawer.get_by_role('button',name='Отправить',exact=True).click()
             expect(drawer.locator('.discussion-comment').first.locator('.discussion-quote')).to_be_visible()
+            admin.get_by_role('button',name=re.compile('^Уведомления')).click()
+            admin.get_by_role('button',name=re.compile('Вас упомянули в обсуждении заявки')).first.click(timeout=35000)
+            expect(admin.locator('.drawer-workspace').get_by_role('tab',name='Обсуждение',exact=True)).to_have_attribute('aria-selected','true')
+            expect(admin.locator('.discussion-comment').filter(has_text='Проверка').first).to_be_visible()
             capture(eng,'discussion-desktop')
             eng.set_viewport_size({'width':390,'height':844})
             fits(eng);capture(eng,'discussion-mobile')
