@@ -1,11 +1,11 @@
-import React,{useState,useMemo,useEffect,useRef} from 'react';
+import React,{useState,useMemo,useEffect,useRef,useId} from 'react';
 import ReactMarkdown from 'react-markdown';
 import {ActionIcon,Anchor,Badge,Box,Button,Group,Modal,Paper,ScrollArea,Stack,Text,TextInput,Title,UnstyledButton,SimpleGrid,SegmentedControl} from '@mantine/core';
 import {useMediaQuery} from '@mantine/hooks';
 import {IconBook,IconSearch,IconExternalLink,IconArrowRight,IconArrowLeft,IconChevronRight,IconX} from '@tabler/icons-react';
 import {Heading,Load,useData} from './shared.jsx';
 import {number} from './api.js';
-import {parseGuide,searchGuide,isRelevant,guideExcerpt} from './guide-model.js';
+import {parseGuide,searchGuide,isRelevant,guideExcerpt,helpTopics,articleAnchor} from './guide-model.js';
 import {GuideVisual} from './guide-visuals.jsx';
 
 export function RepairReference({category,device,symptom,exclude,openOrder}){
@@ -26,45 +26,56 @@ export function RepairReference({category,device,symptom,exclude,openOrder}){
 
 const routeNames={overview:'Обзор',intake:'Приём техники',cartridges:'Приём картриджей',orders:'Заявки',mine:'Мои ремонты',parts:'Закупки',showcase:'Витрина','my-wages':'Мои начисления',reports:'Отчёты',prices:'Прайс-лист','intake-settings':'Приёмка и хранение','status-settings':'Статусы заявок',operations:'Правила и архив',backup:'Резервные копии'};
 
-export function GuidePage({has=()=>true,go=()=>{},canOpen=()=>false,initialArticle}){
+export function GuidePage({has=()=>true,go=()=>{},canOpen=()=>false,initialArticle,contextPage,compact=false}){
  const q=useData(['staff-guide'],'/guide');
- return <Load query={q}>{data=><GuideLibrary markdown={data.markdown} has={has} go={go} canOpen={canOpen} initialArticle={initialArticle}/>}</Load>;
+ return <Load query={q}>{data=><GuideLibrary markdown={data.markdown} has={has} go={go} canOpen={canOpen} initialArticle={initialArticle} contextPage={contextPage} compact={compact}/>}</Load>;
 }
-function GuideLibrary({markdown,has,go,canOpen,initialArticle}){
+function GuideLibrary({markdown,has,go,canOpen,initialArticle,contextPage,compact}){
  const articles=useMemo(()=>parseGuide(markdown),[markdown]);
- const [filter,F]=useState(''),[scope,S]=useState('relevant'),[selected,A]=useState(initialArticle||''),[menu,M]=useState(false);
+ const [filter,F]=useState(''),[scope,S]=useState('relevant'),[selected,A]=useState(initialArticle||''),[menu,M]=useState(false);const uniqueId=useId();
  const top=useRef(null),searchRef=useRef(null),bodyRef=useRef(null);
- const relevant=articles.filter(a=>isRelevant(a,has)),visible=scope==='all'?articles:relevant;
+ const relevant=useMemo(()=>articles.filter(a=>isRelevant(a,has)),[articles,has]),visible=scope==='all'?articles:relevant;
  const current=visible.find(a=>a.id===selected);
- const matches=searchGuide(visible,filter);
+ const matches=useMemo(()=>searchGuide(visible,filter),[visible,filter]);
  const searching=!!filter.trim();
  const groups=[...new Set(visible.map(a=>a.group))];
- const choose=id=>{A(id);F('');M(false);requestAnimationFrame(()=>{top.current?.scrollIntoView({block:'start'});top.current?.focus({preventScroll:true})})};
+ const choose=id=>{if(id&&!visible.some(a=>a.id===id))S('all');A(id);F('');M(false);requestAnimationFrame(()=>{top.current?.scrollIntoView({block:'start'});top.current?.focus({preventScroll:true})})};
  const home=()=>choose('');
  useEffect(()=>{if(initialArticle){A(initialArticle);F('');M(false)}},[initialArticle]);
  const index=current?visible.findIndex(a=>a.id===current.id):-1;
- const jump=id=>{const element=document.getElementById(id);element?.scrollIntoView({block:'start'});element?.focus({preventScroll:true})};
+ const jump=id=>{const element=document.getElementById(uniqueId+'-'+id);element?.scrollIntoView({block:'start'});element?.focus({preventScroll:true})};
  const headingId=(title)=>current?.headings.find(h=>h.title===title)?.id;
  const markdownComponents={
-  h3:({node,children,...props})=>{const title=node?.children?.map(n=>n.value||'').join('')||String(children);return <h3 id={headingId(title)} tabIndex={-1} {...props}>{children}</h3>},
-  blockquote:({children})=><aside className="guide-note" aria-label="Важно">{children}</aside>
+  h3:({node,children,...props})=>{const title=node?.children?.map(n=>n.value||'').join('')||String(children);return <h3 id={uniqueId+'-'+headingId(title)} tabIndex={-1} {...props}>{children}</h3>},
+  blockquote:({children})=><aside className="guide-note" aria-label="Важно">{children}</aside>,
+  a:({href,children})=>{let target;try{const anchor=decodeURIComponent(href||'').slice(1);if(href?.startsWith('#'))target=articles.find(a=>a.id===anchor||articleAnchor(a.title)===anchor)}catch{}return target?<Anchor component="button" type="button" className="guide-crosslink" onClick={()=>choose(target.id)}>{children}</Anchor>:<Anchor href={href}>{children}</Anchor>}
  };
+ const suggestions=helpTopics(contextPage,visible);const related=current?helpTopics(current.route,visible).filter(a=>a.id!==current.id).slice(0,3):[];
  const nav=<nav aria-label="Темы документации" className="guide-nav"><UnstyledButton className="guide-nav-home" data-active={!current&&!searching||undefined} onClick={home}><IconBook size={17}/><span>Все статьи</span></UnstyledButton>{groups.map(group=><Box key={group} className="guide-nav-group"><Text className="guide-nav-label">{group}</Text>{visible.filter(a=>a.group===group).map(a=><UnstyledButton key={a.id} className="guide-nav-item" data-active={a.id===current?.id||undefined} aria-current={a.id===current?.id?'page':undefined} onClick={()=>choose(a.id)}>{a.title}</UnstyledButton>)}</Box>)}</nav>;
  const articleCard=a=><UnstyledButton key={a.id} className="guide-topic" onClick={()=>choose(a.id)}><Box flex={1} miw={0}><Text fw={650} size="sm">{a.title}</Text><Text size="xs" c="dimmed" mt={4}>{a.summary}</Text></Box><IconChevronRight size={17}/></UnstyledButton>;
- return <Box className="guide-root" ref={top} tabIndex={-1}>
-  <Heading title="Руководство сотрудника"/>
-  <div className="guide-searchbar"><TextInput ref={searchRef} aria-label="Поиск по руководству" placeholder="Поиск: оплата, IMEI, гарантия, поля…" leftSection={<IconSearch size={19}/>} rightSection={filter?<ActionIcon aria-label="Очистить поиск" variant="subtle" color="gray" onClick={()=>{F('');searchRef.current?.focus()}}><IconX size={17}/></ActionIcon>:null} value={filter} onChange={e=>F(e.currentTarget.value)} size="md" flex={1}/><SegmentedControl aria-label="Область справочника" value={scope} onChange={v=>{S(v);A('')}} data={[{value:'relevant',label:'Для моей роли'},{value:'all',label:'Все темы'}]}/></div>
+ return <Box className={'guide-root'+(compact?' guide-compact':'')} ref={top} tabIndex={-1}>
+  {!compact&&<Heading title="Руководство сотрудника"/>}
+  <div className="guide-searchbar"><TextInput ref={searchRef} aria-label="Поиск по руководству" placeholder="Что случилось? Например: ошибся в IMEI" data-autofocus={compact||undefined} leftSection={<IconSearch size={19}/>} rightSection={filter?<ActionIcon aria-label="Очистить поиск" variant="subtle" color="gray" onClick={()=>{F('');searchRef.current?.focus()}}><IconX size={17}/></ActionIcon>:null} value={filter} onChange={e=>F(e.currentTarget.value)} size="md" flex={1}/><SegmentedControl aria-label="Область справочника" value={scope} onChange={v=>{S(v);A('')}} data={[{value:'relevant',label:'Для моей роли'},{value:'all',label:'Все темы'}]}/></div>
   <div className="guide-layout">
    <Box className="guide-sidebar"><Button className="guide-mobile-nav" variant="default" fullWidth onClick={()=>M(v=>!v)} aria-expanded={menu} rightSection={<IconChevronRight size={16}/>}>{menu?'Скрыть оглавление':'Оглавление'}</Button><Box className="guide-nav-wrap" data-open={menu||undefined}>{nav}</Box></Box>
    <Box className="guide-main" ref={bodyRef}>
-    {searching?<Stack gap="sm"><Group justify="space-between"><Title order={3}>Результаты поиска</Title><Text size="sm" c="dimmed">{matches.length} статей</Text></Group>{matches.length?matches.map(a=><UnstyledButton key={a.id} className="guide-result" onClick={()=>choose(a.id)}><Box flex={1} miw={0}><Text size="xs" c="dimmed">{a.group}</Text><Title order={4}>{a.title}</Title><Text size="sm" c="dimmed" mt={6}>{guideExcerpt(a,filter)}</Text></Box><IconChevronRight size={19}/></UnstyledButton>):<Paper withBorder p="lg"><Text fw={600}>Ничего не найдено</Text><Text size="sm" c="dimmed" mt={4}>Попробуйте другое слово или выберите «Все темы».</Text></Paper>}</Stack>
+    {searching?<Stack gap="sm"><Group justify="space-between"><Title order={3}>Результаты поиска</Title><Text size="sm" c="dimmed">{matches.length} статей</Text></Group>{matches.length?matches.map(a=><UnstyledButton key={a.id} className="guide-result" onClick={()=>choose(a.id)}><Box flex={1} miw={0}><Text size="xs" c="dimmed">{a.group}</Text><Title order={4}>{a.title}</Title><Text size="sm" c="dimmed" mt={6}>{guideExcerpt(a,filter)}</Text></Box><IconChevronRight size={19}/></UnstyledButton>):<Paper withBorder p="lg"><Text fw={600}>Ничего не найдено</Text><Text size="sm" c="dimmed" mt={4}>Попробуйте коротко описать проблему или выберите «Все темы». Если программа показала сообщение об ошибке, вставьте его в поиск.</Text></Paper>}</Stack>
     :current?<article className="guide-article"><Group className="guide-breadcrumb" gap={6}><Anchor component="button" onClick={home} size="sm">Все статьи</Anchor><IconChevronRight size={13}/><Text size="sm" c="dimmed">{current.group}</Text></Group><Title order={2} className="guide-article-title">{current.title}</Title><Text className="guide-intro">{current.summary}</Text>
-     {canOpen(current.route)&&routeNames[current.route]&&<Button size="sm" variant="light" rightSection={<IconArrowRight size={16}/>} onClick={()=>go(current.route)}>Открыть: {routeNames[current.route]}</Button>}
+     {!compact&&canOpen(current.route)&&routeNames[current.route]&&<Button size="sm" variant="light" rightSection={<IconArrowRight size={16}/>} onClick={()=>go(current.route)}>Открыть: {routeNames[current.route]}</Button>}
      {current.headings.length>1&&<Box className="guide-article-toc"><Text size="xs" fw={650} c="dimmed">В этой статье</Text>{current.headings.map(h=><Anchor key={h.id} component="button" onClick={()=>jump(h.id)} size="sm">{h.title}</Anchor>)}</Box>}
      <GuideVisual kind={current.visual}/><Box className="guide-prose"><ReactMarkdown components={markdownComponents}>{current.body}</ReactMarkdown></Box>
+     {related.length>0&&<Box className="guide-related"><Title order={3} mb="xs">Связанные вопросы</Title><Stack gap="xs">{related.map(articleCard)}</Stack></Box>}
      <Group className="guide-article-footer" justify="space-between" align="stretch">{index>0?<UnstyledButton className="guide-neighbor" onClick={()=>choose(visible[index-1].id)}><IconArrowLeft size={17}/><Box><Text size="xs" c="dimmed">Предыдущая статья</Text><Text size="sm" fw={600}>{visible[index-1].title}</Text></Box></UnstyledButton>:<span/>}{index<visible.length-1&&<UnstyledButton className="guide-neighbor next" onClick={()=>choose(visible[index+1].id)}><Box><Text size="xs" c="dimmed">Следующая статья</Text><Text size="sm" fw={600}>{visible[index+1].title}</Text></Box><IconArrowRight size={17}/></UnstyledButton>}</Group></article>
-    :<Stack gap="xl"><Paper className="guide-welcome" withBorder p={{base:'md',sm:'xl'}}><Group align="start" wrap="nowrap"><Box className="guide-welcome-icon"><IconBook size={27}/></Box><Box miw={0}><Title order={2}>Справочник SC</Title><Text size="sm" c="dimmed" mt={6}>Рабочие сценарии, примеры интерфейса и пояснения к расчётам. Выберите задачу или найдите нужное действие через поиск.</Text></Box></Group></Paper><Box><Title order={3} mb="sm">Частые задачи</Title><SimpleGrid cols={{base:1,sm:2}} spacing="xs">{['intake','refill','repair','payment','purchases','forms','reports','documents'].map(id=>visible.find(a=>a.id===id)).filter(Boolean).slice(0,6).map(articleCard)}</SimpleGrid></Box>{groups.map(group=><Box key={group}><Group justify="space-between" mb="xs"><Title order={3}>{group}</Title><Text size="xs" c="dimmed">{visible.filter(a=>a.group===group).length}</Text></Group><SimpleGrid cols={{base:1,sm:2}} spacing="xs">{visible.filter(a=>a.group===group).map(articleCard)}</SimpleGrid></Box>)}</Stack>}
+    :<Stack gap="xl"><Paper className="guide-welcome" withBorder p={{base:'md',sm:'xl'}}><Group align="start" wrap="nowrap"><Box className="guide-welcome-icon"><IconBook size={27}/></Box><Box miw={0}><Title order={2}>Справочник SC</Title><Text size="sm" c="dimmed" mt={6}>Рабочие сценарии, примеры интерфейса и пояснения к расчётам. Выберите задачу или найдите нужное действие через поиск.</Text></Box></Group></Paper>{contextPage&&suggestions.length>0&&<Box><Title order={3} mb="sm">Помощь в текущем разделе</Title><SimpleGrid cols={{base:1,sm:2}} spacing="xs">{suggestions.map(articleCard)}</SimpleGrid></Box>}<Box><Title order={3} mb="sm">Частые задачи</Title><SimpleGrid cols={{base:1,sm:2}} spacing="xs">{['save-error','correct-facts','undo-payment','missing-order','connection','missing-wage','forms','purchases'].map(id=>visible.find(a=>a.id===id)).filter(Boolean).slice(0,6).map(articleCard)}</SimpleGrid></Box>{groups.map(group=><Box key={group}><Group justify="space-between" mb="xs"><Title order={3}>{group}</Title><Text size="xs" c="dimmed">{visible.filter(a=>a.group===group).length}</Text></Group><SimpleGrid cols={{base:1,sm:2}} spacing="xs">{visible.filter(a=>a.group===group).map(articleCard)}</SimpleGrid></Box>)}</Stack>}
    </Box>
   </div>
  </Box>;
+}
+
+export function ContextHelp({opened,onClose,page,has}){
+ const mobile=useMediaQuery('(max-width:47.99em)');
+ return <Modal opened={opened} onClose={onClose} title="Помощь по текущему разделу" closeButtonProps={{'aria-label':'Закрыть помощь'}} size="xl" fullScreen={mobile} zIndex={700} scrollAreaComponent={ScrollArea.Autosize} closeOnClickOutside={false}>
+  <Text size="sm" c="dimmed" mb="sm">Рабочее окно остаётся открытым. Закройте помощь, чтобы продолжить работу.</Text>
+  {opened&&<GuidePage has={has} contextPage={page} compact/>}
+ </Modal>;
 }
