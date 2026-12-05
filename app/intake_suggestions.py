@@ -4,10 +4,12 @@ import re
 from typing import Literal
 from fastapi import APIRouter,Depends,Query,HTTPException
 from sqlalchemy import select,func,case
+from pydantic import Field
 from sqlalchemy.orm import Session
 from .db import db_session
-from .domain import CATEGORIES,org
-from .models import Order,Client,PriceItem
+from .domain import CATEGORIES,org,order_number,warranty_until
+from .models import Order,Client,PriceItem,OrderLine
+from .schemas import Strict
 from .cartridge_models import model_candidate,search_key
 from .security import require
 
@@ -111,3 +113,38 @@ def client_devices(cid:int,db:Session=Depends(db_session),u=Depends(require('int
         seen.add(key);result.append({'category':o.category,'device':o.device,'serial_number':serial})
         if len(result)==6:break
     return result
+
+
+class DeviceHistoryIn(Strict):
+    category: str
+    serial_number: str = Field(max_length=160)
+    exclude: int | None = Field(default=None, ge=1)
+
+def usable_serial(value):
+    serial=value.strip().lower()
+    # Never guess identity from short, blank, or common placeholder identifiers.
+    chars=[c for c in serial if c.isalnum()]
+    return (len(chars)>=5 and len(set(chars))>=3 and
+            not any(c in serial for c in '\r\n\t') and
+            serial not in {'unknown','неизвестно','не указан','нет номера','без номера','отсутствует','12345','123456','123456789','1234567890','default','not available','to be filled by o.e.m.'})
+
+@router.post('/api/intake/device-history')
+def device_history(body:DeviceHistoryIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    if body.category not in CATEGORIES:raise HTTPException(422,'Неизвестная категория')
+    if not usable_serial(body.serial_number):return {'items':[],'limited':False,'usable':False}
+    serial=body.serial_number.strip().lower()
+    # Deliberately exact, preserving punctuation; identical serials may still
+    # belong to different manufacturers. No automatic linking or owner lookup.
+    filters=[Order.category==body.category,func.lower(func.trim(Order.attributes['serial_number'].as_string()))==serial]
+    if body.exclude is not None:filters.append(Order.id!=body.exclude)
+    rows=db.execute(select(Order.id,Order.series,Order.sequence,Order.device,Order.status,Order.archived,Order.created_at,Order.issued_on,Order.attributes['legacy_missing_intake'].as_boolean().label('missing_intake')).where(*filters).order_by(Order.id.desc()).limit(21)).all()
+    items=[]
+    for row in rows[:20]:
+        # Prior owner, phone, complaint, diagnosis, attachments and notes are
+        # intentionally omitted from this cross-client lookup.
+        lines=db.execute(select(OrderLine.title,OrderLine.warranty_months).where(OrderLine.order_id==row.id).order_by(OrderLine.id).limit(12)).all()
+        items.append({'id':row.id,'number':order_number(row),'device':row.device if safe_model(row.device) else '',
+                      'status':row.status,'archived':row.archived,'created_at':None if row.missing_intake else row.created_at,
+                      'issued_on':row.issued_on,'works':[{'title':title,'warranty_until':warranty_until(row.issued_on,months) if row.status=='issued' else None}
+                                                        for title,months in lines if safe_model(title)]})
+    return {'items':items,'limited':len(rows)>20,'usable':True}

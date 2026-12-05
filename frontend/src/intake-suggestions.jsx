@@ -3,7 +3,8 @@ import {Autocomplete,Box,Button,Group,Loader,Popover,ScrollArea,Stack,Text,TextI
 import {useDebouncedValue} from '@mantine/hooks';
 import {useQuery} from '@tanstack/react-query';
 import {IconDeviceLaptop,IconChevronDown} from '@tabler/icons-react';
-import {api} from './api.js';
+import {api,dateTime} from './api.js';
+import {Load,Status} from './shared.jsx';
 
 export function ModelInput({category,value,onChange,error,readOnly,onModelCommit,autofocus=false}){
  const [focused,F]=useState(false),[term]=useDebouncedValue(value.trim(),180);
@@ -39,4 +40,25 @@ export function RecentClientDevices({clientId,meta,onSelect}){
  const rows=q.data||[];
  if(!rows.length)return null;
  return <Box className="intake-client-devices"><Group justify="space-between" mb={4}><Text size="xs" fw={650} c="dimmed">Ранее принимали от клиента</Text>{rows.length>3&&<Button type="button" size="compact-xs" variant="subtle" color="gray" onClick={()=>A(!all)}>{all?'Свернуть':'Все '+rows.length}</Button>}</Group><Stack gap={4}>{rows.slice(0,all?6:3).map((r,i)=><UnstyledButton type="button" key={i} className="intake-device-choice" onClick={()=>onSelect(r)}><Group wrap="nowrap" gap={8}><IconDeviceLaptop size={17} stroke={1.6}/><Box style={{minWidth:0}}><Text size="sm" fw={550} truncate>{r.device}</Text><Text size="xs" c="dimmed">{meta.categories[r.category]||r.category}{r.serial_number?' · S/N '+r.serial_number:''}</Text></Box></Group></UnstyledButton>)}</Stack></Box>;
+}
+
+
+// Explicit lookup, not a live scan of history on every keystroke.
+export function DeviceHistory({category,serial,exclude,meta,onModel,openOrder}){
+ const current=(serial||'').trim();
+ const [requested,R]=useState(null);
+ const active=!!requested&&requested.category===category&&requested.serial_number===current&&requested.exclude===exclude;
+ const q=useQuery({queryKey:['device-history',requested],queryFn:({signal})=>api('/intake/device-history','POST',requested,signal),enabled:active,staleTime:0});
+ if(current.length<5)return null;
+ const search=()=>{if(active)q.refetch();else R({category,serial_number:current,exclude})};
+ return <Stack gap={5}><Button type="button" variant="subtle" size="compact-sm" style={{alignSelf:'flex-start'}} onClick={search} loading={active&&q.isFetching}>История по серийному номеру</Button>
+ {active&&<Load query={q}>{data=><Box className="intake-client-devices"><Stack gap="xs">
+ <Group justify="space-between"><Text size="sm" fw={650}>Совпадения по номеру</Text><Button type="button" variant="subtle" color="gray" size="compact-xs" onClick={()=>R(null)}>Скрыть</Button></Group>
+ {!data.usable?<Text size="xs" c="dimmed">Укажите полный серийный номер, не условное обозначение.</Text>:!data.items.length?<Text size="xs" c="dimmed">Точных совпадений нет.</Text>:<>
+ <Text size="xs" c="dimmed">Сверьте модель и наклейку: одинаковые номера не доказывают, что это один аппарат. Клиент и гарантия автоматически не переносятся.{data.limited?' Показаны последние 20 записей.':''}</Text>
+ {data.items.map(r=><Box key={r.id} className="intake-device-choice"><Stack gap={3}><Group justify="space-between" wrap="wrap"><Text size="sm" fw={600}>#{r.number} · {r.device||'Модель не указана'}</Text><Status value={r.status} labels={meta.statuses}/></Group><Text size="xs" c="dimmed">{r.created_at?dateTime(r.created_at):'Дата неизвестна'}{r.archived?' · Архив':''}</Text>
+ {r.works.map((w,i)=><Text key={i} size="xs">{w.title}{w.warranty_until?' · срок до '+w.warranty_until.split('-').reverse().join('.'):''}</Text>)}
+ <Group gap="xs">{onModel&&r.device&&<Button type="button" size="compact-xs" variant="light" onClick={()=>onModel(r.device)}>Использовать модель</Button>}{openOrder&&<Button type="button" size="compact-xs" variant="subtle" onClick={()=>openOrder(r.id)}>Открыть заявку</Button>}</Group></Stack></Box>)}
+ </>}
+ </Stack></Box>}</Load>}</Stack>;
 }

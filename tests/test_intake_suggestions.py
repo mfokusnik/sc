@@ -70,3 +70,33 @@ def test_cartridge_model_suggestions_normalize_history_without_rewriting(env):
     with factory() as db:
         assert 'HP 285а,' in list(db.scalars(select(Order.device)))
         assert 'HP 285a, Samsung 101,' in list(db.scalars(select(Order.device)))
+
+
+def test_device_history_exact_serial_no_automatic_owner_or_warranty(env):
+    from datetime import date
+    from app.models import Order,OrderLine
+    make,factory=env;admin=make();eng=make('engineer');buyer=make('buyer')
+    def order(serial,phone,category='laptop',device='ThinkPad T480'):
+        return ok(admin.post('/api/orders',json={'name':'Владелец '+phone,'phone':phone,'category':category,
+            'device':device,'issue':'Личное описание','attributes':{'serial_number':serial}}),201)['order']
+    old=order('SN-A1234','89001112233')
+    new=order('sn-a1234','89009998877')
+    order('SN-A12345','89001112233')
+    order('SN-A1234','89001112233','printer')
+    with factory.begin() as db:
+        o=db.get(Order,old['id']);o.archived=True;o.status='issued';o.issued_on=date(2025,1,31)
+        o.diagnosis='Личная диагностика';o.internal_note='Секретная заметка'
+        db.add(OrderLine(order_id=o.id,title='Замена разъёма',qty=1,unit_price=50000,warranty_months=1,line_kind='labor'))
+    path='/api/intake/device-history'
+    body={'category':'laptop','serial_number':' SN-A1234 '}
+    assert buyer.post(path,json=body).status_code==403
+    r=eng.post(path,json=body);data=ok(r)
+    assert data['usable'] and not data['limited']
+    assert [x['id'] for x in data['items']]==[new['id'],old['id']]
+    assert data['items'][1]['archived'] and data['items'][1]['works']==[{'title':'Замена разъёма','warranty_until':'2025-02-28'}]
+    assert not any(x in r.text for x in ['89001112233','89009998877','Владелец','Личное описание','Личная диагностика','Секретная заметка'])
+    assert [x['id'] for x in ok(eng.post(path,json={**body,'exclude':new['id']}))['items']]==[old['id']]
+    assert not ok(eng.post(path,json={**body,'serial_number':'SN-A123'}))['items']
+    assert not ok(eng.post(path,json={**body,'serial_number':'000000'}))['usable']
+    assert not ok(eng.post(path,json={**body,'serial_number':'123456'}))['usable']
+    assert eng.post(path,json={**body,'category':'invalid'}).status_code==422
