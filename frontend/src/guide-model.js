@@ -96,7 +96,7 @@ export const contextTopics={
  parts:['purchases','missing-action','connection'],
  'purchase-context':['purchases','missing-action'],
  client:['intake','missing-order','warranty'],
- orders:['missing-order','callback-storage','repair','connection'],
+ orders:['missing-order','journal-views','personal-desk','callback-storage','repair','connection'],
  mine:['discussion','missing-order','repair','missing-wage','save-error'],
  accepted:['missing-order','repair','save-error'],
  'my-wages':['missing-wage','earnings'],
