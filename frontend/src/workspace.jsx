@@ -89,7 +89,9 @@ function Workspace({session,brand,personal}){
  const [customize,CW]=useState(false);
  const track=useCallback((kind,value)=>{if(settings.learning)api('/workspace/activity','POST',{kind,value}).catch(()=>{})},[settings.learning]);
  const small=useMediaQuery('(max-width:47.99em)');
- const [overlay,V]=useState(null),[drawerOpen,DO]=useState(false),[wide,W]=useState(false);
+ const qrOrder=new URLSearchParams(location.search).get('order');
+ const initialOrder=!scan&&has('orders')&&/^\d+$/.test(qrOrder||'')&&Number.isSafeInteger(Number(qrOrder))&&Number(qrOrder)>0?Number(qrOrder):null;
+ const [overlay,V]=useState(()=>initialOrder?{page:'order',id:initialOrder,key:0}:null),[drawerOpen,DO]=useState(!!initialOrder),[wide,W]=useState(false);
  const sequence=useRef(0),dirty=useRef(false),overlayDirty=useRef(false);
  const [mobile,mobileActions]=useDisclosure(false),[search,searchActions]=useDisclosure(false);
  const {setColorScheme}=useMantineColorScheme(),reduce=useReducedMotion(),[prefs,SP]=useState(()=>loadPreferences(window.localStorage,session.user.id)),meta=useData(['meta'],'/meta'),action=useAction();
