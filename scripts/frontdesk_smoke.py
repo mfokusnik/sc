@@ -550,7 +550,7 @@ def check_archive_dialog(origin):
         login(eng,origin,'engineer','test-engineer-123')
         eng.get_by_role('button',name='Меню',exact=True).click()
         eng.locator('.sidebar').get_by_text('Заявки',exact=True).click()
-        eng.get_by_text('Архивный ПК',exact=True).first.click()
+        eng.get_by_text('Архивный ПК',exact=True).filter(visible=True).first.click()
         expect(eng.locator('.drawer-workspace').get_by_role('button',name='В архив',exact=True)).to_have_count(0)
         fits(eng)
         browser.close()

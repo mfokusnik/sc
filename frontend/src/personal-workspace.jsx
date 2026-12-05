@@ -1,0 +1,49 @@
+import React,{useState} from 'react';
+import {ActionIcon,Alert,Box,Button,Checkbox,Group,Modal,Paper,Select,Stack,Text,Title} from '@mantine/core';
+import {IconArrowUp,IconArrowDown,IconSparkles} from '@tabler/icons-react';
+import {useMediaQuery} from '@mantine/hooks';
+import {api} from './api.js';
+import {useAction} from './shared.jsx';
+
+export const routeNames={overview:'Обзор',orders:'Заявки',clients:'Клиенты',showcase:'Витрина',sales:'Продажи',parts:'Закупки','my-wages':'Мои начисления'};
+const tabs={work:'Работа',lines:'Смета',parts:'Запчасти',docs:'Документы',history:'История'};
+const columns={id:'Номер',device:'Оборудование / неисправность','client.name':'Клиент',status:'Статус',total:'Сумма',created_at:'Принято'};
+const assignments={all:'Все заявки',mine:'Мои ремонты',accepted:'Принятые мной',unassigned:'Без исполнителя'};
+const categories={all:'Все работы',repair:'Ремонт техники',cartridge:'Картриджи'};
+const intake={client:'Сначала клиент',device:'Сначала оборудование'};
+const opts=names=>Object.entries(names).map(([value,label])=>({value,label}));
+function MoveList({title,values,choices,onChange,required=[],showSelection=true}){
+ const all=[...values,...Object.keys(choices).filter(v=>!values.includes(v))];
+ const move=(v,delta)=>{const i=values.indexOf(v),next=[...values];if(i<0||i+delta<0||i+delta>=next.length)return;[next[i],next[i+delta]]=[next[i+delta],next[i]];onChange(next)};
+ return <Paper withBorder p="sm"><Stack gap={6}><Text fw={600} size="sm">{title}</Text>{all.map(v=>{const i=values.indexOf(v);return <Group key={v} justify="space-between" wrap="nowrap" gap={4}>{showSelection?<Checkbox label={choices[v]} checked={i>=0} disabled={required.includes(v)} onChange={e=>onChange(e.currentTarget.checked?[...values,v]:values.filter(x=>x!==v))}/>:<Text size="sm">{choices[v]}</Text>}<Group gap={2} wrap="nowrap"><ActionIcon type="button" variant="subtle" color="gray" aria-label={choices[v]+': выше'} disabled={i<=0} onClick={()=>move(v,-1)}><IconArrowUp size={16}/></ActionIcon><ActionIcon type="button" variant="subtle" color="gray" aria-label={choices[v]+': ниже'} disabled={i<0||i===values.length-1} onClick={()=>move(v,1)}><IconArrowDown size={16}/></ActionIcon></Group></Group>})}</Stack></Paper>
+}
+export function PersonalWorkspace({data,meta,has,close,onSaved}){
+ const [draft,D]=useState(data.preferences),[suggestion,S]=useState(null),[notice,N]=useState('');
+ const action=useAction(),mobile=useMediaQuery('(max-width:47.99em)');
+ const set=(key,value)=>D(p=>({...p,[key]:value}));
+ const allowed=Object.fromEntries(data.allowed.map(k=>[k,routeNames[k]]));
+ const statuses={all:'Все статусы',...meta.statuses};
+ const names={nav:routeNames,tab:tabs,assignment:assignments,category:categories,status:statuses,intake};
+ const save=()=>action.run(()=>api('/workspace','PUT',draft),r=>{onSaved(r);close()});
+ const reset=()=>{D({...data.preferences,pinned:data.allowed,home:data.allowed.includes('orders')?'orders':data.allowed[0]||null,assignment:'all',category:'all',status:'all',tabs:Object.keys(tabs),columns:Object.keys(columns),intake_first:'client'});S(null);N('Стандартные настройки подготовлены. Нажмите «Сохранить».')};
+ return <Modal opened onClose={close} title="Моё рабочее пространство" size="lg" fullScreen={mobile} centered>
+ <Stack gap="md"><Text size="sm">Личные настройки действуют на всех устройствах под вашей учётной записью. Они не меняют настройки коллег, доступы и правила работы.</Text>
+ <Paper withBorder p="sm"><Stack gap="xs"><Group justify="space-between"><Title order={4}>Умная настройка</Title><Button variant="light" leftSection={<IconSparkles size={17}/>} loading={action.busy} onClick={()=>action.run(()=>api('/workspace/recommendation'),S)}>AI · Подобрать</Button></Group>
+ <Checkbox label="Учитывать мои действия" checked={draft.learning} onChange={e=>set('learning',e.currentTarget.checked)}/>
+ <Text size="xs" c="dimmed">Локальный статистический подбор, без внешней нейросети. Сохраняются только счётчики выбранных разделов, фильтров и вкладок за 30 дней. Тексты заявок, телефоны и другие данные клиентов не анализируются. Включение и отключение вступают в силу после сохранения.</Text>
+ {suggestion&&<Stack gap="xs"><Alert color="blue" title={suggestion.basis==='activity'?'Рекомендация по вашим действиям':'Рекомендация по роли'}>{suggestion.basis==='activity'?('Учтено '+suggestion.observations+' действий за '+suggestion.days+' дней.'):'Пока недостаточно действий для персонального вывода. Предложен стартовый вариант по роли.'}</Alert>
+ <Text size="sm">Меню: {suggestion.preferences.pinned.map(k=>routeNames[k]).join(' → ')||'Все разделы в «Ещё»'}</Text><Text size="sm">Старт: {routeNames[suggestion.preferences.home]||'—'}{has('orders')?' · '+assignments[suggestion.preferences.assignment]+' · '+tabs[suggestion.preferences.tabs[0]]:''}</Text>
+ {has('intake')&&<Text size="sm">Приём: {intake[suggestion.preferences.intake_first]}</Text>}
+ {suggestion.reasons.map((r,i)=><Text key={i} size="xs" c="dimmed">{names[r.kind]?.[r.value]||r.value}: {r.count} из {r.total} выборов</Text>)}
+ <Button variant="default" onClick={()=>{D({...suggestion.preferences,learning:draft.learning});S(null);N('Рекомендация перенесена в черновик. Можно исправить вручную.')}}>Использовать как черновик</Button></Stack>}
+ <Button size="compact-xs" variant="subtle" color="gray" onClick={()=>action.run(()=>api('/workspace/activity','DELETE'),()=>{S(null);N('История действий очищена.')})}>Очистить историю действий</Button>
+ </Stack></Paper>
+ <Select label="Стартовая страница" data={opts(allowed)} value={draft.home} onChange={v=>set('home',v)} allowDeselect={false}/>
+ <MoveList title="Закреплённые разделы (остальные в «Ещё»)" values={draft.pinned} choices={allowed} onChange={v=>set('pinned',v)}/>
+ {has('orders')&&<><Select label="Очередь при открытии журнала" data={opts(assignments)} value={draft.assignment} onChange={v=>set('assignment',v)} allowDeselect={false}/><Group grow align="end"><Select label="Тип заявок" data={opts(categories)} value={draft.category} onChange={v=>set('category',v)} allowDeselect={false}/><Select label="Статус при открытии" data={opts(statuses)} value={draft.status} onChange={v=>set('status',v)} allowDeselect={false}/></Group>
+ <MoveList title="Вкладки карточки (первая открывается по умолчанию)" values={draft.tabs} choices={tabs} onChange={v=>set('tabs',v)} showSelection={false}/><MoveList title="Колонки журнала" values={draft.columns} choices={columns} onChange={v=>set('columns',v)} required={['id','device','status']}/></>}
+ {has('intake')&&<Select label="Порядок заполнения приёмки" data={opts(intake)} value={draft.intake_first} onChange={v=>set('intake_first',v)} allowDeselect={false}/>}
+ {notice&&<Text size="sm" c="dimmed">{notice}</Text>}
+ <Group justify="space-between"><Button variant="subtle" color="gray" onClick={reset}>Стандартный вид</Button><Group gap="xs"><Button variant="default" onClick={close}>Отмена</Button><Button loading={action.busy} onClick={save}>Сохранить</Button></Group></Group>
+ </Stack></Modal>
+}

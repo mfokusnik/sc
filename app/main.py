@@ -52,6 +52,8 @@ from .intake_suggestions import router as intake_suggestions_router
 app.include_router(intake_suggestions_router)
 from .status_settings import router as status_settings_router
 app.include_router(status_settings_router)
+from .personal_workspace import router as personal_workspace_router
+app.include_router(personal_workspace_router)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'

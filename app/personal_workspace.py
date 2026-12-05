@@ -1,0 +1,187 @@
+"""Per-account preferences; local, opt-in frequency/recency recommendations."""
+from collections import Counter
+from datetime import timedelta
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import Field, field_validator
+from sqlalchemy import update
+from sqlalchemy.orm import Session
+
+from .db import db_session
+from .models import User, UserWorkspace, now
+from .schemas import Strict
+from .security import current, can
+
+router=APIRouter(prefix='/api/workspace')
+ROUTES=('overview','orders','clients','showcase','sales','parts','my-wages')
+TABS=('work','lines','parts','docs','history')
+ASSIGNMENTS=('all','mine','accepted','unassigned')
+CATEGORIES=('all','repair','cartridge')
+STATUSES=('all','received','diagnostics','approval','repair','waiting_parts','outsource','ready','issued','cancelled')
+COLUMNS=('id','device','client.name','status','total','created_at')
+REQUIRED_COLUMNS=('id','device','status')
+INTAKE=('client','device')
+
+
+class Preferences(Strict):
+    pinned:list[str]|None=Field(default=None,max_length=len(ROUTES))
+    home:str|None=None
+    assignment:Literal['all','mine','accepted','unassigned']='all'
+    category:Literal['all','repair','cartridge']='all'
+    status:Literal['all','received','diagnostics','approval','repair','waiting_parts','outsource','ready','issued','cancelled']='all'
+    tabs:list[str]=Field(default_factory=lambda:list(TABS),min_length=len(TABS),max_length=len(TABS))
+    columns:list[str]=Field(default_factory=lambda:list(COLUMNS),min_length=3,max_length=len(COLUMNS))
+    intake_first:Literal['client','device']='client'
+    learning:bool=False
+
+    @field_validator('pinned','tabs','columns')
+    @classmethod
+    def valid_list(cls,v,info):
+        if v is None:return v
+        allowed={'pinned':ROUTES,'tabs':TABS,'columns':COLUMNS}[info.field_name]
+        if len(set(v))!=len(v) or any(x not in allowed for x in v):raise ValueError('Недопустимые или повторяющиеся разделы')
+        if info.field_name=='columns' and not set(REQUIRED_COLUMNS)<=set(v):raise ValueError('Номер, оборудование и статус обязательны')
+        return v
+
+    @field_validator('home')
+    @classmethod
+    def valid_home(cls,v):
+        if v is not None and v not in ROUTES:raise ValueError('Недопустимая стартовая страница')
+        return v
+
+
+class Activity(Strict):
+    kind:Literal['nav','tab','assignment','category','status','intake']
+    value:str=Field(max_length=32)
+
+
+def allowed_routes(u):
+    return [r for r in ROUTES if (can(u,'orders') if r not in ('parts','my-wages') else
+            (can(u,'orders') or can(u,'buy')) if r=='parts' else can(u,'own_wages'))]
+
+
+def preferences(u,row):
+    p=Preferences.model_validate(row.preferences if row else {})
+    allowed=allowed_routes(u)
+    p.pinned=allowed if p.pinned is None else [x for x in p.pinned if x in allowed]
+    p.home=p.home if p.home in allowed else ('overview' if can(u,'reports') and 'overview' in allowed else 'orders' if 'orders' in allowed else next(iter(allowed),None))
+    return p
+
+
+def locked(db,u):
+    # The existing user row serializes creation and updates of the preferences row
+    # on both SQLite and PostgreSQL. Never use a caller-provided user ID.
+    db.execute(update(User).where(User.id==u.id).values(id=User.id))
+    row=db.get(UserWorkspace,u.id)
+    if row is None:
+        row=UserWorkspace(user_id=u.id,preferences={},activity={})
+        db.add(row);db.flush()
+    return row
+
+
+def days(activity):
+    cutoff=(now().date()-timedelta(days=29)).isoformat()
+    today=now().date().isoformat()
+    return {d:v for d,v in activity.items() if cutoff<=d<=today}
+
+
+def snapshot(u,row):
+    p=preferences(u,row)
+    return {'preferences':p.model_dump(),'allowed':allowed_routes(u)}
+
+
+@router.get('')
+def get_workspace(db:Session=Depends(db_session),u=Depends(current)):
+    return snapshot(u,db.get(UserWorkspace,u.id))
+
+
+@router.put('')
+def save_workspace(body:Preferences,db:Session=Depends(db_session),u=Depends(current)):
+    allowed=allowed_routes(u)
+    if body.home is not None and body.home not in allowed or any(r not in allowed for r in body.pinned or []):
+        raise HTTPException(403,'Раздел недоступен')
+    row=locked(db,u)
+    row.preferences=body.model_dump()
+    if not body.learning:row.activity={}
+    db.commit()
+    return snapshot(u,row)
+
+
+@router.post('/activity',status_code=204)
+def activity(body:Activity,db:Session=Depends(db_session),u=Depends(current)):
+    allowed={'nav':allowed_routes(u),'tab':TABS if can(u,'orders') else (),
+             'assignment':ASSIGNMENTS if can(u,'orders') else (),
+             'category':CATEGORIES if can(u,'orders') else (),
+             'status':STATUSES if can(u,'orders') else (),
+             'intake':INTAKE if can(u,'intake') else ()}
+    if body.value not in allowed[body.kind]:raise HTTPException(422,'Недопустимое действие')
+    row=locked(db,u)
+    if preferences(u,row).learning:
+        a=days(row.activity);today=now().date().isoformat()
+        bucket=a.setdefault(today,{})
+        k=body.kind+':'+body.value
+        bucket[k]=min(200,bucket.get(k,0)+1)
+        row.activity=a
+    db.commit()
+
+
+@router.delete('/activity',status_code=204)
+def clear_activity(db:Session=Depends(db_session),u=Depends(current)):
+    row=locked(db,u);row.activity={};db.commit()
+
+
+@router.get('/recommendation')
+def recommend(db:Session=Depends(db_session),u=Depends(current)):
+    row=db.get(UserWorkspace,u.id)
+    p=preferences(u,row);allowed=allowed_routes(u)
+    a=days(row.activity) if row and p.learning else {}
+    recent=(now().date()-timedelta(days=6)).isoformat()
+    counts=Counter();weighted=Counter()
+    for day,bucket in a.items():
+        for key,n in bucket.items():
+            counts[key]+=n;weighted[key]+=n*(2 if day>=recent else 1)
+    reasons=[]
+
+    def ranked(kind,options):
+        return sorted(options,key=lambda x:-weighted[kind+':'+x])
+
+    def choose(kind,options,field,minimum=5):
+        if not options:return
+        top=ranked(kind,options)[0]
+        n=sum(counts[kind+':'+x] for x in options)
+        w=sum(weighted[kind+':'+x] for x in options)
+        if n>=minimum and counts[kind+':'+top]>=3 and weighted[kind+':'+top]*5>=w*3:
+            setattr(p,field,top);reasons.append({'kind':kind,'value':top,'count':counts[kind+':'+top],'total':n})
+
+    nav=ranked('nav',allowed)
+    n=sum(counts['nav:'+r] for r in allowed)
+    if n>=8:
+        frequent=[r for r in nav if counts['nav:'+r]>=2][:4]
+        if frequent:
+            p.pinned=frequent
+            reasons.append({'kind':'nav','value':frequent[0],'count':counts['nav:'+frequent[0]],'total':n})
+        choose('nav',allowed,'home',8)
+    if can(u,'orders'):
+        choose('assignment',ASSIGNMENTS,'assignment')
+        choose('category',CATEGORIES,'category')
+        choose('status',STATUSES,'status')
+        top=ranked('tab',list(p.tabs))[0]
+        n=sum(counts['tab:'+x] for x in TABS);w=sum(weighted['tab:'+x] for x in TABS)
+        if n>=5 and counts['tab:'+top]>=3 and weighted['tab:'+top]*5>=w*3:
+            p.tabs=[top,*[x for x in p.tabs if x!=top]]
+            reasons.append({'kind':'tab','value':top,'count':counts['tab:'+top],'total':n})
+    if can(u,'intake'):choose('intake',INTAKE,'intake_first')
+    if not reasons:
+        # A role-based starting point is explicitly distinguished from measured use.
+        if 'engineer' in u.roles and not can(u,'reports'):
+            p.assignment='mine'
+            p.pinned=[r for r in ('orders','parts','my-wages','clients') if r in allowed]
+            p.home='orders'
+        elif 'reception' in u.roles and not can(u,'reports'):
+            p.pinned=[r for r in ('orders','clients','sales','showcase') if r in allowed]
+            p.home='orders'
+        elif can(u,'reports'):
+            p.pinned=[r for r in ('overview','orders','parts','clients') if r in allowed]
+    return {'preferences':p.model_dump(),'basis':'activity' if reasons else 'role','reasons':reasons,
+            'observations':sum(counts.values()),'days':len(a)}

@@ -16,6 +16,12 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(254), default='')
     commission_percent: Mapped[int|None] = mapped_column(Integer, nullable=True)
 
+class UserWorkspace(Base):
+    __tablename__='user_workspaces'
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id',ondelete='CASCADE'),primary_key=True)
+    preferences: Mapped[dict] = mapped_column(JSON,default=dict)
+    activity: Mapped[dict] = mapped_column(JSON,default=dict)
+
 class LoginSession(Base):
     __tablename__='login_sessions'
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
