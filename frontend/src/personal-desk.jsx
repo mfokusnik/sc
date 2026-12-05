@@ -5,7 +5,7 @@ import {IconBookmark,IconBookmarkFilled,IconNotebook,IconPlus,IconSearch,IconX,I
 import {useQueryClient} from '@tanstack/react-query';
 import {api,dateTime,rub,number} from './api.js';
 import {Load,Status,notify,useData} from './shared.jsx';
-import {confirmDialog} from './dialogs.jsx';
+import {confirmDialog,useScopedEscape} from './dialogs.jsx';
 
 const refKey=r=>r.kind+':'+r.id;
 const kindNames={order:'Техника и заявки',client:'Клиенты',staff:'Сотрудники',service:'Услуги',part:'Запчасти'};
@@ -54,6 +54,7 @@ export function PersonalDesk({initialTab='bookmarks',initialRef,has,meta,onClose
  useEffect(()=>()=>onDirty?.(false),[onDirty]);
  const permit=async()=>!busy&&(!dirty||await confirmDialog({title:'Несохранённая заметка',message:'Продолжить без сохранения заметки?',confirmLabel:'Не сохранять',color:'orange'}));
  const close=async()=>{if(await permit())onClose()};
+ useScopedEscape(true,'personal-desk-modal',close);
  const navigate=async r=>{if(await permit()&&await onOpen(r))onClose()};
  const switchTab=async v=>{if(v!==tab&&await permit()){E(null);Original(null);P(null);S('');F('all');T(v)}};
  const start=async n=>{if(!await permit())return;const v=n?{...n,refs:[...n.refs]}:empty();E(v);Original(v);P(null);T('notes')};
@@ -77,7 +78,7 @@ export function PersonalDesk({initialTab='bookmarks',initialRef,has,meta,onClose
  const filteredBookmarks=(bookmarks.data||[]).filter(r=>(filter==='all'||(filter==='cartridge')===(r.category==='cartridge'))&&r.label.toLocaleLowerCase('ru').includes(needle));
  const filteredNotes=(notes.data||[]).filter(n=>(filter==='all'||filter==='active'&&!n.done||filter==='done'&&n.done||filter==='pinned'&&n.pinned)&&[n.title,n.body,...n.refs.map(r=>r.label)].join(' ').toLocaleLowerCase('ru').includes(needle));
  const saveEnabled=!!edit&&(edit.title.trim()||edit.body.trim()||edit.refs.length);
- return <Modal opened title="Моё рабочее пространство · личное" onClose={close} closeOnClickOutside={false} fullScreen={mobile} size="xl" zIndex={1100} classNames={{content:'personal-desk-modal'}}>
+ return <Modal opened title="Моё рабочее пространство · личное" onClose={close} closeOnEscape={false} closeOnClickOutside={false} fullScreen={mobile} size="xl" zIndex={1100} classNames={{content:'personal-desk-modal'}}>
   <Stack gap="md">
    <SegmentedControl fullWidth value={tab} onChange={switchTab} data={has('orders')?[{value:'bookmarks',label:'Закладки ('+(bookmarks.data?.length||0)+')'},{value:'notes',label:'Блокнот'}]:[{value:'notes',label:'Блокнот'}]}/>
    {tab==='bookmarks'&&has('orders')?<Stack gap="sm"><Text size="sm" c="dimmed">Откладывайте заявки, чтобы возвращаться к ним без повторного поиска. Закладки видны только вам.</Text><Group gap={6} wrap="wrap"><TextInput flex={1} aria-label="Поиск по закладкам" placeholder="Номер или модель" leftSection={<IconSearch size={16}/>} value={search} onChange={e=>S(e.currentTarget.value)}/><SegmentedControl value={filter} onChange={F} data={[{value:'all',label:'Все'},{value:'repair',label:'Ремонты'},{value:'cartridge',label:'Заправки'}]}/></Group><Load query={bookmarks}>{()=>filteredBookmarks.length?<Stack gap={6}>{filteredBookmarks.map(r=><Paper key={r.id} withBorder p="sm"><Group justify="space-between" wrap="nowrap"><UnstyledButton className="personal-bookmark-link" onClick={()=>navigate(r)}><Text size="sm" fw={650} className="personal-wrap">{r.label}</Text><Group gap={6} mt={4}><Text size="xs" c="dimmed">{r.category==='cartridge'?'Заправка':'Ремонт'}</Text><Status value={r.status} labels={meta.statuses}/>{r.archived&&<Badge size="xs" color="gray">Архив</Badge>}</Group></UnstyledButton><BookmarkToggle orderId={r.id}/></Group></Paper>)}</Stack>:<Paper withBorder p="lg"><Text ta="center" size="sm" c="dimmed">{needle||filter!=='all'?'Ничего не найдено':'Закладок пока нет. Нажмите значок закладки в карточке заявки или журнале.'}</Text></Paper>}</Load></Stack>:
