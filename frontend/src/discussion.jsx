@@ -6,7 +6,7 @@ import {useDebouncedValue} from '@mantine/hooks';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {api,dateTime,rub} from './api.js';
 import {Load,notify} from './shared.jsx';
-import {confirmDialog} from './dialogs.jsx';
+import {confirmDialog,useScopedEscape} from './dialogs.jsx';
 import {loadDraft,saveDraft} from './discussion-drafts.js';
 
 const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
@@ -155,6 +155,8 @@ export function Discussion({orderId,partId,active,initialFocus,onDraftChange}){
  const subscription=()=>run(async()=>{await call('/subscription','PUT',{enabled:!q.data?.subscribed});await refresh()});
  const read=()=>run(async()=>{const through=Math.max(0,...(q.data?.items||[]).map(r=>r.id));if(through){await call('/read','POST',{through});await qc.invalidateQueries({queryKey:['inbox']});await qc.invalidateQueries({queryKey:['orders']});await refresh()}});
  const copy=async row=>{const url=new URL(location.origin+location.pathname);url.searchParams.set('order',orderId);url.searchParams.set('comment',row.id);if(partId)url.searchParams.set('part',partId);try{await navigator.clipboard.writeText(url.href);notify('Ссылка скопирована')}catch{Link(url.href)}};
+ useScopedEscape(!!gallery,'discussion-gallery',()=>G(null));
+ useScopedEscape(!!link,'discussion-link-dialog',()=>Link(''));
  const movePhoto=delta=>G(g=>g&&({...g,index:(g.index+delta+g.ids.length)%g.ids.length}));
  useEffect(()=>{if(!gallery)return;const handler=e=>{if(e.key==='ArrowLeft')movePhoto(-1);if(e.key==='ArrowRight')movePhoto(1)};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)},[!!gallery]);
  const keyDown=e=>{if(suggest&&matches.length&&['ArrowDown','ArrowUp','Enter'].includes(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){e.preventDefault();if(e.key==='Enter')pick(matches[Math.min(choice,matches.length-1)]);else CH(v=>(v+(e.key==='ArrowDown'?1:-1)+matches.length)%matches.length);return}if(e.key==='Escape'&&suggest){e.stopPropagation();S(null)}if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();submit()}};
@@ -181,13 +183,14 @@ export function Discussion({orderId,partId,active,initialFocus,onDraftChange}){
    {!rows.length?<Text size="sm" c="dimmed" ta="center" py="xl">{term?'Сообщений не найдено':'Пока нет сообщений. Начните обсуждение.'}</Text>:rows.map(row=><CommentCard key={row.id} row={row} onReply={startReply} onEdit={startEdit} onPin={pin} onDelete={remove} onJump={jump} onReact={react} onCopy={copy} photoUrl={photoUrl} onGallery={(r,id)=>G({cid:r.id,ids:r.photo_ids,index:r.photo_ids.indexOf(id)})} busy={busy}/>)}
    {next&&<Button variant="default" loading={busy} onClick={loadOlder}>Показать предыдущие сообщения</Button>}
   </Stack>}</Load>
-  <Modal opened={!!gallery} onClose={()=>G(null)} title={gallery?'Фото '+(gallery.index+1)+' из '+gallery.ids.length:'Фото'} size="xl" centered zIndex={850}>{gallery&&<Stack><Image src={photoUrl(gallery.cid,gallery.ids[gallery.index])} fit="contain" mah="70dvh" alt="Фото из комментария"/><Group justify="space-between"><ActionIcon aria-label="Предыдущее фото" onClick={()=>movePhoto(-1)} disabled={gallery.ids.length<2}><IconChevronLeft/></ActionIcon><Anchor href={photoUrl(gallery.cid,gallery.ids[gallery.index])} target="_blank" rel="noopener noreferrer">Открыть оригинал</Anchor><ActionIcon aria-label="Следующее фото" onClick={()=>movePhoto(1)} disabled={gallery.ids.length<2}><IconChevronRight/></ActionIcon></Group></Stack>}</Modal>
-  <Modal opened={!!link} onClose={()=>Link('')} title="Ссылка на сообщение" zIndex={850}><TextInput readOnly value={link} onFocus={e=>e.currentTarget.select()}/><Text size="xs" mt="xs">Скопируйте ссылку. Она откроется только у сотрудника с доступом.</Text></Modal>
+  <Modal opened={!!gallery} onClose={()=>G(null)} closeOnEscape={false} classNames={{content:'discussion-gallery'}} title={gallery?'Фото '+(gallery.index+1)+' из '+gallery.ids.length:'Фото'} size="xl" centered zIndex={850}>{gallery&&<Stack><Image src={photoUrl(gallery.cid,gallery.ids[gallery.index])} fit="contain" mah="70dvh" alt="Фото из комментария"/><Group justify="space-between"><ActionIcon aria-label="Предыдущее фото" onClick={()=>movePhoto(-1)} disabled={gallery.ids.length<2}><IconChevronLeft/></ActionIcon><Anchor href={photoUrl(gallery.cid,gallery.ids[gallery.index])} target="_blank" rel="noopener noreferrer">Открыть оригинал</Anchor><ActionIcon aria-label="Следующее фото" onClick={()=>movePhoto(1)} disabled={gallery.ids.length<2}><IconChevronRight/></ActionIcon></Group></Stack>}</Modal>
+  <Modal opened={!!link} onClose={()=>Link('')} closeOnEscape={false} classNames={{content:'discussion-link-dialog'}} title="Ссылка на сообщение" zIndex={850}><TextInput readOnly value={link} onFocus={e=>e.currentTarget.select()}/><Text size="xs" mt="xs">Скопируйте ссылку. Она откроется только у сотрудника с доступом.</Text></Modal>
  </Stack>;
 }
 
 export function PartDiscussion({orderId,partId,initialFocus}){
  const [opened,O]=useState(!!initialFocus),[dirty,D]=useState(false);
  const close=async()=>{if(!dirty||await confirmDialog('Закрыть обсуждение без сохранения черновика?'))O(false)};
- return <><Button type="button" variant="default" size="xs" onClick={()=>O(true)}>Обсуждение закупки</Button><Modal opened={opened} onClose={close} title="Обсуждение закупки" size="xl" zIndex={800} closeOnClickOutside={false}>{opened&&<Discussion orderId={orderId} partId={partId} active initialFocus={initialFocus} onDraftChange={D}/>}</Modal></>;
+ useScopedEscape(opened,'purchase-discussion-dialog',close);
+ return <><Button type="button" variant="default" size="xs" onClick={()=>O(true)}>Обсуждение закупки</Button><Modal opened={opened} onClose={close} closeOnEscape={false} classNames={{content:'purchase-discussion-dialog'}} title="Обсуждение закупки" size="xl" zIndex={800} closeOnClickOutside={false}>{opened&&<Discussion orderId={orderId} partId={partId} active initialFocus={initialFocus} onDraftChange={D}/>}</Modal></>;
 }
