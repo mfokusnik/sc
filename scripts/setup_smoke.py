@@ -22,7 +22,7 @@ def main():
                 assert status['seed']['repairs']==5487 and status['seed']['refills']==1374,status
                 expect(page.get_by_text('5487 ремонтов',exact=False)).to_be_visible()
                 page.get_by_role('checkbox',name='Восстановить старую базу').check()
-                page.get_by_label('Статус «Выполнен» (1475)').click()
+                page.get_by_role('textbox',name='Статус «Выполнен» (1475)',exact=True).click()
                 page.get_by_role('option',name='Выдано',exact=True).click()
                 page.get_by_role('button',name='Создать администратора и восстановить').click()
             else:

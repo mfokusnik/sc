@@ -70,11 +70,11 @@ jobs:
           python -m scripts.seed_fixture artifacts/empty-seed/sc_seed.xlsx
           SC_TEST_RESTORE=1 python scripts/setup_smoke.py
           docker compose exec -T db psql -U service -d service -v ON_ERROR_STOP=1 <<'SQL'
-          DO $ BEGIN
+          DO $check$ BEGIN
             IF (SELECT count(*) FROM orders) <> 6861 OR (SELECT count(*) FROM clients) <> 5516 OR (SELECT count(*) FROM users WHERE NOT active) <> 18 OR (SELECT count(*) FROM wage_entries) <> 0 OR (SELECT count(*) FROM orders WHERE attributes->>'legacy_payment_state'='paid' AND paid_at IS NULL) <> 1266 OR (SELECT sum((attributes->>'legacy_refill_quantity')::int) FROM orders WHERE attributes->>'intake_kind'='refill') <> 2487 THEN
               RAISE EXCEPTION 'Incorrect restoration counts';
             END IF;
-          END $;
+          END $check$;
           SQL
           echo 'PASS: 6861 orders, 5516 client records, 2487 cartridges, no duplicate historical wages'
       - name: Compact navigation and status settings
