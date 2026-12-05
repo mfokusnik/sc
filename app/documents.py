@@ -7,7 +7,7 @@ from html import escape
 from io import BytesIO
 import base64
 import qrcode
-from .domain import DOC_KINDS
+from .domain import DOC_KINDS, order_number
 
 
 def render(doc, origin, auto_print=False):
@@ -57,3 +57,16 @@ def render(doc, origin, auto_print=False):
     <div class="doc-heading"><h2>{e(DOC_KINDS[s['kind']])} №{e(order_no)}</h2><div class="muted">Дата {e(s.get('local_date') or s['issued_at'][:10])} · Версия {s['revision']}</div>{return_ref}</div>
     <section><h3>Клиент и оборудование</h3><div class="fields">{field('Клиент',c['name'])}{field('Телефон',c['phone'])}{field('Оборудование',s['device'])}{field('Категория',s['category'])}{field('Серийный номер / IMEI',s['serial_number']) if s.get('serial_number') else ''}<div class="wide">{field('Заявленная неисправность',s['issue'])}</div>{field('Комплектация',s['kit'])}{field('Внешнее состояние',s['condition'])}</div><div class="diagnosis">{e(diag)}</div></section>
     {diagnosis}{pricing}{warranties}{terms}<div class="signatures"><div><div class="signline"></div><div class="muted">Сотрудник: {e(s['employee'])}</div></div><div><div class="signline"></div><div class="muted">Клиент: {e(c['name'])}</div></div></div><div class="footer">ID документа {doc.id} · SHA-256 снимка данных: {e(doc.digest)}</div></main>{auto}</body></html>'''
+
+def render_label(order, origin, auto_print=False):
+    """Internal equipment label: no customer details or credentials."""
+    number=escape(order_number(order))
+    device=escape(order.device[:90])
+    qr=qrcode.make(f'{origin}/?order={order.id}')
+    stream=BytesIO()
+    qr.save(stream,format='PNG')
+    img=base64.b64encode(stream.getvalue()).decode()
+    auto='<script>window.addEventListener("load",()=>window.print())</script>' if auto_print else ''
+    return f'''<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Этикетка №{number}</title><style>
+    *{{box-sizing:border-box}}body{{font:14px Arial,sans-serif;margin:16px;color:#111;background:white}}.label{{width:58mm;height:40mm;padding:2mm;border:1px solid #222;display:flex;align-items:center;gap:2mm}}.info{{flex:1;min-width:0;overflow:hidden}}.number{{font-size:14px;font-weight:bold;overflow-wrap:anywhere}}.device{{font-size:11px;margin-top:2mm;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}}img{{width:24mm;height:24mm;flex:none}}button{{margin:12px 0;padding:10px 18px}}@page{{size:58mm 40mm;margin:0}}@media print{{body{{margin:0}}button{{display:none}}.label{{border:0}}}}
+    </style></head><body><div class="label"><div class="info"><div class="number">№{number}</div><div class="device">{device}</div></div><img alt="QR заявки" src="data:image/png;base64,{img}"></div><button onclick="window.print()">Печать этикетки</button>{auto}</body></html>'''
