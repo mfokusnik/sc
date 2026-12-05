@@ -7,7 +7,7 @@ from app.main import app
 def test_public_branding_and_admin_update(env):
     client, _ = env
     public = TestClient(app)
-    assert public.get('/api/branding').json() == {'name': 'Тестовый сервис', 'accent': 'teal', 'icon': None}
+    assert public.get('/api/branding').json() == {'name': 'Тестовый сервис', 'accent': 'teal', 'timezone': 'Asia/Novosibirsk', 'icon': None}
     admin = client()
     settings = admin.get('/api/settings').json()
     settings.update(name='Ремонтная мастерская', accent='blue')

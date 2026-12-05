@@ -19,9 +19,13 @@ from .domain import *
 from .presentation import *
 from .documents import render
 from .frontdesk import router as frontdesk_router
+from .legacy_import import router as import_router
+from .analytics import router as analytics_router
 
-app=FastAPI(title='Мастерская / Service Center',version='0.4.8',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Мастерская / Service Center',version='0.4.9',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
+app.include_router(import_router)
+app.include_router(analytics_router)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'
@@ -87,7 +91,7 @@ def logout(request:Request,response:Response,db:Session=Depends(db_session),u=De
     db.execute(delete(LoginSession).where(LoginSession.token_hash==sha(request.cookies[COOKIE]))); db.commit(); response.delete_cookie(COOKIE,path='/'); return {'ok':True}
 @app.get('/api/meta')
 def meta(db:Session=Depends(db_session),u=Depends(current)):
-    o=org(db); return {'categories':CATEGORIES,'statuses':STATUSES,'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name}
+    o=org(db); return {'categories':CATEGORIES,'statuses':STATUSES,'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name,'timezone':o.timezone,'today':business_date(db)}
 def text_matches(column, q):
     return func.lower(column).contains(q.lower(), autoescape=True)
 
@@ -135,7 +139,7 @@ def client_history(cid:int,limit:int=50,offset:int=0,db:Session=Depends(db_sessi
 def order_search_filters(q: str):
     q=q.strip()[:100]
     if not q: return []
-    conditions=[text_matches(Order.device,q),text_matches(Order.issue,q),text_matches(Client.name,q),serial_matches(q)]
+    conditions=[text_matches(Order.device,q),text_matches(Order.issue,q),text_matches(Client.name,q),serial_matches(q),text_matches(Order.attributes['legacy_number'].as_string(),q)]
     key=search_phone(q)
     if key: conditions.append(Client.phone_key.contains(key, autoescape=True))
     if q.lstrip('#').isdigit() and len(q.lstrip('#'))<10: conditions.append(Order.id==int(q.lstrip('#')))
@@ -413,7 +417,7 @@ def attachment(aid:int,db:Session=Depends(db_session),u=Depends(require('orders'
 @app.get('/api/branding')
 def branding(db:Session=Depends(db_session)):
     o=org(db)
-    return {'name':o.name,'accent':o.accent,'icon':sha(o.brand_icon) if o.brand_icon else None}
+    return {'name':o.name,'accent':o.accent,'timezone':o.timezone,'icon':sha(o.brand_icon) if o.brand_icon else None}
 
 @app.get('/favicon.ico')
 def favicon(db:Session=Depends(db_session)):

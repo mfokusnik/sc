@@ -221,6 +221,51 @@ def check_price_navigation(origin):
         finally:
             browser.close()
 
+
+def check_import_analytics(origin):
+    from io import BytesIO
+    from datetime import date,timedelta,datetime,timezone
+    from zoneinfo import ZoneInfo
+    from openpyxl import Workbook
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None),args=['--no-sandbox'])
+        ctx=browser.new_context(viewport={'width':1440,'height':900});page=ctx.new_page();errors=[]
+        page.on('pageerror',lambda err:errors.append(str(err)))
+        try:
+            login(page,origin,'admin','test-password-123')
+            book=Workbook();ws=book.active;ws.title='Архив'
+            ws.append(['Номер заявки','ФИО','Телефон','Модель','Статус','Дата приёма','Дата выдачи','Сумма','Дата оплаты'])
+            today=datetime.now(timezone.utc).astimezone(ZoneInfo('Asia/Novosibirsk')).date()
+            day=(today-timedelta(days=3)).isoformat();end=(today-timedelta(days=1)).isoformat()
+            ws.append(['LEG-001','Тестовый клиент','89000000123','Ноутбук','Выдано',day,end,2000,end])
+            b=BytesIO();book.save(b);book.close()
+            page.locator('.sidebar').get_by_text('Импорт Excel',exact=True).click()
+            page.get_by_role('textbox',name=re.compile('Источник базы')).fill('Тестовая CRM')
+            page.locator('input[type=file]').set_input_files({'name':'old.xlsx','mimeType':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','buffer':b.getvalue()})
+            page.get_by_role('button',name='Продолжить',exact=True).click()
+            expect(page.get_by_role('heading',name='Соответствие полей')).to_be_visible()
+            capture(page,'import-mapping')
+            page.get_by_role('button',name='Проверить данные').click()
+            expect(page.get_by_role('button',name='Импортировать 1')).to_be_enabled()
+            capture(page,'import-preview')
+            page.once('dialog',lambda d:d.accept())
+            page.get_by_role('button',name='Импортировать 1').click()
+            expect(page.get_by_role('heading',name='Импорт завершён')).to_be_visible()
+            page.locator('.sidebar').get_by_text('Отчёты',exact=True).click()
+            expect(page.get_by_role('heading',name='Приём и выдача')).to_be_visible()
+            expect(page.locator('.analytics-metric').first).to_contain_text('1')
+            capture(page,'analytics-desktop')
+            page.get_by_role('tab',name='Спрос').click()
+            expect(page.get_by_role('heading',name='Популярные модели')).to_be_visible()
+            expect(page.get_by_role('cell',name='Ноутбук',exact=True)).to_be_visible()
+            page.set_viewport_size({'width':390,'height':844})
+            page.get_by_role('tab',name='Динамика').click()
+            fits(page);capture(page,'analytics-mobile')
+            assert not errors,errors
+        except Exception:
+            capture(page,'import-analytics-failure');raise
+        finally:browser.close()
+
 def main():
     if not (ROOT/'app/ui/index.html').is_file(): raise SystemExit('React build absent')
     with tempfile.TemporaryDirectory(prefix='sc-frontdesk-') as tmp:
@@ -239,7 +284,10 @@ def main():
                         break
                     except OSError:time.sleep(.1)
                 else:raise RuntimeError('Server did not start')
-                if '--price-navigation' in sys.argv:
+                if '--import-analytics' in sys.argv:
+                    check_import_analytics(origin)
+                    print('PASS: Excel import and reports desktop/mobile')
+                elif '--price-navigation' in sys.argv:
                     check_price_navigation(origin)
                     print('PASS: price revision, purchase navigation, role scope and mobile estimate')
                 elif '--settings' in sys.argv:

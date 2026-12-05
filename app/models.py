@@ -130,7 +130,7 @@ class Organization(Base):
     phone: Mapped[str] = mapped_column(String(50), default='')
     terms: Mapped[str] = mapped_column(Text, default='Стоимость ремонта согласовывается отдельно до начала работ.')
     diagnosis_fee: Mapped[int] = mapped_column(BigInteger, default=0)
-    timezone: Mapped[str] = mapped_column(String(80), default='Europe/Moscow')
+    timezone: Mapped[str] = mapped_column(String(80), default='Asia/Novosibirsk')
 
 class Document(Base):
     __tablename__='documents'
@@ -182,3 +182,15 @@ class CatalogProduct(Base):
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     __mapper_args__={'version_id_col':version}
     __table_args__=(CheckConstraint('price >= 0'),CheckConstraint('quantity >= 0'),CheckConstraint("condition IN ('new','used')"))
+
+class LegacyImport(Base):
+    __tablename__='legacy_imports'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(100))
+    kind: Mapped[str] = mapped_column(String(20))
+    external_id: Mapped[str] = mapped_column(String(200))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    entity_id: Mapped[int] = mapped_column(Integer)
+    imported_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    __table_args__=(UniqueConstraint('source','kind','external_id'),)

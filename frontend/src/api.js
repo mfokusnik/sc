@@ -12,7 +12,9 @@ export async function api(path,method='GET',data,signal){
  return payload;
 }
 export const rub=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format((n??0)/100);
-export const dateTime=x=>x?new Date(/Z$|[+-]\d\d:\d\d$/.test(x)?x:x+'Z').toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}):'—';
+let businessTimezone='Asia/Novosibirsk';
+export function setBusinessTimezone(value){if(value){try{new Intl.DateTimeFormat('ru-RU',{timeZone:value});businessTimezone=value}catch{}}}
+export const dateTime=x=>x?new Date(/Z$|[+-]\d\d:\d\d$/.test(x)?x:x+'Z').toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:businessTimezone}):'—';
 export const number=id=>String(id).padStart(6,'0');
 export function cents(v){const s=String(v??'').trim().replace(',','.');if(!/^\d+(\.\d{1,2})?$/.test(s))throw Error('Введите сумму с точностью до копеек');const [a,b='']=s.split('.');const n=Number(a)*100+Number(b.padEnd(2,'0'));if(!Number.isSafeInteger(n)||n>100000000)throw Error('Сумма слишком велика');return n}
 export const options=o=>Object.entries(o).map(([value,label])=>({value,label}));

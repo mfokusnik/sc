@@ -111,7 +111,7 @@ class OrgIn(Strict):
     phone:str=Field(default='',max_length=50)
     terms:str=Field(default='',max_length=4000)
     diagnosis_fee:int=Field(default=0,ge=0,le=100000000)
-    timezone:str=Field(default='Europe/Moscow',max_length=80)
+    timezone:str=Field(default='Asia/Novosibirsk',max_length=80)
     @field_validator('timezone')
     @classmethod
     def tz(cls,v):

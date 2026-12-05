@@ -6,15 +6,17 @@ import {QueryClient,QueryClientProvider,QueryCache,useQuery} from '@tanstack/rea
 import {AllCommunityModule,ModuleRegistry} from 'ag-grid-community';
 import '@mantine/core/styles.css';
 import '@mantine/notifications/styles.css';
+import '@mantine/charts/styles.css';
 import './styles.css';
 import {App} from './workspace.jsx';
-import {ApiError,api} from './api.js';
+import {ApiError,api,setBusinessTimezone} from './api.js';
 ModuleRegistry.registerModules([AllCommunityModule]);
 const queryClient=new QueryClient({queryCache:new QueryCache({onError:(error,query)=>{if(error.status===401&&query.queryKey[0]!=='session'){queryClient.removeQueries({predicate:q=>q.queryKey[0]!=='session'});queryClient.setQueryData(['session'],null)}}}),defaultOptions:{queries:{retry:(n,e)=>!(e instanceof ApiError&&e.status<500)&&n<1,staleTime:10000,refetchOnWindowFocus:true},mutations:{retry:false}}});
 const makeTheme=primaryColor=>createTheme({primaryColor,primaryShade:{light:8,dark:5},defaultRadius:'sm',fontSizes:{xs:'12px',sm:'13px',md:'14px',lg:'16px',xl:'20px'},fontFamily:'system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif',components:{Button:{defaultProps:{size:'sm'}},TextInput:{defaultProps:{size:'sm'}},Select:{defaultProps:{size:'sm'}},Textarea:{defaultProps:{size:'sm'}},Paper:{defaultProps:{radius:'md'}}}});
 function BrandedApp(){
  const {data:brand}=useQuery({queryKey:['branding'],queryFn:()=>api('/branding')});
  const color=brand?.accent||'teal';
+ setBusinessTimezone(brand?.timezone);
  useEffect(()=>{document.title=brand?.name||'Сервисный центр';document.documentElement.dataset.brandColor=color;document.querySelector('link[rel="icon"]').href='/favicon.ico?v='+(brand?.icon||'default')},[brand,color]);
  const theme=React.useMemo(()=>makeTheme(color),[color]);
  return <MantineProvider theme={theme} defaultColorScheme="auto"><Notifications position="bottom-right"/><App brand={brand}/></MantineProvider>;

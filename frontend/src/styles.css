@@ -93,3 +93,14 @@ body{color:var(--sc-ink);background:var(--sc-canvas)}
  .topbar .mantine-Group-root{gap:5px}
  .intake-section{padding-bottom:8px}
 }
+
+/* Import is an occasional administration workflow; reports remain a daily workspace. */
+.import-map-row{display:grid;grid-template-columns:minmax(180px,.75fr) minmax(0,1fr);gap:12px}
+.analytics-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.analytics-metric{min-width:0;padding:16px;border-bottom:1px solid var(--sc-line);border-right:1px solid var(--sc-line)}
+.analytics-metric h3{font-size:clamp(18px,2vw,27px);margin:6px 0;letter-spacing:-.035em;overflow-wrap:anywhere}
+.analytics-chart{min-width:0;overflow:hidden}
+.analytics-page .mantine-Tabs-list{flex-wrap:nowrap;overflow:auto}
+.analytics-page .mantine-Tabs-tab{flex-shrink:0}
+@media(max-width:64em){.analytics-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:47.99em){.import-map-row{grid-template-columns:minmax(0,1fr);gap:4px}.import-steps .mantine-Stepper-stepLabel{display:none}.import-steps .mantine-Stepper-stepBody{display:none}.analytics-metric{padding:12px}.analytics-page .mantine-SegmentedControl-root{max-width:100%;overflow-x:auto}.analytics-page .mantine-Tabs-tab{min-height:44px}}
