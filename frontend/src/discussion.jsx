@@ -14,6 +14,27 @@ const labelRef=r=>(r.kind==='staff'?'@':'#')+r.label;
 const refKey=r=>r.kind+':'+r.id;
 const MAX_PHOTOS=5, MAX_SIZE=10*1024*1024, MAX_TOTAL=30*1024*1024;
 const accepted=['image/jpeg','image/png','image/webp'];
+const photoInputTypes='image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif';
+async function preparePhoto(file){
+ const supported=accepted.includes(file.type),heic=/\.hei[cf]$/i.test(file.name)||['image/heic','image/heif'].includes(file.type);
+ if(!supported&&!heic)throw Error('Нужна фотография JPEG, PNG, WebP или HEIC');
+ if(file.size>60*1024*1024)throw Error('Исходная фотография больше 60 МБ');
+ const url=URL.createObjectURL(file);
+ try{
+  const image=new window.Image();image.src=url;
+  try{await image.decode()}catch{throw Error(heic?'Этот браузер не открывает HEIC. Выберите JPEG или снимите фото камерой.':'Не удалось открыть фотографию')}
+  const width=image.naturalWidth,height=image.naturalHeight;
+  if(!width||!height)throw Error('Не удалось открыть фотографию');
+  if(supported&&file.size<=MAX_SIZE&&width*height<=25_000_000)return file;
+  const canvas=document.createElement('canvas'),scale=Math.min(1,3800/Math.max(width,height));
+  canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);
+  let blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));
+  if(blob&&blob.size>MAX_SIZE)blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.7));
+  if(!blob||blob.size>MAX_SIZE)throw Error('Не удалось уменьшить фотографию');
+  return new File([blob],file.name.replace(/\.[^.]+$/,'')+'.jpg',{type:'image/jpeg',lastModified:file.lastModified});
+ }finally{URL.revokeObjectURL(url)}
+}
 const reactionKinds=[['like','👍','Согласен'],['seen','👀','Увидел'],['done','✅','Принято']];
 
 // ReactMarkdown never interprets raw HTML or remote images. Support inline strike
@@ -69,12 +90,12 @@ export function Discussion({orderId,partId,active,initialFocus,onDraftChange}){
  const photoUrl=(cid,aid)=>'/api'+scoped(path+'/'+cid+'/photo/'+aid);
  const draftKey=uid?uid+':'+orderId+':'+(partId||0):null;
  const [body,B]=useState(''),[refs,R]=useState([]),[photos,P]=useState([]),[reply,RP]=useState(null),[editing,E]=useState(null),[busy,BS]=useState(false),[older,O]=useState([]),[cursor,C]=useState(undefined),[focus,F]=useState(initialFocus||0),[suggest,S]=useState(null),[choice,CH]=useState(0);
- const [ready,Ready]=useState(false),[saved,Saved]=useState(false),[storageError,StorageError]=useState(false),[query,Query]=useState(''),[term]=useDebouncedValue(query,250),[gallery,G]=useState(null),[link,Link]=useState('');const writes=useRef(Promise.resolve()),draftSeq=useRef(0);
+ const [ready,Ready]=useState(false),[saved,Saved]=useState(false),[storageError,StorageError]=useState(false),[query,Query]=useState(''),[term]=useDebouncedValue(query,250),[gallery,G]=useState(null),[link,Link]=useState(''),[photoBusy,PB]=useState(false);const photoGate=useRef(false);const writes=useRef(Promise.resolve()),draftSeq=useRef(0);
  const editor=useRef(null),fileInput=useRef(null),cameraInput=useRef(null),composer=useRef(null),requestKey=useRef(token()),gate=useRef(false),pendingFocus=useRef(initialFocus||0);
  const dirty=!!(body.trim()||refs.length||photos.length||reply||editing);
  useEffect(()=>{let live=true;if(!draftKey){Ready(true);StorageError(true);return}loadDraft(draftKey).then(d=>{if(live&&d){B(d.body||'');R(d.refs||[]);P(d.photos||[]);RP(d.reply||null);E(d.editing||null);requestKey.current=d.requestKey||token();Saved(true)}}).catch(()=>{if(live)StorageError(true)}).finally(()=>{if(live)Ready(true)});return()=>{live=false}},[draftKey]);
  useEffect(()=>{if(!ready||!draftKey)return;const n=++draftSeq.current;Saved(false);const data=dirty?{body,refs,photos,reply,editing,requestKey:requestKey.current}:null;writes.current=writes.current.catch(()=>{}).then(()=>saveDraft(draftKey,data));writes.current.then(()=>{if(draftSeq.current===n){Saved(true);StorageError(false)}}).catch(()=>{if(draftSeq.current===n)StorageError(true)})},[ready,draftKey,body,refs,photos,reply,editing,dirty]);
- useEffect(()=>{onDraftChange?.(busy||dirty&&(!saved||storageError))},[dirty,saved,storageError,busy,onDraftChange]);
+ useEffect(()=>{onDraftChange?.(busy||photoBusy||dirty&&(!saved||storageError))},[dirty,saved,storageError,busy,photoBusy,onDraftChange]);
  useEffect(()=>()=>onDraftChange?.(false),[onDraftChange]);
  const q=useQuery({queryKey:['discussion',orderId,partId||0,focus,term],queryFn:({signal})=>call('?focus='+focus+'&q='+encodeURIComponent(term),'GET',undefined,signal),enabled:active,refetchInterval:active?15000:false});
  const [search]=useDebouncedValue(suggest?.term||'',180);
@@ -108,14 +129,18 @@ export function Discussion({orderId,partId,active,initialFocus,onDraftChange}){
  };
  const marker=char=>{const el=editor.current,start=el?.selectionStart??body.length,end=el?.selectionEnd??start,space=start&&!/\s/.test(body[start-1])?' ':'',value=body.slice(0,start)+space+char+body.slice(end),pos=start+space.length+1;B(value);detect(value,pos);requestAnimationFrame(()=>{el?.focus();el?.setSelectionRange(pos,pos)})};
  const pick=r=>{if(!suggest||waiting)return;if(refs.length>=20&&!refs.some(x=>refKey(x)===refKey(r))){notify('Не более 20 ссылок в комментарии',true);return}const insertion=labelRef(r)+' ',value=body.slice(0,suggest.start)+insertion+body.slice(suggest.end),pos=suggest.start+insertion.length;if(value.length>12000)return;B(value);R(old=>old.some(x=>refKey(x)===refKey(r))?old:[...old,r]);S(null);requestAnimationFrame(()=>{editor.current?.focus();editor.current?.setSelectionRange(pos,pos)})};
- const addPhotos=items=>{
+ const addPhotos=async items=>{
+  if(!ready||busy||photoGate.current)return;
   if(editing){notify('Добавьте новые фотографии отдельным ответом',true);return}
-  const list=Array.from(items||[]);let next=[...photos];
-  for(const file of list){if(!accepted.includes(file.type)||file.size>MAX_SIZE||next.length>=MAX_PHOTOS||next.reduce((n,f)=>n+f.size,0)+file.size>MAX_TOTAL){notify('До 5 фото JPEG, PNG или WebP: 10 МБ на файл, 30 МБ всего',true);continue}next.push(file)}
-  P(next);
+  const list=Array.from(items||[]);if(!list.length)return;
+  photoGate.current=true;PB(true);
+  try{let next=[...photos];for(const file of list){
+   if(next.length>=MAX_PHOTOS){notify('До 5 фото за сообщение',true);break}
+   try{const prepared=await preparePhoto(file);if(next.reduce((n,f)=>n+f.size,0)+prepared.size>MAX_TOTAL){notify('Общий размер фотографий больше 30 МБ',true);continue}next.push(prepared)}catch(e){notify(e.message,true)}
+  }P(next)}finally{photoGate.current=false;PB(false)}
  };
  const submit=()=>run(async()=>{
-  if(!ready||!body.trim()&&!photos.length&&!refs.length&&!editing?.photo_ids.length)return;
+  if(!ready||photoBusy||!body.trim()&&!photos.length&&!refs.length&&!editing?.photo_ids.length)return;
   const selected=refs.filter(r=>body.includes(labelRef(r))).map(({kind,id})=>({kind,id}));
   if(!body.trim()&&!photos.length&&!selected.length&&!editing?.photo_ids.length)return;
   let row;
@@ -140,15 +165,15 @@ export function Discussion({orderId,partId,active,initialFocus,onDraftChange}){
    <Stack gap="xs">
     {(reply||editing)&&<Group className="discussion-reply-draft" justify="space-between" wrap="nowrap"><Box miw={0}><Text size="xs" fw={650}>{editing?'Редактирование комментария':'Ответ: '+reply.author}</Text>{reply&&<Text size="xs" lineClamp={2}>{reply.body||'Фотография / ссылка'}</Text>}</Box><ActionIcon disabled={busy} variant="subtle" color="gray" aria-label="Отменить ответ или редактирование" onClick={()=>editing?reset():RP(null)}><IconX size={17}/></ActionIcon></Group>}
     <Group gap={4} className="discussion-toolbar">
-     {[[IconBold,'Жирный',()=>replaceSelection('**','**','текст')],[IconItalic,'Курсив',()=>replaceSelection('*','*','текст')],[IconStrikethrough,'Зачёркнутый',()=>replaceSelection('~~','~~','текст')],[IconQuote,'Цитата',()=>replaceSelection('\n> ','','цитата')],[IconList,'Список',()=>replaceSelection('\n- ','','пункт')],[IconAt,'Упомянуть сотрудника',()=>marker('@')],...(partId?[]:[[IconHash,'Указать услугу',()=>marker('#')]]),[IconPhoto,'Прикрепить фото',()=>fileInput.current?.click()],[IconCamera,'Снять фото',()=>cameraInput.current?.click()]].map(([Icon,title,click])=><Tooltip key={title} label={title}><ActionIcon variant="subtle" color="gray" size="lg" aria-label={title} onClick={click} disabled={!ready||busy||(editing&&['Прикрепить фото','Снять фото'].includes(title))}><Icon size={18}/></ActionIcon></Tooltip>)}
+     {[[IconBold,'Жирный',()=>replaceSelection('**','**','текст')],[IconItalic,'Курсив',()=>replaceSelection('*','*','текст')],[IconStrikethrough,'Зачёркнутый',()=>replaceSelection('~~','~~','текст')],[IconQuote,'Цитата',()=>replaceSelection('\n> ','','цитата')],[IconList,'Список',()=>replaceSelection('\n- ','','пункт')],[IconAt,'Упомянуть сотрудника',()=>marker('@')],...(partId?[]:[[IconHash,'Указать услугу',()=>marker('#')]]),[IconPhoto,'Прикрепить фото',()=>fileInput.current?.click()],[IconCamera,'Снять фото',()=>cameraInput.current?.click()]].map(([Icon,title,click])=><Tooltip key={title} label={title}><ActionIcon variant="subtle" color="gray" size="lg" aria-label={title} onClick={click} disabled={!ready||busy||photoBusy||(editing&&['Прикрепить фото','Снять фото'].includes(title))}><Icon size={18}/></ActionIcon></Tooltip>)}
     </Group>
-    <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={e=>{addPhotos(e.currentTarget.files);e.currentTarget.value=''}}/><input ref={cameraInput} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden onChange={e=>{addPhotos(e.currentTarget.files);e.currentTarget.value=''}}/>
+    <input ref={fileInput} type="file" accept={photoInputTypes} multiple hidden onChange={e=>{addPhotos(e.currentTarget.files);e.currentTarget.value=''}}/><input ref={cameraInput} type="file" accept={photoInputTypes} capture="environment" hidden onChange={e=>{addPhotos(e.currentTarget.files);e.currentTarget.value=''}}/>
     <Textarea ref={editor} aria-label="Текст комментария" placeholder={partId?'Напишите сообщение… @сотрудник':'Напишите сообщение… @сотрудник, #услуга'} value={body} onChange={e=>change(e.currentTarget.value)} onKeyDown={keyDown} onPaste={e=>{const files=Array.from(e.clipboardData.files);if(files.length&&!busy&&!editing){e.preventDefault();addPhotos(files)}}} autosize minRows={3} maxRows={10} maxLength={12000} disabled={!ready||busy}/>
     {suggest&&<Paper withBorder p="xs" className="discussion-suggestions"><Group justify="space-between" gap={4}><Text size="xs" c="dimmed">{suggest.kind==='staff'?'Сотрудники с доступом к заявкам':'Услуги и позиции прайса этой категории'}</Text><ActionIcon aria-label="Закрыть подсказки" variant="subtle" color="gray" onClick={()=>S(null)}><IconX size={15}/></ActionIcon></Group>{waiting||choices.isFetching?<Loader size="xs"/>:choices.isError?<Text size="xs" c="red">Не удалось загрузить варианты</Text>:matches.length?matches.map((r,i)=><UnstyledButton key={refKey(r)} className="discussion-choice" data-active={i===choice||undefined} onMouseDown={e=>e.preventDefault()} onClick={()=>pick(r)}><Text size="sm" fw={500}>{labelRef(r)}</Text>{r.price!=null&&<Text size="xs" c="dimmed">{rub(r.price)}{r.model?' · '+r.model:''}</Text>}</UnstyledButton>):<Text size="xs" c="dimmed">Совпадений нет. Уточните название.</Text>}</Paper>}
     {!!refs.length&&<Group gap={5}>{refs.filter(r=>body.includes(labelRef(r))).map(r=><ReferenceChip key={refKey(r)} r={r} remove={()=>{R(old=>old.filter(x=>refKey(x)!==refKey(r)));B(old=>old.replace(labelRef(r),r.label))}}/>)}</Group>}
-    {!!photos.length&&<Group gap="xs">{photos.map((file,i)=><PhotoPreview key={i+':'+file.name+':'+file.lastModified} file={file} remove={()=>P(old=>old.filter((_,j)=>j!==i))}/>)}</Group>}
+    {photoBusy&&<Group gap={5}><Loader size="xs"/><Text size="xs" c="dimmed">Подготовка фотографий…</Text></Group>}{!!photos.length&&<Group gap="xs">{photos.map((file,i)=><PhotoPreview key={i+':'+file.name+':'+file.lastModified} file={file} remove={()=>{if(!photoBusy&&!busy)P(old=>old.filter((_,j)=>j!==i))}}/>)}</Group>}
     {editing?.photo_ids.length>0&&<Text size="xs" c="dimmed">При редактировании исходные фотографии сохраняются. Новые фото можно отправить ответом.</Text>}
-    <Group justify="space-between"><Text size="xs" c={storageError?'orange':'dimmed'}>{storageError?'Черновик не сохранён в браузере':dirty&&saved?'Черновик сохранён на этом устройстве':'Ctrl+Enter · до 5 фото · Markdown'}</Text><Group gap="xs">{dirty&&<Button variant="subtle" color="gray" disabled={busy} size="xs" onClick={async()=>{if(await confirmDialog('Очистить черновик комментария?'))reset()}}>Отмена</Button>}<Button leftSection={<IconSend size={16}/>} onClick={submit} loading={busy} disabled={!ready||!body.trim()&&!photos.length&&!editing?.photo_ids.length}>{editing?'Сохранить':'Отправить'}</Button></Group></Group>
+    <Group justify="space-between"><Text size="xs" c={storageError?'orange':'dimmed'}>{storageError?'Черновик не сохранён в браузере':dirty&&saved?'Черновик сохранён на этом устройстве':'Ctrl+Enter · до 5 фото · Markdown'}</Text><Group gap="xs">{dirty&&<Button variant="subtle" color="gray" disabled={busy} size="xs" onClick={async()=>{if(await confirmDialog('Очистить черновик комментария?'))reset()}}>Отмена</Button>}<Button leftSection={<IconSend size={16}/>} onClick={submit} loading={busy} disabled={!ready||photoBusy||!body.trim()&&!photos.length&&!editing?.photo_ids.length}>{editing?'Сохранить':'Отправить'}</Button></Group></Group>
    </Stack>
   </Paper>
   <Load query={q}>{data=><Stack gap="xs">
