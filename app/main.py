@@ -279,6 +279,14 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
     if body.serial_number is not None and body.serial_number!=o.attributes.get('serial_number',''):
         changes['serial_number']=[o.attributes.get('serial_number',''),body.serial_number]
         o.attributes={**o.attributes,'serial_number':body.serial_number}
+    if body.extra_fields is not None:
+        previous=o.intake_details or []
+        policy=public_policy(db)[o.category]
+        revised=extra_details(policy,body.extra_fields,previous)
+        if revised!=previous:
+            o.intake_details=revised
+            o.attributes={**o.attributes,'custom_search':extra_search(policy,revised)}
+            changes['extra_fields']=[previous,revised]
     if 'assignee_id' in body.model_fields_set and body.assignee_id!=o.assignee_id:
         if body.assignee_id is not None:
             assignee=get(db,User,body.assignee_id)
