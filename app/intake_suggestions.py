@@ -12,6 +12,7 @@ from .models import Order,Client,PriceItem,OrderLine
 from .schemas import Strict
 from .cartridge_models import model_candidate,search_key
 from .security import require
+from .local_assist import category_candidates
 
 router=APIRouter()
 FIELDS=('issue','kit','condition')
@@ -148,3 +149,23 @@ def device_history(body:DeviceHistoryIn,db:Session=Depends(db_session),u=Depends
                       'issued_on':row.issued_on,'works':[{'title':title,'warranty_until':warranty_until(row.issued_on,months) if row.status=='issued' else None}
                                                         for title,months in lines if safe_model(title)]})
     return {'items':items,'limited':len(rows)>20,'usable':True}
+
+
+@router.get('/api/intake/category-hint')
+def category_hint(device:str=Query(default='',max_length=240),db:Session=Depends(db_session),u=Depends(require('intake'))):
+    empty={'category':None,'source':None,'examples':0}
+    device=device.strip()
+    if not safe_model(device):return empty
+    hints=category_candidates(device)
+    if len(hints)>1:return empty
+    if len(hints)==1:return {'category':hints[0],'source':'rule','examples':0}
+    # A generic manufacturer is not a model. Infer from repeated exact
+    # historical descriptions only when all matching categories agree.
+    if not (any(c.isdigit() for c in device) and any(c.isalpha() for c in device)):
+        return empty
+    rows=db.execute(select(Order.category,func.count(Order.id))
+        .where(func.lower(func.trim(Order.device))==device.lower())
+        .group_by(Order.category)).all()
+    if len(rows)==1 and rows[0][0] in CATEGORIES and rows[0][0]!='other' and rows[0][1]>=2:
+        return {'category':rows[0][0],'source':'history','examples':rows[0][1]}
+    return empty

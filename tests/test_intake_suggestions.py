@@ -100,3 +100,25 @@ def test_device_history_exact_serial_no_automatic_owner_or_warranty(env):
     assert not ok(eng.post(path,json={**body,'serial_number':'000000'}))['usable']
     assert not ok(eng.post(path,json={**body,'serial_number':'123456'}))['usable']
     assert eng.post(path,json={**body,'category':'invalid'}).status_code==422
+
+
+def test_category_hint_conservative_local_rules_and_history(env):
+    make,_=env;admin=make();eng=make('engineer');buyer=make('buyer')
+    path='/api/intake/category-hint'
+    def hint(text):return ok(eng.get(path,params={'device':text}))
+    assert hint('Lenovo ThinkPad T480')['category']=='laptop'
+    assert hint('HP LaserJet M404')['category']=='printer'
+    assert hint('iPhone 15')['category']=='phone'
+    assert hint('Ноутбук и принтер')['category'] is None
+    assert hint('Samsung')['category'] is None
+    assert hint('Ноутбук пароль: 1234')['category'] is None
+    def order(category):
+        ok(admin.post('/api/orders',json={'name':'Клиент','phone':'89001234567','category':category,
+            'device':'XQZ-42','issue':'Не работает'}),201)
+    order('tablet')
+    assert hint('XQZ-42')['category'] is None
+    order('tablet')
+    assert hint('xqz-42')=={'category':'tablet','source':'history','examples':2}
+    order('phone')
+    assert hint('XQZ-42')['category'] is None
+    assert buyer.get(path,params={'device':'HP LaserJet M404'}).status_code==403
