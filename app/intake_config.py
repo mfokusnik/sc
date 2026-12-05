@@ -1,5 +1,8 @@
 """Server-validated intake fields, diagnostic terms and physical storage."""
 from typing import Literal
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+import json
 from fastapi import APIRouter,Depends,HTTPException
 from pydantic import Field,model_validator
 from sqlalchemy import select,func
@@ -18,15 +21,26 @@ class ExtraField(Strict):
     label:str=Field(min_length=1,max_length=100)
     required:bool=False
     options:list[str]=Field(default_factory=list,max_length=30)
+    kind:Literal['auto','text','textarea','number','boolean','date','datetime','select','multi']='auto'
+    stage:Literal['intake','work','both']='both'
+    active:bool=True
+    default_value:str=Field(default='',max_length=1000)
+    print_on_documents:bool=False
+    searchable:bool=True
+    show_in_journal:bool=False
     @model_validator(mode='after')
     def valid(self):
         if any(not x or len(x)>100 for x in self.options) or len(set(self.options))!=len(self.options):
             raise ValueError('Варианты должны быть уникальными и непустыми')
+        if self.kind in ('select','multi') and not self.options:
+            raise ValueError('Укажите варианты выбора')
+        if self.default_value:
+            normalize_extra(self.model_dump(),self.default_value)
         return self
 class CategoryPolicy(Strict):
     diagnosis_price_id:int|None=Field(default=None,ge=1)
     diagnosis_conditional:bool=True
-    fields:list[ExtraField]=Field(default_factory=list,max_length=12)
+    fields:list[ExtraField]=Field(default_factory=list,max_length=40)
     quick_phrases:dict[Literal['issue','kit','condition'],list[str]]=Field(default_factory=dict,max_length=3)
     @model_validator(mode='after')
     def quick_valid(self):
@@ -61,16 +75,78 @@ def location_label(db,key):
 def validate_location(db,key):
     if key and not any(r['key']==key and r['active'] for r in org(db).storage_locations):
         raise HTTPException(422,'Место хранения недоступно')
-def extra_details(policy,values):
-    fields=policy.get('fields',[])
-    if set(values)-{f['key'] for f in fields}:raise HTTPException(422,'Настройки приёмки изменились. Обновите форму.')
-    result=[]
-    for f in fields:
-        v=values.get(f['key'],'').strip()
-        if f['required'] and not v:raise HTTPException(422,'Заполните поле: '+f['label'])
-        if v and f['options'] and v not in f['options']:raise HTTPException(422,'Выберите значение: '+f['label'])
-        if v:result.append({'key':f['key'],'label':f['label'],'value':v})
-    return result
+def normalize_extra(field,value):
+    """Canonical string storage keeps existing JSON rows and older installations compatible."""
+    v=value.strip()
+    kind=field.get('kind','auto')
+    if kind=='auto':kind='select' if field.get('options') else 'text'
+    if not v:return ''
+    try:
+        if kind=='number':
+            number=Decimal(v.replace(',','.'))
+            if not number.is_finite() or len(v)>50:raise ValueError()
+        elif kind=='boolean':
+            if v not in ('Да','Нет'):raise ValueError()
+        elif kind=='date':v=date.fromisoformat(v).isoformat()
+        elif kind=='datetime':v=datetime.fromisoformat(v).isoformat(timespec='minutes')
+        elif kind=='select':
+            if v not in field.get('options',[]):raise ValueError()
+        elif kind=='multi':
+            items=json.loads(v)
+            if not isinstance(items,list) or not all(isinstance(x,str) and x in field.get('options',[]) for x in items):raise ValueError()
+            v=json.dumps(list(dict.fromkeys(items)),ensure_ascii=False,separators=(',',':')) if items else ''
+    except (ValueError,InvalidOperation,TypeError):
+        raise ValueError('Некорректное значение: '+field['label'])
+    if len(v)>1000:raise ValueError('Слишком длинное значение: '+field['label'])
+    return v
+
+def detail_display(row):
+    if row.get('kind')=='multi':
+        try:return ', '.join(json.loads(row['value']))
+        except (ValueError,TypeError):pass
+    return row.get('value','')
+
+def extra_details(policy,values,previous=None):
+    fields={f['key']:f for f in policy.get('fields',[]) if f.get('active',True)}
+    if previous is None:
+        fields={k:f for k,f in fields.items() if f.get('stage','both')!='work'}
+    if set(values)-set(fields):raise HTTPException(422,'Настройки полей изменились. Обновите форму.')
+    saved={f['key']:dict(f) for f in previous or []}
+    for key,f in fields.items():
+        if previous is not None and key not in values:continue
+        raw=values.get(key,f.get('default_value',''))
+        try:v=normalize_extra(f,raw)
+        except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+        if previous is None and f.get('required') and not v:raise HTTPException(422,'Заполните поле: '+f['label'])
+        if v:
+            saved[key]={'key':key,'label':f['label'],'value':v,'kind':f.get('kind','auto')}
+        else:saved.pop(key,None)
+    return list(saved.values())
+
+def extra_search(policy,details):
+    enabled={f['key'] for f in policy.get('fields',[]) if f.get('active',True) and f.get('searchable',True)}
+    return ' '.join(detail_display(row) for row in details if row['key'] in enabled)
+
+class ExtraPatch(Version):
+    values:dict[str,str]=Field(max_length=40)
+    @model_validator(mode='after')
+    def bounds(self):
+        if any(len(k)>36 or len(v)>1000 for k,v in self.values.items()):raise ValueError('Слишком длинное дополнительное поле')
+        return self
+
+@router.patch('/api/orders/{oid}/extra-fields')
+def patch_extra(oid:int,body:ExtraPatch,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    o=get(db,Order,oid);check_version(o,body.version)
+    policy=public_policy(db)[o.category]
+    previous=o.intake_details or []
+    revised=extra_details(policy,body.values,previous)
+    if revised!=previous:
+        o.intake_details=revised
+        o.attributes={**o.attributes,'custom_search':extra_search(policy,revised)}
+        touch(o);event(db,u,'order.extra_updated','order',oid,{'before':previous,'after':revised});db.commit()
+    from .presentation import order_dict
+    return order_dict(db,o,u,True)
+
 @router.get('/api/intake-settings')
 def settings_get(db:Session=Depends(db_session),u=Depends(require('settings'))):
     o=org(db)
