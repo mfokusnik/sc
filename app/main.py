@@ -54,6 +54,8 @@ from .label_reader import router as label_reader_router
 app.include_router(label_reader_router)
 from .status_settings import router as status_settings_router
 app.include_router(status_settings_router)
+from .system_backup import router as system_backup_router
+app.include_router(system_backup_router)
 from .personal_workspace import router as personal_workspace_router
 app.include_router(personal_workspace_router)
 STATIC=Path(__file__).parent/'static'
