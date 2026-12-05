@@ -520,7 +520,7 @@ def doc_get(did:int,db:Session=Depends(db_session),u=Depends(require('orders')))
     d=get(db,Document,did); return {**doc_dict(d),'snapshot':d.snapshot}
 @app.get('/print/label/{oid}',response_class=HTMLResponse)
 def print_label(oid:int,request:Request,db:Session=Depends(db_session),u=Depends(require('orders'))):
-    return HTMLResponse(render_label(get(db,Order,oid),str(request.base_url).rstrip('/'),request.query_params.get('auto')=='1'))
+    return HTMLResponse(render_label(get(db,Order,oid),str(request.base_url).rstrip('/'),request.query_params.get('auto')=='1',org(db).intake_policy.get('_printing',{})))
 
 @app.get('/print/{did}',response_class=HTMLResponse)
 def print_doc(did:int,request:Request,db:Session=Depends(db_session),u=Depends(require('orders'))): return HTMLResponse(render(get(db,Document,did),str(request.base_url).rstrip('/'),request.query_params.get('auto')=='1'))
