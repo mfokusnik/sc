@@ -56,6 +56,10 @@ class OrderPatch(Version):
     internal_note:str|None=Field(default=None,max_length=8000)
     assignee_id:int|None=None
     serial_number:str|None=Field(default=None,max_length=160)
+    device:str|None=Field(default=None,min_length=1,max_length=240)
+    issue:str|None=Field(default=None,min_length=1,max_length=4000)
+    kit:str|None=Field(default=None,max_length=2000)
+    condition:str|None=Field(default=None,max_length=2000)
 class PaymentIn(Version):
     paid:bool
     issue:bool=False
