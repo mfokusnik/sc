@@ -136,7 +136,7 @@ function Workspace({session,brand,personal}){
 }
 function SearchDialog({meta,close,openOrder,openClient}){
  const [value,S]=useState(''),[q]=useDebouncedValue(value.trim(),220),[active,A]=useState(0);
- const enabled=q.length>=2,orders=useData(['global-search',q],`/orders?q=${encodeURIComponent(q)}&limit=12`,enabled),clients=useData(['global-clients',q],`/clients?q=${encodeURIComponent(q)}`,enabled);
+ const enabled=q.length>=2||/^\d$/.test(q),orders=useData(['global-search',q],`/orders?q=${encodeURIComponent(q)}&limit=12`,enabled),clients=useData(['global-clients',q],`/clients?q=${encodeURIComponent(q)}`,enabled);
  const current=q===value.trim()&&enabled,rows=current?[...(orders.data||[]).map(o=>({kind:'order',id:o.id,label:`#${o.number||number(o.id)} · ${o.device}`,sub:[o.client.name,o.client.phone,o.attributes?.serial_number].filter(Boolean).join(' · '),status:o.status,archived:o.archived})),...(clients.data||[]).slice(0,8).map(c=>({kind:'client',id:c.id,label:c.name,sub:c.phone}))]:[];
  const open=item=>item&&(item.kind==='order'?openOrder(item.id):openClient(item.id));
  const chosen=Math.min(active,Math.max(0,rows.length-1));

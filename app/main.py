@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, Depends, Request, Response, HTTPException, UploadFile, File, Form, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select, or_, func, delete
+from sqlalchemy import select, or_, func, delete, case
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.orm import Session
@@ -149,20 +149,21 @@ def clients(q:str='',db:Session=Depends(db_session),u=Depends(require('orders'))
     if not q: return []
     return [client_dict(c) for c in db.scalars(select(Client).where(or_(*client_search_conditions(q))).order_by(Client.id.desc()).limit(20))]
 @app.get('/api/client-directory')
-def client_directory(q:str='',limit:int=50,offset:int=0,db:Session=Depends(db_session),u=Depends(require('orders'))):
+def client_directory(q:str='',limit:int=50,offset:int=0,sort:s.Literal['new','name','visits','recent']='new',db:Session=Depends(db_session),u=Depends(require('orders'))):
     q=q.strip()[:100]; offset=max(0,offset); limit=min(100,max(1,limit))
     filters=[]
     if q:
         filters.append(or_(*client_search_conditions(q)))
     counts=select(Order.client_id.label('cid'),func.count(Order.id).label('orders'),func.max(Order.created_at).label('last_order')).group_by(Order.client_id).subquery()
-    rows=db.execute(select(Client,counts.c.orders,counts.c.last_order).outerjoin(counts,counts.c.cid==Client.id).where(*filters).order_by(Client.id.desc()).offset(offset).limit(limit))
+    ordering={'new':Client.id.desc(),'name':func.lower(Client.name).asc(),'visits':func.coalesce(counts.c.orders,0).desc(),'recent':counts.c.last_order.desc().nulls_last()}[sort]
+    rows=db.execute(select(Client,counts.c.orders,counts.c.last_order).outerjoin(counts,counts.c.cid==Client.id).where(*filters).order_by(ordering,Client.id.desc()).offset(offset).limit(limit))
     return {'total':db.scalar(select(func.count(Client.id)).where(*filters)), 'items':[{**client_dict(c),'order_count':n or 0,'last_order':last} for c,n,last in rows]}
 
 @app.get('/api/client-directory/{cid}')
 def client_history(cid:int,limit:int=50,offset:int=0,db:Session=Depends(db_session),u=Depends(require('orders'))):
     c=get(db,Client,cid); limit=min(100,max(1,limit)); offset=max(0,offset)
     query=select(Order).where(Order.client_id==cid)
-    return {'client':client_dict(c),'total':db.scalar(select(func.count(Order.id)).where(Order.client_id==cid)), 'orders':[order_dict(db,o,u) for o in db.scalars(query.order_by(Order.id.desc()).offset(offset).limit(limit))]}
+    return {'client':client_dict(c),'total':db.scalar(select(func.count(Order.id)).where(Order.client_id==cid)), 'orders':order_list(db,db.scalars(query.order_by(Order.created_at.desc(),Order.id.desc()).offset(offset).limit(limit)),u)}
 
 def order_search_filters(q: str):
     q=q.strip()[:100]
@@ -174,6 +175,16 @@ def order_search_filters(q: str):
         label,num=q.lstrip('#').rsplit('-',1);conditions.append((Order.series==label.upper()) & (Order.sequence==int(num)))
     if q.lstrip('#').isdigit() and len(q.lstrip('#'))<10: conditions.extend([Order.id==int(q.lstrip('#')),Order.sequence==int(q.lstrip('#'))])
     return [or_(*conditions)]
+
+def order_search_rank(q):
+    term=q.strip().lstrip('#')[:100]
+    if not term:return []
+    exact=[func.lower(Order.attributes['legacy_number'].as_string())==term.lower(),func.lower(Order.attributes['serial_number'].as_string())==term.lower()]
+    if term.isdigit() and len(term)<10:
+        n=int(term);exact.extend([Order.id==n,Order.sequence==n,Order.attributes['legacy_number'].as_string()==str(n)])
+    elif re.fullmatch(r'[A-Za-z0-9]+-\d{1,9}',term):
+        series,num=term.rsplit('-',1);exact.append((Order.series==series.upper()) & (Order.sequence==int(num)))
+    return [case((or_(*exact),0),else_=1)]
 
 def category_filters(category):
     if category=='repair': return [Order.category!='cartridge']
@@ -196,12 +207,21 @@ def order_summary(q:str='',assignment:str='',category:str='',scope:s.Literal['au
     return counts
 
 @app.get('/api/orders')
-def orders(q:str='',status:str='',assignment:str='',category:str='',limit:int=100,offset:int=0,scope:s.Literal['auto','active','archived','all']='auto',queue:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
+def orders(q:str='',status:str='',assignment:str='',category:str='',limit:int=100,offset:int=0,scope:s.Literal['auto','active','archived','all']='auto',queue:str='',sort:s.Literal['recent','oldest','number','device','client','total_high','total_low']='recent',db:Session=Depends(db_session),u=Depends(require('orders'))):
     query=select(Order).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*([] if queue and scope=='auto' else archive_filters(scope,q)),*queue_filters(db,queue))
     if status:
         if status not in STATUSES: raise HTTPException(422,'Неизвестный статус')
         query=query.where(Order.status==status)
-    return [order_dict(db,o,u) for o in db.scalars(query.order_by(Order.id.desc()).offset(max(0,offset)).limit(min(200,max(1,limit))))]
+    if sort in ('total_high','total_low'):
+        totals=select(OrderLine.order_id.label('oid'),func.sum(OrderLine.qty*OrderLine.unit_price-OrderLine.discount).label('amount')).group_by(OrderLine.order_id).subquery()
+        query=query.outerjoin(totals,totals.c.oid==Order.id)
+        ordering=totals.c.amount.desc().nulls_last() if sort=='total_high' else totals.c.amount.asc().nulls_last()
+    else:
+        ordering={'recent':Order.created_at.desc(),'oldest':Order.created_at.asc(),'number':Order.id.desc(),'device':func.lower(Order.device).asc(),'client':func.lower(Client.name).asc()}[sort]
+    missing=case((Order.attributes['legacy_missing_intake'].as_boolean()==True,1),else_=0)
+    order_by=order_search_rank(q) if sort=='recent' else []
+    if sort in ('recent','oldest'):order_by.append(missing)
+    return order_list(db,db.scalars(query.order_by(*order_by,ordering,Order.id.desc()).offset(max(0,offset)).limit(min(200,max(1,limit)))),u)
 @app.post('/api/orders',status_code=201)
 def intake(body:s.Intake,db:Session=Depends(db_session),u=Depends(require('intake'))):
     source=None; evidence=None

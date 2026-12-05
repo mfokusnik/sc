@@ -42,3 +42,48 @@ def test_archive_scope_is_respected_with_control_queue_and_old_number(env):
         assert sum(s.json().values())==1
     r=admin.get('/api/orders',params={'q':'#refill:1456'})
     assert [x['id'] for x in r.json()]==[a['id']] and r.json()[0]['archived']
+
+
+def test_paginated_order_sort_exact_search_and_bounded_queries(env):
+    from app.models import Client,OrderLine
+    from sqlalchemy import event
+    from datetime import datetime,timedelta
+    make,factory=env;admin=make()
+    with factory.begin() as db:
+        uid=db.scalar(select(User.id).where(User.login=='admin'))
+        c=Client(name='Один клиент',phone='89001234567',phone_key='79001234567');db.add(c);db.flush()
+        orders=[]
+        for n in range(110):
+            o=Order(client_id=c.id,created_by=uid,assignee_id=uid,category='pc',device=f'ПК {n:03d}',issue='Тест',created_at=datetime(2025,1,1)+timedelta(days=n))
+            db.add(o);orders.append(o)
+        db.flush()
+        first=orders[0].id;last=orders[-1].id
+        orders[0].attributes={'legacy_number':'789123'}
+        orders[-1].device='Совпадение 789123'
+        db.add(OrderLine(order_id=first,title='Дорогой ремонт',qty=1,unit_price=200000))
+        db.add(OrderLine(order_id=last,title='Бесплатная работа',qty=1,unit_price=0))
+    assert admin.get('/api/orders',params={'sort':'oldest','limit':10}).json()[0]['id']==first
+    assert admin.get('/api/orders',params={'sort':'recent','limit':10}).json()[0]['id']==last
+    assert admin.get('/api/orders',params={'sort':'total_high','limit':10}).json()[0]['id']==first
+    assert admin.get('/api/orders',params={'sort':'total_low','limit':10}).json()[0]['id']==last
+    assert admin.get('/api/orders',params={'sort':'oldest','offset':100,'limit':100}).json()[-1]['id']==last
+    assert admin.get('/api/orders',params={'q':'789123','limit':1}).json()[0]['id']==first
+    statements=[]
+    engine=factory.kw['bind']
+    def count(*args):statements.append(args[2])
+    event.listen(engine,'before_cursor_execute',count)
+    try:
+        r=admin.get('/api/orders',params={'limit':100})
+        assert r.status_code==200 and len(r.json())==100
+        assert len(statements)<=10, len(statements)
+    finally:event.remove(engine,'before_cursor_execute',count)
+
+
+def test_client_directory_sort_covers_all_pages(env):
+    make,factory=env;admin=make()
+    from app.models import Client
+    with factory.begin() as db:
+        db.add_all([Client(name=f'Клиент {n:03d}',phone='',phone_key='') for n in range(60)])
+    r=admin.get('/api/client-directory',params={'sort':'name','offset':50,'limit':50})
+    assert r.status_code==200,r.text
+    assert r.json()['total']==60 and r.json()['items'][0]['name']=='Клиент 050'

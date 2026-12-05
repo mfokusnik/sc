@@ -23,14 +23,19 @@ def line_dict(x,u):
     if can(u,'pricing'): d['unit_cost']=x.unit_cost
     return d
 
-def order_dict(db,o,u,full=False):
+def order_dict(db,o,u,full=False,prepared=None):
     d=fields(o,'id','category','device','issue','kit','condition','attributes','status','diagnosis_fee','diagnosis_conditional','diagnosis','internal_note','assignee_id','created_by','created_at','updated_at','version','paid_at','paid_by','paid_total','issued_on','return_order_id','warranty_decision','outsource_vendor','outsource_note','outsource_cost','outsource_paid_at')
     from .intake_config import location_label
-    d.update(storage_key=o.storage_key,storage_label=location_label(db,o.storage_key),intake_details=o.intake_details,diagnosis_price_id=o.diagnosis_price_id,diagnosis_title=o.diagnosis_title)
+    storage_label=location_label(db,o.storage_key) if prepared is None else (prepared['locations'].get(o.storage_key,o.storage_key) if o.storage_key else '')
+    d.update(storage_key=o.storage_key,storage_label=storage_label,intake_details=o.intake_details,diagnosis_price_id=o.diagnosis_price_id,diagnosis_title=o.diagnosis_title)
     d.update(number=order_number(o),archived=o.archived,callback_on=o.callback_on,ready_since=o.ready_since)
-    d['client']=client_dict(get(db,Client,o.client_id)); ll=lines(db,o.id); d['total']=total_for(ll)
+    if prepared is None:
+        c=get(db,Client,o.client_id);ll=lines(db,o.id)
+        assignee=db.get(User,o.assignee_id) if o.assignee_id else None
+    else:
+        c=prepared['clients'][o.client_id];ll=prepared['lines'].get(o.id,[]);assignee=prepared['users'].get(o.assignee_id)
+    d['client']=client_dict(c);d['total']=total_for(ll)
     d['has_estimate']=bool(ll)
-    assignee=db.get(User,o.assignee_id) if o.assignee_id else None
     d['assignee_name']=assignee.name if assignee else None
     d['assignee_active']=assignee.active if assignee else None
     d['warranty_summary']=[{'title':x.title,'months':x.warranty_months,'until':warranty_until(o.issued_on,x.warranty_months)} for x in ll if x.warranty_months is not None]
@@ -50,3 +55,19 @@ def order_dict(db,o,u,full=False):
         d['archive_event']=fields(latest_archive,'kind','detail','created_at','user_id') if latest_archive else None
         d['history']=[fields(a,'id','kind','detail','created_at','user_id') for a in db.scalars(select(AuditEvent).where(AuditEvent.entity=='order',AuditEvent.entity_id==o.id).order_by(AuditEvent.id.desc()).limit(100))]
     return d
+
+
+def order_list(db,orders,u):
+    """Serialize a page in a bounded number of queries."""
+    rows=list(orders)
+    if not rows:return []
+    ids=[o.id for o in rows]
+    grouped={}
+    for line in db.scalars(select(OrderLine).where(OrderLine.order_id.in_(ids)).order_by(OrderLine.order_id,OrderLine.id)):
+        grouped.setdefault(line.order_id,[]).append(line)
+    clients={c.id:c for c in db.scalars(select(Client).where(Client.id.in_({o.client_id for o in rows})))}
+    uids={o.assignee_id for o in rows if o.assignee_id is not None}
+    users={x.id:x for x in db.scalars(select(User).where(User.id.in_(uids)))} if uids else {}
+    locations={r['key']:r['label'] for r in org(db).storage_locations}
+    prepared={'lines':grouped,'clients':clients,'users':users,'locations':locations}
+    return [order_dict(db,o,u,prepared=prepared) for o in rows]
