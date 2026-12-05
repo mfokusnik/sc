@@ -28,6 +28,8 @@ def order_dict(db,o,u,full=False,prepared=None):
     from .intake_config import location_label
     storage_label=location_label(db,o.storage_key) if prepared is None else (prepared['locations'].get(o.storage_key,o.storage_key) if o.storage_key else '')
     d.update(storage_key=o.storage_key,storage_label=storage_label,intake_details=o.intake_details,diagnosis_price_id=o.diagnosis_price_id,diagnosis_title=o.diagnosis_title)
+    from .status_settings import order_variant
+    d['status_variant']=order_variant(db,o)
     d.update(number=order_number(o),archived=o.archived,callback_on=o.callback_on,ready_since=o.ready_since)
     if prepared is None:
         c=get(db,Client,o.client_id);ll=lines(db,o.id)
