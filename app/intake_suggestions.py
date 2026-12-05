@@ -1,0 +1,87 @@
+"""Bounded, read-only suggestions for intake, not a separate device registry."""
+from collections import Counter
+import re
+from typing import Literal
+from fastapi import APIRouter,Depends,Query,HTTPException
+from sqlalchemy import select,func,case
+from sqlalchemy.orm import Session
+from .db import db_session
+from .domain import CATEGORIES,org
+from .models import Order,Client
+from .security import require
+
+router=APIRouter()
+FIELDS=('issue','kit','condition')
+COMMON_CONDITION=['Следы эксплуатации','Царапины','Потёртости','Без видимых повреждений','Трещины корпуса']
+DEFAULTS={
+ 'pc':{'issue':['Не включается','Нет изображения','Самопроизвольно выключается','Сильно шумит','Медленно работает','Не загружается система'],'kit':['Системный блок','Кабель питания','Без кабелей']},
+ 'laptop':{'issue':['Не включается','Не заряжается','Нет изображения','Разбит экран','Перегревается','Не работает клавиатура','Медленно работает'],'kit':['Ноутбук без зарядного устройства','С блоком питания','С сумкой','С блоком питания и сумкой']},
+ 'phone':{'issue':['Разбит экран','Не включается','Не заряжается','Быстро разряжается','Нет звука','Не работает сенсор','После попадания жидкости'],'kit':['Без аксессуаров','С чехлом','С зарядным устройством','С SIM-картой']},
+ 'tablet':{'issue':['Разбит экран','Не включается','Не заряжается','Не работает сенсор','Быстро разряжается'],'kit':['Без аксессуаров','С чехлом','С зарядным устройством']},
+ 'printer':{'issue':['Не печатает','Заминает бумагу','Полосы при печати','Бледная печать','Не захватывает бумагу','Ошибка при включении'],'kit':['Без кабелей','С кабелем питания','С картриджем','Без картриджа']},
+ 'cartridge':{'issue':['Закончился тонер','Бледная печать','Полосы при печати','Просыпается тонер'],'kit':['Картридж','С упаковкой']},
+ 'other':{'issue':['Не включается','Работает нестабильно','Механическое повреждение'],'kit':['Без аксессуаров','С кабелем питания']},
+}
+def phrases_for(category,policy):
+    custom=policy.get('quick_phrases') or {}
+    defaults=DEFAULTS.get(category,DEFAULTS['other'])
+    return {key:list(custom[key] if key in custom else defaults.get(key,COMMON_CONDITION)) for key in FIELDS}
+
+def normalized(s):
+    return ' '.join((s or '').strip().casefold().split())
+
+def safe_model(s):
+    # The model field is historical free text. Do not surface obvious personal
+    # identifiers or credentials in shared suggestions; never read client notes.
+    return (2<=len(s)<=160 and not re.search(r'[\r\n\t@]|\d{7,}|(?:\+?[78][\s().-]*)?(?:\d[\s().-]*){10,}|(?:парол|password|pin\s*[:=]|телефон\s*[:=]|imei\s*[:=]|s/n\s*[:=]|серийный номер)',s,re.I))
+
+@router.get('/api/intake/models')
+def models(category:str,q:str=Query(default='',max_length=240),db:Session=Depends(db_session),u=Depends(require('intake'))):
+    if category not in CATEGORIES:raise HTTPException(422,'Неизвестная категория')
+    q=' '.join(q.strip().lower().split())
+    if len(q)==1:return []
+    key=func.lower(func.trim(Order.device))
+    filters=[Order.category==category,func.length(func.trim(Order.device)).between(2,160)]
+    # Each term must match, so "lenovo t480" can find "Ноутбук Lenovo ThinkPad T480".
+    if q:
+        filters.extend(key.contains(word,autoescape=True) for word in q.split())
+    prefix=case((key.startswith(q,autoescape=True),0),else_=1) if q else 0
+    ranked=select(func.max(Order.id).label('latest'),func.count(Order.id).label('uses')).where(*filters).group_by(key)
+    ranked=ranked.order_by(prefix,func.count(Order.id).desc(),func.max(Order.id).desc()) if q else ranked.order_by(func.count(Order.id).desc(),func.max(Order.id).desc())
+    ranked=ranked.limit(40).subquery()
+    # Reproduce ranking explicitly after joining representative spelling.
+    order=[case((func.lower(func.trim(Order.device)).startswith(q,autoescape=True),0),else_=1)] if q else []
+    rows=db.execute(select(Order.device,ranked.c.uses).join(ranked,Order.id==ranked.c.latest).order_by(*order,ranked.c.uses.desc(),ranked.c.latest.desc())).all()
+    results=[];seen=set()
+    for text,count in rows:
+        text=text.strip();k=normalized(text)
+        if k in seen or not safe_model(text):continue
+        seen.add(k);results.append({'value':text,'uses':count})
+        if len(results)==8:break
+    return results
+
+@router.get('/api/intake/phrases')
+def phrases(category:str,device:str=Query(default='',max_length=240),db:Session=Depends(db_session),u=Depends(require('intake'))):
+    if category not in CATEGORIES:raise HTTPException(422,'Неизвестная категория')
+    values=phrases_for(category,org(db).intake_policy.get(category,{}))
+    # Rank only known/administrator-approved phrases. No arbitrary historical
+    # symptom, password, personal note, or condition text leaves this endpoint.
+    if not device.strip():return values
+    counts={k:Counter() for k in FIELDS}
+    rows=db.execute(select(Order.issue,Order.kit,Order.condition).where(Order.category==category,func.lower(func.trim(Order.device))==device.strip().lower()).order_by(Order.id.desc()).limit(250)).all()
+    for row in rows:
+        for k,text in zip(FIELDS,row):counts[k][normalized(text)]+=1
+    return {k:sorted(v,key=lambda x:-counts[k][normalized(x)]) for k,v in values.items()}
+
+@router.get('/api/intake/client-devices/{cid}')
+def client_devices(cid:int,db:Session=Depends(db_session),u=Depends(require('intake'))):
+    if not db.get(Client,cid):raise HTTPException(404,'Клиент не найден')
+    result=[];seen=set()
+    rows=db.scalars(select(Order).where(Order.client_id==cid).order_by(Order.id.desc()).limit(60))
+    for o in rows:
+        serial=str(o.attributes.get('serial_number') or '').strip()[:160]
+        key=(o.category,normalized(o.device),normalized(serial))
+        if key in seen:continue
+        seen.add(key);result.append({'category':o.category,'device':o.device,'serial_number':serial})
+        if len(result)==6:break
+    return result

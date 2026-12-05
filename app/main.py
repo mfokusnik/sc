@@ -33,7 +33,7 @@ from .operations import router as operations_router, assign_number, archive_filt
 
 from .intake_config import router as intake_config_router, public_policy, extra_details, validate_location, release_storage
 
-app=FastAPI(title='Мастерская / Service Center',version='0.4.17',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Мастерская / Service Center',version='0.4.18',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
 app.include_router(import_router)
 app.include_router(analytics_router)
@@ -47,6 +47,8 @@ app.include_router(legacy_sd_router)
 app.include_router(access_router)
 app.include_router(operations_router)
 app.include_router(intake_config_router)
+from .intake_suggestions import router as intake_suggestions_router
+app.include_router(intake_suggestions_router)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'

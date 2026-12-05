@@ -10,6 +10,7 @@ from .domain import CATEGORIES,org,get,event,touch,check_version,lines
 from .security import require
 from .schemas import Strict,Version
 from .operations import lock_org
+from .intake_suggestions import phrases_for
 
 router=APIRouter()
 class ExtraField(Strict):
@@ -26,6 +27,13 @@ class CategoryPolicy(Strict):
     diagnosis_price_id:int|None=Field(default=None,ge=1)
     diagnosis_conditional:bool=True
     fields:list[ExtraField]=Field(default_factory=list,max_length=12)
+    quick_phrases:dict[Literal['issue','kit','condition'],list[str]]=Field(default_factory=dict,max_length=3)
+    @model_validator(mode='after')
+    def quick_valid(self):
+        for items in self.quick_phrases.values():
+            if len(items)>20 or any(not x.strip() or len(x)>120 for x in items) or len({x.casefold().strip() for x in items})!=len(items):
+                raise ValueError('До 20 неповторяющихся фраз по 120 символов')
+        return self
     @model_validator(mode='after')
     def unique(self):
         if len({f.key for f in self.fields})!=len(self.fields):raise ValueError('Повтор поля')
@@ -43,7 +51,7 @@ def public_policy(db):
         rule=o.intake_policy.get(k,{})
         p=db.get(PriceItem,rule.get('diagnosis_price_id')) if rule.get('diagnosis_price_id') else None
         if p and (not p.active or p.category!=k or p.line_kind!='labor'):p=None
-        result[k]={'fields':rule.get('fields',[]),'diagnosis_fee':p.price if p else o.diagnosis_fee,
+        result[k]={'fields':rule.get('fields',[]),'quick_phrases':phrases_for(k,rule),'diagnosis_fee':p.price if p else o.diagnosis_fee,
                    'diagnosis_conditional':rule.get('diagnosis_conditional',True),
                    'diagnosis_price_id':p.id if p else None,'diagnosis_title':p.title if p else ''}
     return result

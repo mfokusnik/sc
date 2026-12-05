@@ -455,9 +455,9 @@ def check_intake_settings(origin):
         try:
             admin.locator('.sidebar').get_by_text('Приёмка и хранение',exact=True).click()
             expect(admin.get_by_role('heading',name='Приёмка и хранение',exact=True)).to_be_visible()
-            admin.get_by_label('Категория',exact=True).click()
+            admin.get_by_role('textbox',name='Категория',exact=True).click()
             admin.get_by_role('option',name='Телефон',exact=True).click()
-            admin.get_by_label('Тариф диагностики').click()
+            admin.get_by_role('textbox',name='Тариф диагностики',exact=True).click()
             admin.get_by_role('option',name=re.compile('Диагностика телефона')).click()
             admin.get_by_role('button',name='Добавить поле',exact=True).click()
             admin.get_by_label('Название поля').fill('Цвет корпуса')
@@ -482,14 +482,14 @@ def check_intake_settings(origin):
             drawer.get_by_label('Неисправность со слов клиента').fill('Нет питания')
             drawer.get_by_label('Цвет корпуса').fill('Чёрный')
             expect(drawer.get_by_label('Диагностика, ₽')).to_have_value('200')
-            drawer.get_by_label('Место хранения',exact=True).click()
+            drawer.get_by_role('textbox',name='Место хранения',exact=True).click()
             eng.get_by_role('option',name='Стеллаж 2 / B3',exact=True).click()
             fits(eng);capture(eng,'configured-intake-mobile')
             drawer.get_by_role('button',name='Принять',exact=True).click()
             expect(drawer.get_by_role('button',name='Открыть заявку',exact=True)).to_be_visible()
             drawer.get_by_role('button',name='Открыть заявку',exact=True).click()
             expect(drawer.get_by_text('Цвет корпуса: Чёрный',exact=True)).to_be_visible()
-            expect(drawer.get_by_label('Место хранения',exact=True)).to_have_value('Стеллаж 2 / B3')
+            expect(drawer.get_by_role('textbox',name='Место хранения',exact=True)).to_have_value('Стеллаж 2 / B3')
             drawer.get_by_role('button',name=re.compile('^Добавить диагностику')).click()
             expect(drawer.get_by_role('tab',name='Смета (1)',exact=True)).to_be_visible()
             capture(eng,'configured-order-mobile')
@@ -542,6 +542,52 @@ def check_archive_dialog(origin):
         fits(eng)
         browser.close()
 
+
+def check_intake_suggestions(origin):
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None),args=['--no-sandbox'])
+        for mobile in (False,True):
+            ctx=browser.new_context(viewport={'width':390,'height':844} if mobile else {'width':1440,'height':900},is_mobile=mobile,has_touch=mobile,device_scale_factor=1)
+            page=ctx.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+            csrf=login(page,origin,'admin','test-password-123')
+            if not mobile:
+                for device,serial in [('Ноутбук Lenovo ThinkPad T480','SER-123'),('Ноутбук Lenovo ThinkPad T480','SER-123'),('Lenovo R61','SER-456')]:
+                    r=ctx.request.post(origin+'/api/orders',headers={'X-CSRF-Token':csrf},data={'name':'Тестовый клиент','phone':'89001234567','category':'laptop','device':device,'issue':'Не включается','attributes':{'serial_number':serial}})
+                    assert r.ok,r.text()
+            try:
+                if mobile:page.locator('.mobile-dock').get_by_role('button',name='Приём техники').click()
+                else:page.locator('.sidebar').get_by_role('button',name='Приём техники',exact=True).click()
+                drawer=page.locator('.drawer-workspace')
+                drawer.get_by_role('button',name='Ноутбук',exact=True).click()
+                model=drawer.locator('input[aria-label="Модель / описание"]')
+                model.fill('lenovo t480')
+                opt=page.get_by_role('option',name=re.compile('Ноутбук Lenovo ThinkPad T480'))
+                expect(opt).to_be_visible()
+                fits(page);capture(page,'intake-models-'+('mobile' if mobile else 'desktop'))
+                model.press('ArrowDown');model.press('Enter')
+                expect(model).to_have_value('Ноутбук Lenovo ThinkPad T480')
+                expect(drawer.get_by_label('Серийный номер / IMEI')).to_have_value('')
+                drawer.get_by_role('button',name='Не включается',exact=True).click()
+                expect(drawer.get_by_label('Неисправность со слов клиента')).to_have_value('Не включается')
+                drawer.get_by_role('button',name='Добавить фразу',exact=True).click()
+                drawer.get_by_role('button',name='Не заряжается',exact=True).click()
+                expect(drawer.get_by_label('Неисправность со слов клиента')).to_have_value('Не включается; Не заряжается')
+                model.fill('Уникальная новая модель')
+                drawer.get_by_label('Неисправность со слов клиента').click()
+                expect(model).to_have_value('Уникальная новая модель')
+                model.fill('')
+                drawer.get_by_label('Телефон',exact=True).fill('89001234567')
+                expect(drawer.get_by_label('Клиент',exact=True)).to_have_value('Тестовый клиент')
+                drawer.get_by_role('button',name=re.compile('Lenovo R61')).click()
+                expect(model).to_have_value('Lenovo R61')
+                expect(drawer.get_by_label('Серийный номер / IMEI')).to_have_value('SER-456')
+                fits(page);capture(page,'intake-repeated-device-'+('mobile' if mobile else 'desktop'))
+                assert not errors,errors
+            except Exception:
+                capture(page,'intake-suggestions-failure-'+('mobile' if mobile else 'desktop'));raise
+            finally:ctx.close()
+        browser.close()
+
 def main():
     if not (ROOT/'app/ui/index.html').is_file(): raise SystemExit('React build absent')
     with tempfile.TemporaryDirectory(prefix='sc-frontdesk-') as tmp:
@@ -560,7 +606,10 @@ def main():
                         break
                     except OSError:time.sleep(.1)
                 else:raise RuntimeError('Server did not start')
-                if '--archive-dialog' in sys.argv:
+                if '--intake-suggestions' in sys.argv:
+                    check_intake_suggestions(origin)
+                    print('PASS: historical models, editable quick phrases, repeated intake, mobile and desktop')
+                elif '--archive-dialog' in sys.argv:
                     check_archive_dialog(origin)
                     print('PASS: archive reason, restore and in-app confirmation')
                 elif '--intake-settings' in sys.argv:
