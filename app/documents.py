@@ -24,6 +24,7 @@ def render(doc, origin, auto_print=False):
     stream = BytesIO()
     qr.save(stream, format='PNG')
     img = base64.b64encode(stream.getvalue()).decode()
+    extras=''.join(field(x['label'],x['value']) for x in s.get('extra_fields',[]))
     rows = ''.join(
         f'<tr><td>{e(x["title"])}</td><td class="num">{x["qty"]}</td>'
         f'<td class="num">{rub(x["unit_price"])}</td><td class="num">{rub(x["discount"])}</td>'
@@ -55,7 +56,7 @@ def render(doc, origin, auto_print=False):
     </style></head><body><header class="screenbar"><div><b>Документ #{doc.id}</b><div class="muted">Версия {s['revision']} · A4</div></div><button onclick="window.print()">Печать / Ctrl+P</button></header><main class="paper">
     <div class="org"><div><h1>{e(o['name'])}</h1><div class="org-info">ИНН {e(o['inn'])} · ОГРН {e(o['ogrn'])}<br>{e(o['address'])}<br>{e(o['phone'])}</div></div><div class="qr"><img alt="QR для сотрудника" src="data:image/png;base64,{img}"><span>Скан для сотрудника</span></div></div>
     <div class="doc-heading"><h2>{e(DOC_KINDS[s['kind']])} №{e(order_no)}</h2><div class="muted">Дата {e(s.get('local_date') or s['issued_at'][:10])} · Версия {s['revision']}</div>{return_ref}</div>
-    <section><h3>Клиент и оборудование</h3><div class="fields">{field('Клиент',c['name'])}{field('Телефон',c['phone'])}{field('Оборудование',s['device'])}{field('Категория',s['category'])}{field('Серийный номер / IMEI',s['serial_number']) if s.get('serial_number') else ''}<div class="wide">{field('Заявленная неисправность',s['issue'])}</div>{field('Комплектация',s['kit'])}{field('Внешнее состояние',s['condition'])}</div><div class="diagnosis">{e(diag)}</div></section>
+    <section><h3>Клиент и оборудование</h3><div class="fields">{field('Клиент',c['name'])}{field('Телефон',c['phone'])}{field('Оборудование',s['device'])}{field('Категория',s['category'])}{field('Серийный номер / IMEI',s['serial_number']) if s.get('serial_number') else ''}<div class="wide">{field('Заявленная неисправность',s['issue'])}</div>{field('Комплектация',s['kit'])}{field('Внешнее состояние',s['condition'])}{extras}</div><div class="diagnosis">{e(diag)}</div></section>
     {diagnosis}{pricing}{warranties}{terms}<div class="signatures"><div><div class="signline"></div><div class="muted">Сотрудник: {e(s['employee'])}</div></div><div><div class="signline"></div><div class="muted">Клиент: {e(c['name'])}</div></div></div><div class="footer">ID документа {doc.id} · SHA-256 снимка данных: {e(doc.digest)}</div></main>{auto}</body></html>'''
 
 def render_label(order, origin, auto_print=False):
