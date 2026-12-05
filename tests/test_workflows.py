@@ -55,12 +55,26 @@ def test_price_alias_snapshot_discount_and_version(env):
 
 def test_status_concurrency_and_closed(env):
     make,_=env;a=make();b=make('engineer');o=intake(a)['order']; path='/api/orders/'+str(o['id'])
-    assert a.patch(path,json={'version':1,'status':'issued'}).status_code==422
+    assert a.patch(path,json={'version':1,'status':'unknown'}).status_code==422
     o=ok(a.patch(path,json={'version':1,'status':'diagnostics','diagnosis':'Вентилятор'})); assert o['version']==2
     assert b.patch(path,json={'version':1,'diagnosis':'Перезапись'}).status_code==409
     for target in ('repair','ready','issued'):
         o=ok(a.patch(path,json={'version':o['version'],'status':target}))
     assert a.post(path+'/lines',json={'version':o['version'],'title':'Недопустимо','unit_price':100}).status_code==422
+    o=ok(b.patch(path,json={'version':o['version'],'serial_number':'NEW-IMEI','device':'Исправленная модель','issue':'Исправленная жалоба','kit':'Кабель','condition':'Царапины'}))
+    assert o['status']=='issued' and o['device']=='Исправленная модель' and o['attributes']['serial_number']=='NEW-IMEI'
+    change=next(h['detail'] for h in o['history'] if h['kind']=='order.updated' and 'serial_number' in h['detail'])
+    assert change['serial_number']==['','NEW-IMEI'] and change['device']==['Чёрный системный блок','Исправленная модель']
+    o=ok(a.patch(path,json={'version':o['version'],'status':'received'}))
+    assert o['status']=='received' and o['issued_on'] is None
+    o=ok(a.patch(path,json={'version':o['version'],'status':'issued'}))
+    assert o['status']=='issued' and o['issued_on']
+    label=a.get(f"/print/label/{o['id']}")
+    assert label.status_code==200 and 'data:image/png;base64' in label.text and 'Исправленная модель' in label.text
+    assert make('buyer').get(f"/print/label/{o['id']}").status_code==403
+    assert b.get('/api/system/backup-status').status_code==403
+    assert b.get('/api/system/backup').status_code==403
+
 
 def test_procurement(env):
     make,_=env;a=make();e=make('engineer');b=make('buyer');o=intake(e)['order']; path='/api/orders/'+str(o['id'])
