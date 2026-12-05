@@ -32,7 +32,8 @@ const synonyms=[
  ['полка','полку','стеллаж','хранение']
 ];
 const dictionary=new Map(synonyms.flatMap(group=>group.map(word=>[word,group[0]])));
-const tokens=s=>normalizeGuide(s).split(' ').filter(w=>w&&!stop.has(w)).map(w=>dictionary.get(w)||w);
+function canonical(word){if(dictionary.has(word))return dictionary.get(word);if(word.length<5)return word;const candidates=new Set();for(const [known,value] of dictionary){if(closeWord(word,known)===.62)candidates.add(value)}return candidates.size===1?[...candidates][0]:word;}
+const tokens=s=>normalizeGuide(s).split(' ').filter(w=>w&&!stop.has(w)).map(canonical);
 const distinct=xs=>[...new Set(xs)];
 function closeWord(a,b){
  if(a===b)return 1;
