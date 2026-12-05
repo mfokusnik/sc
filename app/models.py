@@ -261,6 +261,7 @@ class PartAlternative(Base):
 class OrderComment(Base):
     __tablename__='order_comments'
     id: Mapped[int] = mapped_column(primary_key=True)
+    part_id: Mapped[int|None] = mapped_column(ForeignKey('part_requests.id'),nullable=True,index=True)
     order_id: Mapped[int] = mapped_column(ForeignKey('orders.id'),index=True)
     author_id: Mapped[int] = mapped_column(ForeignKey('users.id'))
     reply_to_id: Mapped[int|None] = mapped_column(ForeignKey('order_comments.id'),nullable=True)
@@ -275,6 +276,18 @@ class OrderComment(Base):
     version: Mapped[int] = mapped_column(Integer,default=1,nullable=False)
     __mapper_args__={'version_id_col':version}
     __table_args__=(UniqueConstraint('order_id','author_id','request_key',name='uq_comment_request'),)
+
+class DiscussionSubscription(Base):
+    __tablename__='discussion_subscriptions'
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id'),primary_key=True)
+    scope: Mapped[str] = mapped_column(String(60),primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean,default=True)
+
+class CommentReaction(Base):
+    __tablename__='comment_reactions'
+    comment_id: Mapped[int] = mapped_column(ForeignKey('order_comments.id'),primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id'),primary_key=True)
+    reaction: Mapped[str] = mapped_column(String(12),primary_key=True)
 
 class StaffNotification(Base):
     __tablename__='staff_notifications'
