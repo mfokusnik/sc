@@ -234,7 +234,7 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
     o=get(db,Order,oid); check_version(o,body.version); changes={}
     if body.status is not None and body.status!=o.status:
         if body.status not in order_transitions(o): raise HTTPException(422,'Недопустимый переход статуса')
-        if body.status=='cancelled' and o.paid_at: raise HTTPException(422,'Сначала исправьте отметку об оплате')
+        if body.status=='cancelled' and (o.paid_at or o.attributes.get('legacy_payment_state')=='paid'): raise HTTPException(422,'Сначала исправьте отметку об оплате')
         if body.status=='issued':
             if o.warranty_decision=='pending': raise HTTPException(422,'Укажите результат рассмотрения гарантии перед выдачей')
             o.issued_on=date.fromisoformat(business_date(db));release_storage(db,u,o)
@@ -273,6 +273,8 @@ def warranty_decision(oid:int,body:s.WarrantyDecision,db:Session=Depends(db_sess
 @app.patch('/api/orders/{oid}/payment')
 def confirm_payment(oid:int,body:s.PaymentIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
     o=get(db,Order,oid); check_version(o,body.version)
+    if o.attributes.get('legacy_payment_state')=='paid' and o.paid_at is None:
+        raise HTTPException(422,'Оплата уже отмечена в старой базе, дата неизвестна. Повторная оплата запрещена.')
     if body.paid and o.status=='cancelled': raise HTTPException(422,'Заявка отменена')
     if body.issue and (not body.paid or o.status!='ready' or o.warranty_decision=='pending'):raise HTTPException(422,'Выдача доступна для готового ремонта с решённой гарантией')
     if body.issue:
@@ -324,7 +326,7 @@ def editable(o):
     if o.status in ('issued','cancelled'): raise HTTPException(422,'Заявка закрыта')
 def price_editable(o):
     editable(o)
-    if o.paid_at: raise HTTPException(422,'Сначала исправьте отметку об оплате')
+    if o.paid_at or o.attributes.get('legacy_payment_state')=='paid': raise HTTPException(422,'Сначала исправьте отметку об оплате')
 @app.post('/api/orders/{oid}/lines',status_code=201)
 def add_line(oid:int,body:s.LineIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
     o=get(db,Order,oid); check_version(o,body.version); price_editable(o)
