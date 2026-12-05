@@ -70,3 +70,50 @@ def test_discussion_rejects_cross_order_replies_and_invalid_uploads(env):
     assert len(ok(eng.get(p1))['items'])==1
     assert ok(eng.get(p2))['items']==[]
     assert ok(add(eng,p2,photos=[img()]),201)['photo_ids']
+
+def test_teamwork_scoped_purchase_and_subscription(env):
+    make,_=env
+    admin,eng,reception,buyer,director=[make(x) for x in ('admin','engineer','reception','buyer','forms-director')]
+    uid=ok(eng.get('/api/me'))['user']['id']
+    o=intake(reception)['order'];base=f"/api/orders/{o['id']}";path=base+'/discussion'
+    o=ok(reception.patch(base,json={'version':o['version'],'assignee_id':uid}))
+    assert ok(eng.get(path))['subscribed']
+    assert ok(reception.get(path))['subscribed']
+    assert not ok(director.get(path))['subscribed']
+    ok(director.put(path+'/subscription',json={'enabled':True}))
+    first=ok(add(eng,path,'Проверка охлаждения',photos=[img()]),201)
+    assert ok(director.get(path))['unread']==1
+    assert ok(reception.get('/api/orders'))[0]['discussion_unread']==1
+    assert ok(reception.get(path+'?q=охлаждения'))['items'][0]['id']==first['id']
+    assert ok(reception.get(path+'?q=несуществующее'))['items']==[]
+    ok(reception.post(path+'/read',json={'through':first['id']}))
+    assert ok(reception.get(path))['unread']==0
+    assert ok(reception.get('/api/orders'))[0]['discussion_unread']==0
+    reaction=ok(reception.put(path+'/'+str(first['id'])+'/reaction',json={'kind':'done','enabled':True}))
+    assert reaction['reactions']==[{'kind':'done','count':1,'mine':True,'staff':['reception']}]
+    second=ok(director.put(path+'/'+str(first['id'])+'/reaction',json={'kind':'done','enabled':True}))
+    assert second['reactions'][0]['count']==2
+    assert second['version']==first['version']
+    assert ok(eng.get(base))['version']==o['version']
+    ok(director.put(path+'/subscription',json={'enabled':False}))
+    second=ok(add(eng,path,'Новая запись'),201)
+    assert ok(director.get(path))['unread']==1 # old unread is retained; no extra notification
+    # Purchase conversation is isolated, including file and reply access.
+    o=ok(eng.post(base+'/parts',json={'version':o['version'],'title':'Вентилятор','estimated':120000,'status':'requested'}),201)
+    pid=o['parts'][0]['id'];suffix='?part_id='+str(pid)
+    assert ok(buyer.get(path+suffix))['items']==[]
+    part=ok(add(buyer,path+suffix,'Фото разъёма',photos=[img()]),201)
+    assert part['photo_ids']
+    assert ok(eng.get(path+suffix))['items'][0]['id']==part['id']
+    assert len(ok(eng.get(path))['items'])==2
+    assert add(buyer,path+suffix,'Ответ на закрытый контекст',reply=first['id']).status_code==404
+    aid=part['photo_ids'][0]
+    assert buyer.get(path+'/'+str(part['id'])+'/photo/'+str(aid)+suffix).content==img()
+    assert buyer.get(path+'/'+str(first['id'])+'/photo/'+str(first['photo_ids'][0])+suffix).status_code==404
+    assert buyer.get(path).status_code==403
+    assert ok(buyer.get(path+'/references?kind=service&part_id='+str(pid)))==[]
+    reply=ok(add(eng,path+suffix,'Подходит',reply=part['id']),201)
+    notification=ok(buyer.get('/api/notifications'))['items'][0]
+    assert notification['comment_id']==reply['id'] and notification['part_id']==pid
+    assert ok(buyer.get(path+suffix))['subscribed']
+    assert ok(eng.get(base))['version']==o['version']
