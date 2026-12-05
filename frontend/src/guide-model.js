@@ -90,8 +90,8 @@ export function guideExcerpt(article,query){
  return ranked[0]?.score>0?ranked[0].line.slice(0,240):article.summary;
 }
 export const contextTopics={
- order:['save-error','correct-facts','undo-payment','locked-estimate','warranty','callback-storage','documents','repair'],
- intake:['save-error','missing-order','connection','intake','print-error'],
+ order:['save-error','correct-facts','undo-payment','locked-estimate','warranty','callback-storage','documents','repair','duplicate'],
+ intake:['save-error','missing-order','connection','intake','print-error','duplicate'],
  cartridges:['refill','save-error','connection','print-error'],
  parts:['purchases','missing-action','connection'],
  'purchase-context':['purchases','missing-action'],
@@ -106,6 +106,12 @@ export const contextTopics={
  reports:['reports','missing-wage'],
  backup:['admin','connection'],
  scan:['print-error','documents'],
+ login:['login-help','connection'],
+ 'staff-access':['login-help','missing-action'],
+ 'daily-report':['reports','rates'],
+ operations:['archive','callback-storage','duplicate'],
+ import:['admin','connection'],
+ mail:['login-help','admin'],
  showcase:['sales','missing-action'],
  sales:['sales','missing-action'],
  prices:['rates','refill'],
@@ -115,3 +121,28 @@ export const helpTopics=(page,articles)=> (contextTopics[page]||['missing-action
 
 // GitHub-compatible anchors for cross references in the Markdown source.
 export const articleAnchor=title=>String(title||'').toLocaleLowerCase('ru').replace(/[^\p{L}\p{N}\s_-]/gu,'').trim().replace(/\s+/g,'-');
+
+// Only recognized server messages are linked; arbitrary input and client data
+// are never passed to the help window or written to a diagnostic record.
+const errorTopics=[
+ ['connection',/нет связи с сервисом|некорректный ответ сервера|не удалось обновить данные/],
+ ['login-help',/войдите в систему|неверный csrf токен|неверный логин или пароль/],
+ ['save-error',/заявка изменилась у другого сотрудника|запись уже изменена другим сотрудником|конфликт данных|проверьте заполнение полей|настройки полей изменились|дополнительный статус отключен|статус не соответствует базовому этапу|некорректное значение/],
+ ['undo-payment',/сначала исправьте отметку об оплате/],
+ ['payment',/оплата уже отмечена в старой базе/],
+ ['warranty',/укажите результат рассмотрения гарантии перед выдачей|выдача доступна для готового ремонта с решенной гарантией|нет открытого гарантийного обращения/],
+ ['estimate',/нет суммы к оплате|диагностика уже в смете|добавьте диагностику отдельно по условиям приема|диагностика бесплатна/],
+ ['locked-estimate',/смета закрыта/],
+ ['callback-storage',/техника уже выдана/],
+ ['purchases',/нельзя отменить оплаченную закупку|плановую стоимость можно уточнить до покупки и оплаты/]
+];
+export function helpForError(message,status){
+ const normalized=normalizeGuide(message);
+ const match=errorTopics.find(([,pattern])=>pattern.test(normalized));
+ if(match)return match[0];
+ if(status===401)return 'login-help';
+ if(status===403)return 'missing-action';
+ if(status===409)return 'save-error';
+ if(status===0)return 'connection';
+ return null;
+}
