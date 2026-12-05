@@ -849,11 +849,29 @@ def check_personal_workspace(origin):
         expect(page.get_by_role('menuitem',name='Витрина',exact=True)).to_be_visible()
         page.get_by_role('menuitem',name='Витрина',exact=True).click()
         expect(page.get_by_role('heading',name='Витрина',exact=True)).to_be_visible()
+        sidebar.get_by_text('Заявки',exact=True).click()
+        # Save a distinct refill workbench and verify both temporary and fixed filters.
+        page.get_by_role('button',name='Заправки',exact=True).click()
+        expect(page.get_by_role('textbox',name='Тип заявки')).to_have_value('Картриджи')
+        page.get_by_role('button',name='Сохранить вид',exact=True).click()
+        view_dialog=page.get_by_role('dialog',name='Сохранить текущее представление')
+        view_dialog.get_by_role('textbox',name='Название представления').fill('Моя заправка')
+        view_dialog.get_by_role('checkbox',name='Открывать этот вид при входе в журнал').check()
+        view_dialog.get_by_role('button',name='Сохранить',exact=True).click()
+        expect(view_dialog).to_have_count(0)
+        expect(page.get_by_text('При открытии используется закреплённый стартовый вид.',exact=True)).to_be_visible()
+        page.get_by_role('button',name='Гарантии на рассмотрении',exact=True).click()
+        expect(page.get_by_role('textbox',name='Гарантия',exact=True)).to_have_value('Гарантия на рассмотрении')
+        page.reload()
+        expect(page.get_by_role('textbox',name='Тип заявки')).to_have_value('Картриджи')
+        expect(page.get_by_role('textbox',name='Гарантия',exact=True)).to_have_value('Все обращения')
+        capture(page,'personal-journal-profile')
         # Independent login/browser inherits only this user's server-side preferences.
         other=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True,device_scale_factor=1)
         mobile=other.new_page();mobile.on('pageerror',lambda e:errors.append(str(e)))
         login(mobile,origin,'admin','test-password-123')
         expect(mobile.get_by_role('heading',name='Заявки',exact=True)).to_be_visible()
+        expect(mobile.get_by_role('textbox',name='Тип заявки')).to_have_value('Картриджи')
         mobile.get_by_role('button',name='Профиль',exact=True).click()
         mobile.get_by_role('menuitem',name='Закладки',exact=True).click()
         mobile_desk=mobile.get_by_role('dialog',name='Моё рабочее пространство · личное')
@@ -868,6 +886,17 @@ def check_personal_workspace(origin):
         engineer=browser.new_context(viewport={'width':1440,'height':900})
         ep=engineer.new_page();login(ep,origin,'engineer','test-engineer-123')
         assert engineer.request.get(origin+'/api/workspace').json()['preferences']['intake_first']=='client'
+        assert engineer.request.get(origin+'/api/workspace/journal').json()['views']==[]
+        expect(ep.get_by_role('textbox',name='Тип заявки')).to_have_value('Все работы')
+        ep.get_by_role('button',name='Гарантии на рассмотрении',exact=True).click()
+        expect(ep.get_by_role('textbox',name='Гарантия',exact=True)).to_have_value('Гарантия на рассмотрении')
+        for _ in range(30):
+            profile=engineer.request.get(origin+'/api/workspace/journal').json()
+            if (profile.get('last') or {}).get('warranty')=='pending':break
+            time.sleep(.1)
+        else:raise AssertionError('Journal filters were not remembered')
+        ep.reload()
+        expect(ep.get_by_role('textbox',name='Гарантия',exact=True)).to_have_value('Гарантия на рассмотрении')
         assert not errors,errors
         browser.close()
 
