@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {ActionIcon,Alert,Badge,Box,Button,Drawer,Group,Indicator,Paper,Stack,Text,TextInput,Textarea,Title,UnstyledButton} from '@mantine/core';
+import {ActionIcon,Alert,Badge,Box,Button,Drawer,Group,Indicator,Paper,SegmentedControl,Stack,Text,TextInput,Textarea,Title,UnstyledButton} from '@mantine/core';
 import {useMediaQuery} from '@mantine/hooks';
 import {useQuery} from '@tanstack/react-query';
 import {IconBell,IconCheck,IconArrowRight,IconSwitchHorizontal} from '@tabler/icons-react';
@@ -30,7 +30,7 @@ export function Alternatives({part,has,closed=false}){
 }
 
 export function Inbox({openTarget,userId}){
- const [opened,O]=useState(false),[limit,L]=useState(50),mobile=useMediaQuery('(max-width:47.99em)'),action=useAction();
+ const [opened,O]=useState(false),[limit,L]=useState(50),[view,V]=useState('all'),mobile=useMediaQuery('(max-width:47.99em)'),action=useAction();
  const q=useQuery({queryKey:['inbox',userId,limit],queryFn:({signal})=>api('/notifications?limit='+limit,'GET',undefined,signal),refetchInterval:30000});
  const seen=useRef(null);
  useEffect(()=>{if(!q.data)return;const last=q.data.items[0]?.id||0;if(seen.current!==null&&last>seen.current){const fresh=q.data.items.filter(n=>n.id>seen.current&&!n.read_at);if(fresh.length)notifications.show({id:'inbox-'+last,title:'Новое уведомление',message:fresh.length===1?fresh[0].message:'Новых уведомлений: '+fresh.length,autoClose:6000})}seen.current=Math.max(seen.current||0,last)},[q.data]);
@@ -38,6 +38,6 @@ export function Inbox({openTarget,userId}){
  return <><Indicator disabled={!unread} label={unread>99?'99+':unread} size={16} offset={4} color="red"><ActionIcon variant="subtle" color="gray" aria-label={'Уведомления'+(unread?' ('+unread+')':'')} onClick={()=>O(true)}><IconBell size={20}/></ActionIcon></Indicator>
  <Drawer opened={opened} onClose={()=>O(false)} position="right" size={mobile?'100%':420} title="Уведомления" zIndex={500}><Stack gap="sm">
  <Group justify="space-between"><Text size="sm" c="dimmed">Непрочитанные: {unread}</Text><Button type="button" size="xs" variant="subtle" disabled={!unread} loading={action.busy} onClick={()=>action.run(()=>api('/notifications/read','POST'))}>Прочитать все</Button></Group>
- <Load query={q}>{data=><Stack gap={4}>{data.items.map(n=><UnstyledButton className="inbox-item" data-unread={!n.read_at||undefined} key={n.id} onClick={async()=>{if(await openTarget(n)===false)return;O(false);if(!n.read_at)action.run(()=>api('/notifications/'+n.id+'/read','POST'))}}><Group align="start" wrap="nowrap"><Box flex={1} style={{minWidth:0}}><Text fw={n.read_at?400:650} size="sm">{n.message}</Text><Text size="xs" c="dimmed">#{number(n.order_id)} · {dateTime(n.created_at)}</Text></Box><IconArrowRight size={16}/></Group></UnstyledButton>)}{!data.items.length&&<Text c="dimmed" size="sm" ta="center" py="xl">Уведомлений пока нет</Text>}{data.items.length===limit&&limit<100&&<Button variant="default" onClick={()=>L(100)}>Показать ещё</Button>}</Stack>}</Load>
+ <Load query={q}>{data=><Stack gap={4}><Title order={5}>Требует внимания</Title><SegmentedControl fullWidth size="xs" value={view} onChange={V} data={[{value:'all',label:'Все'},{value:'unread',label:'Новые'},{value:'messages',label:'Обсуждения'},{value:'decisions',label:'Действия'}]}/>{data.items.filter(n=>view==='all'||view==='unread'&&!n.read_at||view==='messages'&&n.comment_id||view==='decisions'&&!n.comment_id&&!n.read_at).map(n=><UnstyledButton className="inbox-item" data-unread={!n.read_at||undefined} key={n.id} onClick={async()=>{if(await openTarget(n)===false)return;O(false);if(!n.read_at)action.run(()=>api('/notifications/'+n.id+'/read','POST'))}}><Group align="start" wrap="nowrap"><Box flex={1} style={{minWidth:0}}><Text fw={n.read_at?400:650} size="sm">{n.message}</Text><Text size="xs" c="dimmed">#{number(n.order_id)} · {dateTime(n.created_at)}</Text></Box><IconArrowRight size={16}/></Group></UnstyledButton>)}{!data.items.length&&<Text c="dimmed" size="sm" ta="center" py="xl">Уведомлений пока нет</Text>}{data.items.length===limit&&limit<100&&<Button variant="default" onClick={()=>L(100)}>Показать ещё</Button>}</Stack>}</Load>
  </Stack></Drawer></>
 }
