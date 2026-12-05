@@ -17,12 +17,13 @@ from .client_lookup import resolve_intake_client
 from .operations import assign_number
 from .domain import order_number
 from .cartridge_models import clean_model
-from .intake_config import public_policy, extra_details, extra_projection
+from .intake_config import public_policy, extra_details, extra_projection, select_equipment_type, policy_for_type
 
 router=APIRouter()
 
 class RefillRow(Strict):
     model:str=Field(min_length=1,max_length=240)
+    equipment_type:str=Field(default='',max_length=36)
     quantity:int=Field(default=1,ge=1,le=20)
     service_id:int|None=Field(default=None,ge=1)
     price:int|None=Field(default=None,ge=0,le=100000000)
@@ -61,15 +62,16 @@ def cartridge_intake(body:RefillBatch,db:Session=Depends(db_session),u=Depends(r
             raise HTTPException(422,'Выберите действующую услугу заправки')
         if tariff and row.price!=tariff.price:
             raise HTTPException(409,'Цена услуги изменилась. Выберите услугу заново.')
-        prepared.append((row,tariff,extra_details(policy,row.extra_fields)))
+        equipment=select_equipment_type(policy,row.equipment_type)
+        prepared.append((row,tariff,extra_details(policy_for_type(policy,row.equipment_type),row.extra_fields),equipment))
     c=resolve_intake_client(db,body.client_id,body.name,body.phone)
     batch=str(uuid4()); result=[]
-    for row,tariff,details in prepared:
+    for row,tariff,details,equipment in prepared:
         for _ in range(row.quantity):
             title=tariff.title if tariff else 'Заправка'
             o=Order(client_id=c.id,created_by=u.id,category='cartridge',device=row.model,
                     issue=title+(' · '+row.note if row.note else ''),
-                    attributes={'intake_kind':'refill','cartridge_batch':batch,**extra_projection(policy,details)},
+                    attributes={'intake_kind':'refill','cartridge_batch':batch,**extra_projection(policy,details),**({'_equipment_type':{'key':equipment['key'],'label':equipment['label']}} if equipment else {})},
                     intake_details=details,
                     diagnosis_fee=0,diagnosis_conditional=False)
             assign_number(db,o);db.add(o);db.flush()
