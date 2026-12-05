@@ -27,7 +27,7 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -40,10 +40,10 @@ jobs:
           export DATABASE_URL=sqlite:///./ci-test.db
           alembic upgrade head
           python -m app.bootstrap
-          python -m pytest -q tests/test_setup_permissions.py tests/test_service_desk_import.py tests/test_intake_suggestions.py tests/test_frontdesk.py tests/test_personal_workspace.py tests/test_daily_workflow.py tests/test_client_knowledge.py tests/test_label_reader.py tests/test_category_classifier.py
+          python -m pytest -q
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       BIND_HOST: 127.0.0.1
       APP_PORT: 9232
@@ -83,6 +83,8 @@ jobs:
           SQL
           echo 'PASS: 6861 orders, 5516 client records, 2487 cartridges, no duplicate historical wages'
           docker compose exec -T web python - < scripts/search_index_smoke.py
+      - name: Actual backup and isolated PostgreSQL restore
+        run: python scripts/backup_restore_smoke.py
       - name: Personal workspace and local recommendations
         run: python scripts/frontdesk_smoke.py --personal-workspace
         env:

@@ -159,7 +159,7 @@ def main():
                         page.get_by_role('tab',name='Смета (1)').click();expect(page.get_by_role('cell',name=re.compile(r'^Профилактическая чистка(?:\s|$)'))).to_be_visible();capture('order-estimate-populated')
                         page.get_by_role('tab',name='История').click();expect(page.get_by_text('История заявки',exact=True)).to_be_visible();capture('order-history')
                         page.get_by_role('button',name='Закрыть',exact=True).click()
-                        views=[('Обзор','overview','Последние заявки'),('Клиенты','clients','Демо · Алексей'),('Закупки','parts','Разъём питания'),('Прайс-лист','pricing','Заправка картриджа'),('Коммерческая политика','rules','Комплект с бумагой'),('Отчёты','reports','Распределение заявок'),('Организация','settings','Реквизиты организации'),('Сотрудники','users','Закупщик')]
+                        views=[('Обзор','overview','Последние заявки'),('Клиенты','clients','Демо · Алексей'),('Закупки','parts','Разъём питания'),('Прайс-лист','pricing','Заправка картриджа'),('Коммерческая политика','rules','Комплект с бумагой'),('Отчёты','reports','Приём и выдача'),('Организация','settings','Реквизиты организации'),('Сотрудники','users','Закупщик')]
                         for label,filename,loaded in views:
                             open_section(page,label)
                             if label=='Закупки':
