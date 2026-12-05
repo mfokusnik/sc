@@ -32,7 +32,7 @@ from .legacy_sd import router as legacy_sd_router
 from .access import router as access_router, email_valid, invalidate
 from .operations import router as operations_router, assign_number, archive_filters, queue_filters, WageRule
 
-from .intake_config import router as intake_config_router, public_policy, extra_details, extra_search, validate_location, release_storage
+from .intake_config import router as intake_config_router, public_policy, extra_details, extra_projection, validate_location, release_storage
 
 app=FastAPI(title='Мастерская / Service Center',version='1.0.1',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
@@ -190,6 +190,15 @@ def order_search_rank(q):
         series,num=term.rsplit('-',1);exact.append((Order.series==series.upper()) & (Order.sequence==int(num)))
     return [case((or_(*exact),0),else_=1)]
 
+def custom_field_filters(db,field,value):
+    if not field:return []
+    category,sep,key=field.partition(':')
+    policy=public_policy(db).get(category,{})
+    if not sep or not any(f['key']==key and f.get('active',True) and f.get('searchable',True) for f in policy.get('fields',[])):
+        raise HTTPException(422,'Неизвестное поле фильтра')
+    expr=Order.attributes['custom_values'][key].as_string()
+    return [Order.category==category,text_matches(expr,value[:1000]) if value else expr.is_not(None)]
+
 def category_filters(category):
     if category=='repair': return [Order.category!='cartridge']
     if category=='cartridge': return [Order.category=='cartridge']
@@ -204,15 +213,15 @@ def assignment_filters(assignment,u):
     return []
 
 @app.get('/api/order-summary')
-def order_summary(q:str='',assignment:str='',category:str='',scope:s.Literal['auto','active','archived','all']='auto',queue:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
+def order_summary(q:str='',assignment:str='',category:str='',extra_field:str='',extra_value:str='',scope:s.Literal['auto','active','archived','all']='auto',queue:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
     counts=dict.fromkeys(STATUSES,0)
-    rows=db.execute(select(Order.status,func.count(Order.id)).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*([] if queue and scope=='auto' else archive_filters(scope,q)),*queue_filters(db,queue)).group_by(Order.status))
+    rows=db.execute(select(Order.status,func.count(Order.id)).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*custom_field_filters(db,extra_field,extra_value),*([] if queue and scope=='auto' else archive_filters(scope,q)),*queue_filters(db,queue)).group_by(Order.status))
     counts.update(dict(rows.all()))
     return counts
 
 @app.get('/api/orders')
-def orders(q:str='',status:str='',assignment:str='',category:str='',limit:int=100,offset:int=0,scope:s.Literal['auto','active','archived','all']='auto',queue:str='',sort:s.Literal['recent','oldest','number','device','client','total_high','total_low']='recent',db:Session=Depends(db_session),u=Depends(require('orders'))):
-    query=select(Order).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*([] if queue and scope=='auto' else archive_filters(scope,q)),*queue_filters(db,queue))
+def orders(q:str='',status:str='',assignment:str='',category:str='',extra_field:str='',extra_value:str='',limit:int=100,offset:int=0,scope:s.Literal['auto','active','archived','all']='auto',queue:str='',sort:s.Literal['recent','oldest','number','device','client','total_high','total_low']='recent',db:Session=Depends(db_session),u=Depends(require('orders'))):
+    query=select(Order).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*custom_field_filters(db,extra_field,extra_value),*([] if queue and scope=='auto' else archive_filters(scope,q)),*queue_filters(db,queue))
     if status:
         if status not in STATUSES: raise HTTPException(422,'Неизвестный статус')
         query=query.where(Order.status==status)
@@ -247,7 +256,7 @@ def intake(body:s.Intake,db:Session=Depends(db_session),u=Depends(require('intak
     validate_location(db,body.storage_key)
     details=extra_details(policy,body.extra_fields)
     c=resolve_intake_client(db,body.client_id,body.name,body.phone)
-    o=Order(client_id=c.id,created_by=u.id,category=body.category,device=body.device,issue=body.issue,kit=body.kit,condition=body.condition,attributes={**body.attributes,'custom_search':extra_search(policy,details)},diagnosis_fee=body.diagnosis_fee if body.diagnosis_fee is not None else policy['diagnosis_fee'],diagnosis_conditional=body.diagnosis_conditional if body.diagnosis_conditional is not None else policy['diagnosis_conditional'],storage_key=body.storage_key,intake_details=details,diagnosis_price_id=policy['diagnosis_price_id'],diagnosis_title=policy['diagnosis_title'])
+    o=Order(client_id=c.id,created_by=u.id,category=body.category,device=body.device,issue=body.issue,kit=body.kit,condition=body.condition,attributes={**body.attributes,**extra_projection(policy,details)},diagnosis_fee=body.diagnosis_fee if body.diagnosis_fee is not None else policy['diagnosis_fee'],diagnosis_conditional=body.diagnosis_conditional if body.diagnosis_conditional is not None else policy['diagnosis_conditional'],storage_key=body.storage_key,intake_details=details,diagnosis_price_id=policy['diagnosis_price_id'],diagnosis_title=policy['diagnosis_title'])
     if source:
         o.return_order_id=source.id; o.return_evidence=evidence; o.warranty_decision='pending'
     assign_number(db,o);db.add(o); db.flush(); event(db,u,'order.created','order',o.id)
@@ -285,7 +294,7 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
         revised=extra_details(policy,body.extra_fields,previous)
         if revised!=previous:
             o.intake_details=revised
-            o.attributes={**o.attributes,'custom_search':extra_search(policy,revised)}
+            o.attributes={**o.attributes,**extra_projection(policy,revised)}
             changes['extra_fields']=[previous,revised]
     if 'assignee_id' in body.model_fields_set and body.assignee_id!=o.assignee_id:
         if body.assignee_id is not None:
