@@ -286,7 +286,18 @@ def check_client_knowledge(origin):
         ctx=browser.new_context(viewport={'width':1440,'height':900});page=ctx.new_page();errors=[]
         page.on('pageerror',lambda err:errors.append(str(err)))
         try:
-            csrf=login(page,origin,'admin','test-password-123')
+            page.goto(origin)
+            page.get_by_label('Логин').fill('admin')
+            page.get_by_role('button',name='Помощь со входом',exact=True).click()
+            login_help=page.get_by_role('dialog',name='Помощь со входом')
+            expect(login_help.get_by_role('heading',name='Не получается войти или забыли пароль')).to_be_visible()
+            expect(login_help.get_by_text('Все темы',exact=True)).to_have_count(0)
+            login_help.get_by_role('button',name='Вернуться ко входу').click()
+            expect(page.get_by_label('Логин')).to_have_value('admin')
+            page.locator('input[autocomplete=current-password]').fill('test-password-123')
+            page.get_by_role('button',name='Войти',exact=True).click()
+            expect(page.locator('.main-surface')).to_be_visible()
+            csrf=ctx.request.get(origin+'/api/me').json()['csrf']
             def call(path,data):
                 r=ctx.request.post(origin+path,headers={'X-CSRF-Token':csrf},data=data)
                 assert r.ok,r.text
@@ -310,6 +321,12 @@ def check_client_knowledge(origin):
             modal.get_by_role('button',name='Закрыть справочник',exact=True).click()
             # Open context help while intake contains unsaved data; closing help must not reset it.
             # Documentation must remain available even when API requests are impossible.
+            # Test direct routing of an actual server error in the current editor.
+            page.evaluate("window.dispatchEvent(new CustomEvent('sc:error-help',{detail:'save-error'}))")
+            error_help=page.get_by_role('dialog',name='Помощь по ошибке')
+            expect(error_help.locator('.guide-article h2')).to_have_text('Не сохраняется заявка или изменения')
+            error_help.get_by_role('button',name='Закрыть помощь').click()
+            expect(drawer.get_by_role('textbox',name='Модель / описание',exact=True)).to_have_value('ThinkPad T480')
             page.route('**/api/guide',lambda route:route.abort())
             page.locator('.drawer-tools').get_by_role('button',name='Помощь по заявке').click()
             help_dialog=page.get_by_role('dialog',name='Помощь по текущему разделу')
