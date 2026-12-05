@@ -31,6 +31,7 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9232/healthz', timeout=3)"]
       interval: 15s
       timeout: 5s
+      start_period: 30s
       retries: 5
 volumes:
   postgres_data:
