@@ -33,7 +33,14 @@ class Intake(Strict):
     condition:str=Field(default='',max_length=2000)
     attributes:dict[str,str]=Field(default_factory=dict,max_length=40)
     diagnosis_fee:int|None=Field(default=None,ge=0,le=100000000)
-    diagnosis_conditional:bool=True
+    diagnosis_conditional:bool|None=None
+    storage_key:str=Field(default='',max_length=36)
+    extra_fields:dict[str,str]=Field(default_factory=dict,max_length=12)
+    @field_validator('extra_fields')
+    @classmethod
+    def extra_size(cls,v):
+        if any(len(k)>36 or len(x)>1000 for k,x in v.items()):raise ValueError('Поле приёмки слишком длинное')
+        return v
     @field_validator('attributes')
     @classmethod
     def attr_size(cls,v):

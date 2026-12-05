@@ -38,6 +38,12 @@ jobs:
         run: |
           pip install -r requirements-dev.txt
           playwright install --with-deps chromium
+      - name: Configurable intake, diagnosis and equipment storage
+        run: |
+          python -m pytest -q tests/test_intake_config.py
+          python scripts/frontdesk_smoke.py --intake-settings
+        env:
+          UI_SCREENSHOTS: artifacts/ui
       - name: Archive, workflow rules and service commissions
         run: python -m pytest -q tests/test_operations.py
       - name: Legacy Service Desk import and access recovery

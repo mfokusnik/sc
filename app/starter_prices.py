@@ -39,5 +39,10 @@ ROWS=[
 ]
 def seed_prices(db):
     if db.scalar(select(PriceItem.id).limit(1)):return 0
-    db.add_all(PriceItem(category=c,model=m,title=t,price=p*100,cost=0,aliases=a,line_kind='labor') for c,m,t,p,a in ROWS)
+    items=[PriceItem(category=c,model=m,title=t,price=p*100,cost=0,aliases=a,line_kind='labor') for c,m,t,p,a in ROWS]
+    db.add_all(items);db.flush()
+    from .models import Organization
+    o=db.get(Organization,1)
+    if o and not o.intake_policy:
+        o.intake_policy={p.category:{'diagnosis_price_id':p.id,'diagnosis_conditional':True,'fields':[]} for p in items if p.title.startswith('Диагностика')}
     return len(ROWS)

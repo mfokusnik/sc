@@ -27,6 +27,9 @@ def archive_filters(scope,q):
     return [Order.archived==False]
 def queue_filters(db,queue):
     if not queue:return []
+    if queue=='storage-missing':return [Order.storage_key=='',Order.status.not_in(['issued','cancelled'])]
+    if queue.startswith('storage-'):return [Order.storage_key==queue.removeprefix('storage-')]
+    if queue=='stored':return [Order.storage_key!='']
     if queue=='due':return [Order.callback_on<=date.fromisoformat(business_date(db)),Order.status.not_in(['issued','cancelled'])]
     if queue=='callbacks':return [Order.callback_on.is_not(None),Order.status.not_in(['issued','cancelled'])]
     if queue=='unclaimed':

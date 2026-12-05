@@ -435,6 +435,69 @@ def check_wages(origin):
             capture(admin,'wages-failure-admin');capture(eng,'wages-failure-engineer');raise
         finally:browser.close()
 
+
+def check_intake_settings(origin):
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None),args=['--no-sandbox'])
+        desktop=browser.new_context(viewport={'width':1440,'height':900})
+        admin=desktop.new_page()
+        csrf=login(admin,origin,'admin','test-password-123')
+        errors=[]
+        admin.on('pageerror',lambda err:errors.append(str(err)))
+        def call(path,data):
+            r=desktop.request.post(origin+path,headers={'X-CSRF-Token':csrf},data=data)
+            assert r.ok,r.text();return r.json()
+        call('/api/users',{'login':'engineer','name':'Инженер','password':'test-engineer-123','roles':['engineer']})
+        call('/api/prices',{'category':'phone','title':'Диагностика телефона','price':20000,'line_kind':'labor','wage_mode':'percent','wage_value':40})
+        mobile=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True,device_scale_factor=1)
+        eng=mobile.new_page()
+        eng.on('pageerror',lambda err:errors.append(str(err)))
+        try:
+            admin.locator('.sidebar').get_by_text('Приёмка и хранение',exact=True).click()
+            expect(admin.get_by_role('heading',name='Приёмка и хранение',exact=True)).to_be_visible()
+            admin.get_by_label('Категория',exact=True).click()
+            admin.get_by_role('option',name='Телефон',exact=True).click()
+            admin.get_by_label('Тариф диагностики').click()
+            admin.get_by_role('option',name=re.compile('Диагностика телефона')).click()
+            admin.get_by_role('button',name='Добавить поле',exact=True).click()
+            admin.get_by_label('Название поля').fill('Цвет корпуса')
+            admin.get_by_label('Обязательно при приёме').check()
+            admin.get_by_role('button',name='Добавить место',exact=True).click()
+            admin.get_by_label('Место хранения',exact=True).fill('Стеллаж 2 / B3')
+            admin.get_by_role('button',name='Сохранить настройки',exact=True).click()
+            # Wait for saved configuration, not merely a button click.
+            for _ in range(50):
+                r=desktop.request.get(origin+'/api/intake-settings').json()
+                if r['categories'].get('phone',{}).get('fields'):break
+                admin.wait_for_timeout(100)
+            else:raise AssertionError('Settings were not saved')
+            capture(admin,'intake-policy-desktop')
+            login(eng,origin,'engineer','test-engineer-123')
+            eng.locator('.mobile-dock').get_by_role('button',name='Приём техники').click()
+            drawer=eng.locator('.drawer-workspace')
+            drawer.get_by_label('Телефон',exact=True).fill('89001234567')
+            drawer.get_by_label('Клиент',exact=True).fill('Иван')
+            drawer.get_by_role('button',name='Телефон',exact=True).click()
+            drawer.get_by_label('Модель / описание').fill('Смартфон')
+            drawer.get_by_label('Неисправность со слов клиента').fill('Нет питания')
+            drawer.get_by_label('Цвет корпуса').fill('Чёрный')
+            expect(drawer.get_by_label('Диагностика, ₽')).to_have_value('200')
+            drawer.get_by_label('Место хранения',exact=True).click()
+            eng.get_by_role('option',name='Стеллаж 2 / B3',exact=True).click()
+            fits(eng);capture(eng,'configured-intake-mobile')
+            drawer.get_by_role('button',name='Принять',exact=True).click()
+            expect(drawer.get_by_role('button',name='Открыть заявку',exact=True)).to_be_visible()
+            drawer.get_by_role('button',name='Открыть заявку',exact=True).click()
+            expect(drawer.get_by_text('Цвет корпуса: Чёрный',exact=True)).to_be_visible()
+            expect(drawer.get_by_label('Место хранения',exact=True)).to_have_value('Стеллаж 2 / B3')
+            drawer.get_by_role('button',name=re.compile('^Добавить диагностику')).click()
+            expect(drawer.get_by_role('tab',name='Смета (1)',exact=True)).to_be_visible()
+            capture(eng,'configured-order-mobile')
+            assert not errors,errors
+        except Exception:
+            capture(admin,'intake-policy-failure');capture(eng,'intake-mobile-failure');raise
+        finally:browser.close()
+
 def main():
     if not (ROOT/'app/ui/index.html').is_file(): raise SystemExit('React build absent')
     with tempfile.TemporaryDirectory(prefix='sc-frontdesk-') as tmp:
@@ -453,7 +516,10 @@ def main():
                         break
                     except OSError:time.sleep(.1)
                 else:raise RuntimeError('Server did not start')
-                if '--wages' in sys.argv:
+                if '--intake-settings' in sys.argv:
+                    check_intake_settings(origin)
+                    print('PASS: intake policy, location and diagnosis on mobile')
+                elif '--wages' in sys.argv:
                     check_wages(origin)
                     print('PASS: wage rate, live request and payout, mobile balance, daily report')
                 elif '--collaboration-sales' in sys.argv:

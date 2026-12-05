@@ -15,12 +15,14 @@ def part_dict(p): return fields(p,'id','order_id','title','qty','note','status',
 def doc_dict(d): return fields(d,'id','order_id','kind','revision','digest','created_at')
 def attachment_dict(a): return fields(a,'id','order_id','document_id','kind','digest','mime','created_at')
 def line_dict(x,u):
-    d=fields(x,'id','price_item_id','title','qty','unit_price','discount','rule_id','rule_revision','warranty_months','line_kind'); d['total']=x.qty*x.unit_price-x.discount
+    d=fields(x,'id','price_item_id','title','qty','unit_price','discount','rule_id','rule_revision','warranty_months','line_kind','is_diagnosis'); d['total']=x.qty*x.unit_price-x.discount
     if can(u,'pricing'): d['unit_cost']=x.unit_cost
     return d
 
 def order_dict(db,o,u,full=False):
     d=fields(o,'id','category','device','issue','kit','condition','attributes','status','diagnosis_fee','diagnosis_conditional','diagnosis','internal_note','assignee_id','created_by','created_at','updated_at','version','paid_at','paid_by','paid_total','issued_on','return_order_id','warranty_decision','outsource_vendor','outsource_note','outsource_cost','outsource_paid_at')
+    from .intake_config import location_label
+    d.update(storage_key=o.storage_key,storage_label=location_label(db,o.storage_key),intake_details=o.intake_details,diagnosis_price_id=o.diagnosis_price_id,diagnosis_title=o.diagnosis_title)
     d.update(number=order_number(o),archived=o.archived,callback_on=o.callback_on,ready_since=o.ready_since)
     d['client']=client_dict(get(db,Client,o.client_id)); ll=lines(db,o.id); d['total']=total_for(ll)
     d['warranty_summary']=[{'title':x.title,'months':x.warranty_months,'until':warranty_until(o.issued_on,x.warranty_months)} for x in ll if x.warranty_months is not None]

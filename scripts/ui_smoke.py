@@ -47,7 +47,7 @@ def main():
                     href=page.get_by_role('link',name='Печать квитанции').get_attribute('href');doc=ctx.new_page();doc.goto(origin+href.split('?')[0]);expect(doc.get_by_text('Чёрный системный блок',exact=False)).to_be_visible();doc.emulate_media(media='print');assert doc.pdf(format='A4').startswith(b'%PDF');doc.close()
                     page.get_by_role('button',name='Открыть заявку').click();expect(page.get_by_role('heading',name='#000001 · Чёрный системный блок')).to_be_visible()
                     page.get_by_label('Диагностика',exact=True).fill('Шум вентилятора');page.get_by_role('button',name='Сохранить',exact=True).click();expect(page.get_by_role('button',name='Сохранить',exact=True)).to_be_disabled()
-                    page.get_by_role('tab',name='Смета (0)').click();page.get_by_label('Название',exact=True).fill('Чистка');page.get_by_label('Цена, ₽',exact=True).fill('1200');page.get_by_role('button',name='Добавить',exact=True).last.click();expect(page.get_by_role('cell',name='Чистка',exact=True)).to_be_visible()
+                    page.get_by_role('tab',name='Смета (0)').click();page.get_by_label('Название',exact=True).fill('Чистка');page.get_by_label('Цена, ₽',exact=True).fill('1200');page.get_by_role('button',name='Добавить',exact=True).last.click();expect(page.get_by_role('cell',name='Чистка',exact=False)).to_be_visible()
                     
                     page.get_by_role('button',name='Гарантия: Чистка',exact=True).click()
                     page.get_by_role('menuitem',name='6 мес.',exact=True).click()
@@ -146,7 +146,7 @@ def main():
                         capture('journal-populated')
                         page.locator('.ag-root').get_by_text('HP LaserJet Pro M404',exact=True).click()
                         expect(page.get_by_role('heading',name='HP LaserJet Pro M404',exact=False)).to_be_visible();capture('order-work-populated')
-                        page.get_by_role('tab',name='Смета (1)').click();expect(page.get_by_role('cell',name='Профилактическая чистка',exact=True)).to_be_visible();capture('order-estimate-populated')
+                        page.get_by_role('tab',name='Смета (1)').click();expect(page.get_by_role('cell',name='Профилактическая чистка',exact=False)).to_be_visible();capture('order-estimate-populated')
                         page.get_by_role('tab',name='История').click();expect(page.get_by_text('История заявки',exact=True)).to_be_visible();capture('order-history')
                         page.get_by_role('button',name='Закрыть',exact=True).click()
                         views=[('Обзор','overview','Последние заявки'),('Клиенты','clients','Демо · Алексей'),('Закупки','parts','Разъём питания'),('Прайс-лист','pricing','Заправка картриджа'),('Коммерческая политика','rules','Комплект с бумагой'),('Отчёты','reports','Распределение заявок'),('Организация','settings','Реквизиты организации'),('Сотрудники','users','Закупщик')]

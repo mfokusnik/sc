@@ -31,7 +31,9 @@ from .legacy_sd import router as legacy_sd_router
 from .access import router as access_router, email_valid, invalidate
 from .operations import router as operations_router, assign_number, archive_filters, queue_filters, WageRule
 
-app=FastAPI(title='Мастерская / Service Center',version='0.4.15',docs_url=None,redoc_url=None,openapi_url=None)
+from .intake_config import router as intake_config_router, public_policy, extra_details, validate_location, release_storage
+
+app=FastAPI(title='Мастерская / Service Center',version='0.4.16',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
 app.include_router(import_router)
 app.include_router(analytics_router)
@@ -44,6 +46,7 @@ app.include_router(wages_router)
 app.include_router(legacy_sd_router)
 app.include_router(access_router)
 app.include_router(operations_router)
+app.include_router(intake_config_router)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'
@@ -109,7 +112,7 @@ def logout(request:Request,response:Response,db:Session=Depends(db_session),u=De
     db.execute(delete(LoginSession).where(LoginSession.token_hash==sha(request.cookies[COOKIE]))); db.commit(); response.delete_cookie(COOKIE,path='/'); return {'ok':True}
 @app.get('/api/meta')
 def meta(db:Session=Depends(db_session),u=Depends(current)):
-    o=org(db); return {'categories':CATEGORIES,'statuses':STATUSES,'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name,'timezone':o.timezone,'today':business_date(db)}
+    o=org(db); return {'categories':CATEGORIES,'statuses':STATUSES,'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name,'timezone':o.timezone,'today':business_date(db),'intake_policy':public_policy(db),'storage_locations':o.storage_locations}
 def text_matches(column, q):
     return func.lower(column).contains(q.lower(), autoescape=True)
 
@@ -128,7 +131,7 @@ def serial_matches(q):
 def client_search_conditions(q):
     conditions=[text_matches(Client.name,q)]
     key=search_phone(q)
-    if key: conditions.extend([Client.phone_key.contains(key, autoescape=True),text_matches(Order.attributes['legacy_phones'].as_string(),key)])
+    if key: conditions.extend([Client.phone_key.contains(key, autoescape=True),Client.id.in_(select(Order.client_id).where(text_matches(Order.attributes['legacy_phones'].as_string(),key)))])
     conditions.append(Client.id.in_(select(Order.client_id).where(serial_matches(q))))
     return conditions
 
@@ -209,8 +212,11 @@ def intake(body:s.Intake,db:Session=Depends(db_session),u=Depends(require('intak
         evidence={'issued_on':source.issued_on.isoformat() if source.issued_on else None,
                   'lines':[{'id':x.id,'title':x.title,'months':x.warranty_months,'until':warranty_until(source.issued_on,x.warranty_months)} for x in candidates],
                   'selected_line_id':body.return_line_id}
+    policy=public_policy(db)[body.category]
+    validate_location(db,body.storage_key)
+    details=extra_details(policy,body.extra_fields)
     c=resolve_intake_client(db,body.client_id,body.name,body.phone)
-    o=Order(client_id=c.id,created_by=u.id,category=body.category,device=body.device,issue=body.issue,kit=body.kit,condition=body.condition,attributes=body.attributes,diagnosis_fee=body.diagnosis_fee if body.diagnosis_fee is not None else org(db).diagnosis_fee,diagnosis_conditional=body.diagnosis_conditional)
+    o=Order(client_id=c.id,created_by=u.id,category=body.category,device=body.device,issue=body.issue,kit=body.kit,condition=body.condition,attributes=body.attributes,diagnosis_fee=body.diagnosis_fee if body.diagnosis_fee is not None else policy['diagnosis_fee'],diagnosis_conditional=body.diagnosis_conditional if body.diagnosis_conditional is not None else policy['diagnosis_conditional'],storage_key=body.storage_key,intake_details=details,diagnosis_price_id=policy['diagnosis_price_id'],diagnosis_title=policy['diagnosis_title'])
     if source:
         o.return_order_id=source.id; o.return_evidence=evidence; o.warranty_decision='pending'
     assign_number(db,o);db.add(o); db.flush(); event(db,u,'order.created','order',o.id)
@@ -227,7 +233,7 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
         if body.status=='cancelled' and o.paid_at: raise HTTPException(422,'Сначала исправьте отметку об оплате')
         if body.status=='issued':
             if o.warranty_decision=='pending': raise HTTPException(422,'Укажите результат рассмотрения гарантии перед выдачей')
-            o.issued_on=date.fromisoformat(business_date(db))
+            o.issued_on=date.fromisoformat(business_date(db));release_storage(db,u,o)
         changes['status']=[o.status,body.status]; o.status=body.status
         o.ready_since=now() if o.status=='ready' else None
         if o.status in ('issued','cancelled'):o.callback_on=None
@@ -266,7 +272,7 @@ def confirm_payment(oid:int,body:s.PaymentIn,db:Session=Depends(db_session),u=De
     if body.paid and o.status=='cancelled': raise HTTPException(422,'Заявка отменена')
     if body.issue and (not body.paid or o.status!='ready' or o.warranty_decision=='pending'):raise HTTPException(422,'Выдача доступна для готового ремонта с решённой гарантией')
     if body.issue:
-        o.status='issued';o.issued_on=date.fromisoformat(business_date(db));o.ready_since=None;o.callback_on=None
+        o.status='issued';o.issued_on=date.fromisoformat(business_date(db));o.ready_since=None;o.callback_on=None;release_storage(db,u,o)
         for p in db.scalars(select(PartRequest).where(PartRequest.order_id==oid)):resolve_superseded(db,u,o,p,'Ремонт закрыт')
         event(db,u,'order.updated','order',oid,{'status':['ready','issued']})
     if body.paid == (o.paid_at is not None):
@@ -321,7 +327,9 @@ def add_line(oid:int,body:s.LineIn,db:Session=Depends(db_session),u=Depends(requ
     if body.price_item_id is not None:
         p=get(db,PriceItem,body.price_item_id)
         if not p.active or p.category!=o.category: raise HTTPException(422,'Позиция недоступна для категории')
-        x=OrderLine(order_id=oid,price_item_id=p.id,title=p.title,qty=body.qty,unit_price=p.price,unit_cost=p.cost,line_kind=p.line_kind)
+        is_diagnosis=o.diagnosis_price_id==p.id
+        if is_diagnosis and (body.qty!=1 or any(x.is_diagnosis or x.price_item_id==p.id for x in lines(db,oid))):raise HTTPException(422,'Диагностика добавляется один раз')
+        x=OrderLine(order_id=oid,price_item_id=p.id,title=(o.diagnosis_title or p.title) if is_diagnosis else p.title,qty=body.qty,unit_price=o.diagnosis_fee if is_diagnosis else p.price,unit_cost=p.cost,line_kind=p.line_kind,is_diagnosis=is_diagnosis)
     else:
         if not body.title or body.unit_price is None: raise HTTPException(422,'Укажите название и цену')
         if body.unit_cost and not can(u,'pricing'): raise HTTPException(403,'Нет права указывать себестоимость')
@@ -333,6 +341,7 @@ def edit_line(oid:int,lid:int,body:s.LinePatch,db:Session=Depends(db_session),u=
     o=get(db,Order,oid); check_version(o,body.version); price_editable(o)
     x=get(db,OrderLine,lid)
     if x.order_id!=oid: raise HTTPException(404,'Позиция не найдена')
+    if x.is_diagnosis and body.qty!=1:raise HTTPException(422,'Диагностика добавляется один раз')
     if body.discount>body.qty*body.unit_price: raise HTTPException(422,'Скидка превышает стоимость позиции')
     before=fields(x,'title','qty','unit_price','discount','line_kind')
     after=body.model_dump(exclude={'version'},exclude_none=True)
@@ -375,6 +384,7 @@ def apply_rule(oid:int,rid:int,body:s.Version,db:Session=Depends(db_session),u=D
     if not applicable(r,o.category,total_for(ll),business_date(db)) or not r.item_id or rid in {x.rule_id for x in ll}: raise HTTPException(422,'Правило недоступно')
     p=get(db,PriceItem,r.item_id)
     if not p.active or r.discount>p.price: raise HTTPException(422,'Цена изменилась. Проверьте правило в настройках')
+    if p.id==o.diagnosis_price_id:raise HTTPException(422,'Добавьте диагностику отдельно по условиям приёма')
     db.add(OrderLine(order_id=oid,price_item_id=p.id,title=p.title,qty=1,unit_price=p.price,unit_cost=p.cost,line_kind=p.line_kind,discount=r.discount,rule_id=r.id,rule_revision=r.revision)); touch(o); event(db,u,'rule.applied','order',oid,{'rule_id':r.id,'revision':r.revision,'discount':r.discount}); db.commit(); return order_dict(db,o,u,True)
 @app.get('/api/parts')
 def parts(db:Session=Depends(db_session),u=Depends(current)):
