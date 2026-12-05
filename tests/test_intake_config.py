@@ -84,3 +84,24 @@ def test_typed_fields_refills_history_search_and_documents(env):
     ok(director.put('/api/intake-settings',json=cfg))
     assert row['id'] not in [x['id'] for x in ok(eng.get('/api/orders?q=12345'))]
     assert any(x['key']=='count' and x['value']=='12345' for x in ok(eng.get(url))['intake_details'])
+
+def test_equipment_profiles_templates_and_print_settings(env):
+    make,_=env;director=make('director');eng=make('engineer')
+    price=ok(director.post('/api/prices',json={'category':'other','title':'Диагностика ТВ','price':50000,'line_kind':'labor'}),201)
+    cfg={'categories':{'other':{'equipment_types':[{'key':'tv','label':'Телевизор','diagnosis_price_id':price['id']}],'fields':[{'key':'diagonal','label':'Диагональ','kind':'number','equipment_types':['tv'],'required':True,'print_on_documents':True}],'templates':[{'key':'noimage','label':'Нет изображения','issue':'Нет изображения, звук есть'}]}},'locations':[],'printing':{'titles':{'intake':'Приёмный акт'},'label_width_mm':65,'label_height_mm':35,'show_kit':False}}
+    ok(director.put('/api/intake-settings',json=cfg))
+    policy=ok(eng.get('/api/meta'))['intake_policy']['other']
+    assert policy['equipment_types'][0]['diagnosis_fee']==50000 and policy['templates'][0]['issue']=='Нет изображения, звук есть'
+    base={'name':'Клиент','phone':'89001234567','category':'other','device':'Samsung','issue':'Нет изображения'}
+    assert eng.post('/api/orders',json={**base,'equipment_type':'tv'}).status_code==422
+    simple=ok(eng.post('/api/orders',json=base),201)['order']
+    assert not simple['intake_details'] and simple['equipment_type'] is None
+    r=ok(eng.post('/api/orders',json={**base,'equipment_type':'tv','extra_fields':{'diagonal':'55'},'kit':'Пульт'}),201)
+    o=r['order'];url='/api/orders/'+str(o['id'])
+    assert o['category']=='other' and o['equipment_type']['label']=='Телевизор' and o['diagnosis_fee']==50000
+    snap=ok(eng.get('/api/documents/'+str(r['document_id'])))['snapshot']
+    assert snap['category']=='Телевизор' and snap['print_options']['titles']['intake']=='Приёмный акт' and snap['extra_fields'][0]['value']=='55'
+    assert o['id'] in [x['id'] for x in ok(eng.get('/api/orders?extra_field=other:diagonal&extra_value=55'))]
+    o=ok(eng.patch(url,json={'version':o['version'],'equipment_type':''}))
+    assert o['equipment_type'] is None and o['intake_details'][0]['value']=='55'
+    assert ok(eng.get('/api/documents/'+str(r['document_id'])))['snapshot']==snap
