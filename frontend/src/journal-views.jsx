@@ -42,7 +42,7 @@ export function JournalViews({data,filters,profile,personal,preferences}){
  return <Box className="journal-personal-views">
  <Group gap={6} wrap="wrap" align="end">
   <Select aria-label="Мои представления" label="Мои представления" placeholder="Выбрать сохранённый вид" data={data.views.map(v=>({value:v.id,label:v.name+(v.id===data.default_id?' · стартовый':'')}))} value={selected?.id||null} onChange={choose} searchable allowDeselect={false} style={{flex:'1 1 220px',maxWidth:360}}/>
-  <Button size="sm" variant="light" leftSection={<IconPlus size={16}/>} onClick={()=>open(null)} disabled={profile.saving}>Сохранить вид</Button>{selected&&selected.id!==data.default_id&&<Button size="sm" variant="default" disabled={profile.saving} onClick={()=>profile.run('/default','PUT',{view_id:selected.id})}>Сделать стартовым</Button>
+  <Button size="sm" variant="light" leftSection={<IconPlus size={16}/>} onClick={()=>open(null)} disabled={profile.saving}>Сохранить вид</Button>{selected&&selected.id!==data.default_id&&<Button size="sm" variant="default" disabled={profile.saving} onClick={()=>profile.run('/default','PUT',{view_id:selected.id})}>Сделать стартовым</Button>}
   <Menu position="bottom-end" withinPortal><Menu.Target><ActionIcon variant="default" size="lg" aria-label="Настройки представлений" disabled={profile.saving}><IconDots size={19}/></ActionIcon></Menu.Target><Menu.Dropdown>
    <Menu.Label>Открытие журнала</Menu.Label>
    <Menu.Item onClick={()=>profile.run('/remember','PUT',{remember:!data.remember})}>{data.remember?'Не запоминать последние фильтры':'Запоминать последние фильтры'}</Menu.Item>
