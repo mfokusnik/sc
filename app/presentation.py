@@ -30,6 +30,11 @@ def order_dict(db,o,u,full=False,prepared=None):
     d.update(storage_key=o.storage_key,storage_label=storage_label,intake_details=o.intake_details,diagnosis_price_id=o.diagnosis_price_id,diagnosis_title=o.diagnosis_title)
     from .status_settings import order_variant
     d['status_variant']=order_variant(db,o)
+    saved_type=o.attributes.get('_equipment_type') or {}
+    if saved_type:
+        current_type=next((x for x in org(db).intake_policy.get(o.category,{}).get('equipment_types',[]) if x['key']==saved_type.get('key')),None)
+        d['equipment_type']={'key':saved_type['key'],'label':current_type['label'] if current_type else saved_type['label']}
+    else:d['equipment_type']=None
     d.update(number=order_number(o),archived=o.archived,callback_on=o.callback_on,ready_since=o.ready_since)
     if prepared is None:
         c=get(db,Client,o.client_id);ll=lines(db,o.id)
