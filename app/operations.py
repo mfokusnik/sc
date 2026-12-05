@@ -27,6 +27,7 @@ def archive_filters(scope,q):
     return [Order.archived==False]
 def queue_filters(db,queue):
     if not queue:return []
+    if queue=='stale':return [Order.status.in_(['received','diagnostics','repair']),Order.updated_at<=now()-timedelta(days=3)]
     if queue=='storage-missing':return [Order.storage_key=='',Order.status.not_in(['issued','cancelled'])]
     if queue.startswith('storage-'):return [Order.storage_key==queue.removeprefix('storage-')]
     if queue=='stored':return [Order.storage_key!='']
@@ -39,13 +40,14 @@ def queue_filters(db,queue):
             col=Order.ready_since if rule['basis']=='ready' else Order.created_at
             return [Order.status==rule['status'],col.is_not(None),col<=now()-timedelta(days=rule['days']),or_(Order.attributes['legacy_missing_intake'].as_boolean().is_(None),Order.attributes['legacy_missing_intake'].as_boolean()==False)]
     raise HTTPException(422,'Неизвестная очередь')
-def queue_count(db,queue):
-    return db.scalar(select(func.count(Order.id)).where(*queue_filters(db,queue)))
+def queue_count(db,queue,scope='all'):
+    return db.scalar(select(func.count(Order.id)).where(*archive_filters(scope,''),*queue_filters(db,queue)))
 @router.get('/api/operations/queues')
-def queues(db:Session=Depends(db_session),u=Depends(require('orders'))):
-    today=date.fromisoformat(business_date(db))
-    return {'callbacks':queue_count(db,'callbacks'),'due':db.scalar(select(func.count(Order.id)).where(*queue_filters(db,'callbacks'),Order.callback_on<=today)),
-        'unclaimed':queue_count(db,'unclaimed'),'unclaimed_days':org(db).unclaimed_days,'rules':[dict(r,count=queue_count(db,'rule-'+r['key'])) for r in org(db).review_rules]}
+def queues(scope:Literal['all','active','archived']='all',db:Session=Depends(db_session),u=Depends(require('orders'))):
+    count=lambda key:queue_count(db,key,scope)
+    settings=org(db)
+    return {'callbacks':count('callbacks'),'due':count('due'),'stale':count('stale'),'stale_days':3,
+        'unclaimed':count('unclaimed'),'unclaimed_days':settings.unclaimed_days,'rules':[dict(r,count=count('rule-'+r['key'])) for r in settings.review_rules]}
 @router.get('/api/operations/settings')
 def settings_get(db:Session=Depends(db_session),u=Depends(require('settings'))):
     o=org(db)

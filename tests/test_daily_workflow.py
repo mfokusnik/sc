@@ -87,3 +87,29 @@ def test_client_directory_sort_covers_all_pages(env):
     r=admin.get('/api/client-directory',params={'sort':'name','offset':50,'limit':50})
     assert r.status_code==200,r.text
     assert r.json()['total']==60 and r.json()['items'][0]['name']=='Клиент 050'
+
+
+def test_attention_queues_scope_and_stale_activity(env):
+    from datetime import timedelta
+    from app.models import now
+    make,factory=env;admin=make()
+    old=intake(admin,device='Давно без изменений')
+    archived=intake(admin,device='Архивная заявка')
+    recent=intake(admin,device='Свежая заявка')
+    ready=intake(admin,device='Готовая заявка')
+    issued=intake(admin,device='Выданная заявка')
+    with factory.begin() as db:
+        for entry,status,age in [(old,'repair',4),(archived,'diagnostics',4),(recent,'received',1),(ready,'ready',4),(issued,'issued',4)]:
+            o=db.get(Order,entry['id'])
+            o.status=status;o.updated_at=now()-timedelta(days=age)
+            o.archived=entry['id']==archived['id']
+    for scope,expected in [('active',[old['id']]),('archived',[archived['id']]),('all',[old['id'],archived['id']])]:
+        r=admin.get('/api/operations/queues',params={'scope':scope})
+        assert r.status_code==200,r.text
+        assert r.json()['stale']==len(expected)
+        params={'scope':scope,'queue':'stale'}
+        rows=admin.get('/api/orders',params=params)
+        assert rows.status_code==200,rows.text
+        assert sorted(x['id'] for x in rows.json())==sorted(expected)
+        assert sum(admin.get('/api/order-summary',params=params).json().values())==len(expected)
+    assert make('buyer').get('/api/operations/queues',params={'scope':'active'}).status_code==403
