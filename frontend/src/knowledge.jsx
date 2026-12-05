@@ -32,7 +32,7 @@ export function GuidePage({has=()=>true,go=()=>{},canOpen=()=>false,initialArtic
 }
 function GuideLibrary({markdown,has,go,canOpen,initialArticle,contextPage,compact}){
  const articles=useMemo(()=>parseGuide(markdown),[markdown]);
- const [filter,F]=useState(''),[scope,S]=useState('relevant'),[selected,A]=useState(initialArticle||''),[menu,M]=useState(false);const uniqueId=useId();
+ const [filter,F]=useState(''),[scope,S]=useState(()=>initialArticle&&!articles.some(a=>a.id===initialArticle&&isRelevant(a,has))?'all':'relevant'),[selected,A]=useState(initialArticle||''),[menu,M]=useState(false);const uniqueId=useId();
  const top=useRef(null),searchRef=useRef(null),bodyRef=useRef(null);
  const relevant=useMemo(()=>articles.filter(a=>isRelevant(a,has)),[articles,has]),visible=scope==='all'?articles:relevant;
  const current=visible.find(a=>a.id===selected);
@@ -41,7 +41,7 @@ function GuideLibrary({markdown,has,go,canOpen,initialArticle,contextPage,compac
  const groups=[...new Set(visible.map(a=>a.group))];
  const choose=id=>{if(id&&!visible.some(a=>a.id===id))S('all');A(id);F('');M(false);requestAnimationFrame(()=>{top.current?.scrollIntoView({block:'start'});top.current?.focus({preventScroll:true})})};
  const home=()=>choose('');
- useEffect(()=>{if(initialArticle){A(initialArticle);F('');M(false)}},[initialArticle]);
+ useEffect(()=>{if(initialArticle){if(!relevant.some(a=>a.id===initialArticle))S('all');A(initialArticle);F('');M(false)}},[initialArticle,relevant]);
  const index=current?visible.findIndex(a=>a.id===current.id):-1;
  const jump=id=>{const element=document.getElementById(uniqueId+'-'+id);element?.scrollIntoView({block:'start'});element?.focus({preventScroll:true})};
  const headingId=(title)=>current?.headings.find(h=>h.title===title)?.id;
@@ -72,10 +72,22 @@ function GuideLibrary({markdown,has,go,canOpen,initialArticle,contextPage,compac
  </Box>;
 }
 
-export function ContextHelp({opened,onClose,page,has}){
+export function ContextHelp({opened,onClose,page,has,initialArticle}){
  const mobile=useMediaQuery('(max-width:47.99em)');
- return <Modal opened={opened} onClose={onClose} title="Помощь по текущему разделу" closeButtonProps={{'aria-label':'Закрыть помощь'}} size="xl" fullScreen={mobile} zIndex={700} scrollAreaComponent={ScrollArea.Autosize} closeOnClickOutside={false}>
+ return <Modal opened={opened} onClose={onClose} title={initialArticle?'Помощь по ошибке':'Помощь по текущему разделу'} closeButtonProps={{'aria-label':'Закрыть помощь'}} size="xl" fullScreen={mobile} zIndex={700} scrollAreaComponent={ScrollArea.Autosize} closeOnClickOutside={false}>
   <Text size="sm" c="dimmed" mb="sm">Рабочее окно остаётся открытым. Закройте помощь, чтобы продолжить работу.</Text>
-  {opened&&<GuidePage has={has} contextPage={page} compact/>}
+  {opened&&<GuidePage has={has} contextPage={page} initialArticle={initialArticle} compact/>}
+ </Modal>;
+}
+
+export function LoginHelp({article,onClose}){
+ const mobile=useMediaQuery('(max-width:47.99em)');
+ const [selected,S]=useState(article==='connection'?'connection':'login-help');
+ const publicArticles=useMemo(()=>parseGuide(staffGuide).filter(a=>['login-help','connection'].includes(a.id)),[]);
+ const current=publicArticles.find(a=>a.id===selected);
+ return <Modal opened onClose={onClose} title="Помощь со входом" closeButtonProps={{'aria-label':'Закрыть помощь'}} size="lg" fullScreen={mobile} zIndex={750} closeOnClickOutside={false}>
+  <Stack gap="sm"><SegmentedControl value={selected} onChange={S} data={[{value:'login-help',label:'Вход и пароль'},{value:'connection',label:'Нет связи'}]}/>
+  <Title order={3}>{current?.title}</Title><Box className="guide-prose"><ReactMarkdown>{current?.body||''}</ReactMarkdown></Box>
+  <Button variant="default" onClick={onClose}>Вернуться ко входу</Button></Stack>
  </Modal>;
 }
