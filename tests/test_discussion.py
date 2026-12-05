@@ -117,3 +117,21 @@ def test_teamwork_scoped_purchase_and_subscription(env):
     assert notification['comment_id']==reply['id'] and notification['part_id']==pid
     assert ok(buyer.get(path+suffix))['subscribed']
     assert ok(eng.get(base))['version']==o['version']
+
+def test_parallel_staff_comments_do_not_overwrite_order_or_each_other(env):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    make,_=env
+    reception=make('reception');eng=make('engineer');director=make('forms-director')
+    o=intake(reception)['order'];base=f"/api/orders/{o['id']}";path=base+'/discussion'
+    barrier=Barrier(2)
+    def send(client,body):
+        barrier.wait(timeout=5)
+        return ok(add(client,path,body),201)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a=pool.submit(send,eng,'Измерения инженера')
+        b=pool.submit(send,director,'Решение руководителя')
+        assert a.result(timeout=15)['id']!=b.result(timeout=15)['id']
+    assert {r['body'] for r in ok(reception.get(path))['items']}=={'Измерения инженера','Решение руководителя'}
+    assert ok(reception.get(base))['version']==o['version']
+    assert ok(reception.get(path))['unread']==2
