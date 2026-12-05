@@ -4,6 +4,9 @@ Never accepts a user-supplied target name; never drops or restores over service.
 The source is the disposable, seeded Compose test stack.
 """
 import os
+import json
+import urllib.request
+from http.cookiejar import CookieJar
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -28,7 +31,24 @@ def main():
         baseline=fingerprint('service')
         if not baseline or 'orders|0|' in baseline:
             raise RuntimeError('Expected seeded source database')
-        dump=create_backup(Path(directory))
+        # The host CLI remains supported. Also exercise the administrator download
+        # against the disposable PostgreSQL stack and restore that actual download.
+        local_dump=create_backup(Path(directory))
+        assert local_dump.stat().st_size>0
+        origin='http://127.0.0.1:'+os.environ.get('APP_PORT','9232')
+        opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        login=urllib.request.Request(origin+'/api/login',data=json.dumps({'login':'admin','password':'test-password-123'}).encode(),headers={'Content-Type':'application/json'})
+        with opener.open(login,timeout=20) as response:
+            assert response.status==200
+        with opener.open(origin+'/api/system/backup-status',timeout=20) as response:
+            assert json.load(response)['available']
+        dump=Path(directory)/'downloaded.dump'
+        with opener.open(origin+'/api/system/backup',timeout=660) as response, dump.open('wb') as output:
+            assert response.status==200 and response.headers.get('Content-Disposition')
+            import shutil
+            shutil.copyfileobj(response,output)
+        with dump.open('rb') as source:
+            assert source.read(5)==b'PGDMP'
         try:
             compose('createdb','-U','service','-T','template0',target)
             created=True
