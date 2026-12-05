@@ -37,7 +37,7 @@ def check(origin):
         call('/api/prices',{'category':'cartridge','model':'HP 85A','aliases':['CE285A'],'title':'Заправка','price':65000,'cost':20000})
         admin.locator('.sidebar').get_by_text('Витрина',exact=True).click()
         admin.get_by_role('button',name='Новый товар').click()
-        admin.get_by_label('Название',exact=True).fill('Ноутбук Lenovo T480')
+        admin.get_by_role('textbox',name=re.compile('^Название')).fill('Ноутбук Lenovo T480')
         admin.get_by_label('Артикул',exact=True).fill('T480-01')
         admin.get_by_label('Состояние',exact=True).click()
         admin.get_by_role('option',name='Б/у',exact=True).click()
@@ -145,6 +145,82 @@ def check_settings(origin):
         finally:
             browser.close()
 
+
+def check_price_navigation(origin):
+    """Regression: revise an agreed quote, navigate both role views and keep the queue."""
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None),args=['--no-sandbox'])
+        ctx=browser.new_context(viewport={'width':1440,'height':900})
+        page=ctx.new_page();errors=[]
+        page.on('pageerror',lambda err:errors.append(str(err)))
+        try:
+            csrf=login(page,origin,'admin','test-password-123')
+            headers={'X-CSRF-Token':csrf}
+            def post(path,data):
+                r=ctx.request.post(origin+path,headers=headers,data=data)
+                assert r.ok,r.text()
+                return r.json()
+            post('/api/users',{'login':'buyer','name':'Закупщик','password':'test-buyer-123','roles':['buyer']})
+            o=post('/api/orders',{'name':'Тестовый клиент','phone':'89000000099','category':'laptop','device':'Ноутбук тестовый','issue':'Матрица'})['order']
+            path='/api/orders/'+str(o['id'])
+            o=post(path+'/lines',{'version':o['version'],'title':'Замена матрицы','unit_price':100000,'warranty_months':6})
+            doc=post(path+'/documents',{'version':o['version'],'kind':'estimate'})
+            o=ctx.request.get(origin+path).json()
+            o=post(path+'/parts',{'version':o['version'],'title':'Матрица тестовая','estimated':100000,'status':'requested'})
+            order_no=str(o['id']).zfill(6)
+            page.locator('.sidebar').get_by_text('Закупки',exact=True).click()
+            page.get_by_label('Поиск закупок').fill('Матрица тестовая')
+            page.get_by_role('button',name='Открыть ремонт №'+order_no).click()
+            drawer=page.locator('.drawer-workspace')
+            expect(drawer.get_by_role('heading',name='#'+order_no+' · Ноутбук тестовый')).to_be_visible()
+            expect(drawer.get_by_role('tab',name='Запчасти (1)')).to_have_attribute('aria-selected','true')
+            drawer.get_by_role('button',name='Изменить смету').click()
+            drawer.get_by_role('button',name='Изменить позицию: Замена матрицы').click()
+            modal=page.get_by_role('dialog',name='Изменить позицию сметы')
+            modal.get_by_role('textbox',name=re.compile('Цена за единицу')).fill('2000')
+            capture(page,'edit-price-desktop')
+            modal.get_by_role('button',name='Сохранить цену').click()
+            expect(modal).to_have_count(0)
+            revised=ctx.request.get(origin+path).json()
+            assert revised['total']==200000 and revised['lines'][0]['warranty_months']==6
+            assert ctx.request.get(origin+'/api/documents/'+str(doc['id'])).json()['snapshot']['total']==100000
+            page.locator('.drawer-tools').get_by_role('button',name='Закрыть').click()
+            expect(page.get_by_label('Поиск закупок')).to_have_value('Матрица тестовая')
+            page.get_by_role('button',name='Согласовать',exact=True).click()
+            editor=page.get_by_role('dialog',name='Матрица тестовая')
+            editor.get_by_role('textbox',name=re.compile('Плановая стоимость')).fill('2000')
+            capture(page,'purchase-plan-desktop')
+            editor.get_by_role('button',name='Сохранить',exact=True).click()
+            expect(editor).to_have_count(0)
+            purchase=ctx.request.get(origin+'/api/parts').json()[0]
+            assert purchase['status']=='approved' and purchase['estimated']==200000
+            # Buyer must open a linked repair context without customer data.
+            mobile=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True,device_scale_factor=1)
+            buyer=mobile.new_page();buyer.on('pageerror',lambda err:errors.append(str(err)))
+            login(buyer,origin,'buyer','test-buyer-123')
+            buyer.get_by_role('button',name='Открыть ремонт №'+order_no).click()
+            expect(buyer.locator('.drawer-workspace').get_by_role('heading',name='#'+order_no+' · Ноутбук тестовый')).to_be_visible()
+            expect(buyer.get_by_text('Тестовый клиент',exact=True)).to_have_count(0)
+            assert mobile.request.get(origin+path).status==403
+            fits(buyer);capture(buyer,'buyer-repair-mobile')
+            buyer.locator('.drawer-tools').get_by_role('button',name='Закрыть').click()
+            expect(buyer.get_by_role('heading',name='Закупки',exact=True)).to_be_visible()
+            # Same administrator on a narrow screen: edit an actual repair, not a mock.
+            page.set_viewport_size({'width':390,'height':844})
+            page.get_by_role('button',name='Открыть ремонт №'+order_no).click()
+            drawer.get_by_role('button',name='Изменить смету').click()
+            expect(drawer.get_by_role('button',name='Изменить',exact=True)).to_be_visible()
+            fits(page);capture(page,'estimate-mobile-cards')
+            drawer.get_by_role('button',name='Изменить',exact=True).click()
+            expect(page.get_by_role('dialog',name='Изменить позицию сметы')).to_be_visible()
+            capture(page,'edit-price-mobile')
+            assert not errors,errors
+        except Exception:
+            capture(page,'price-navigation-failure')
+            raise
+        finally:
+            browser.close()
+
 def main():
     if not (ROOT/'app/ui/index.html').is_file(): raise SystemExit('React build absent')
     with tempfile.TemporaryDirectory(prefix='sc-frontdesk-') as tmp:
@@ -163,7 +239,10 @@ def main():
                         break
                     except OSError:time.sleep(.1)
                 else:raise RuntimeError('Server did not start')
-                if '--settings' in sys.argv:
+                if '--price-navigation' in sys.argv:
+                    check_price_navigation(origin)
+                    print('PASS: price revision, purchase navigation, role scope and mobile estimate')
+                elif '--settings' in sys.argv:
                     check_settings(origin)
                     print('PASS: organization settings, branding upload/delete and mobile layout')
                 else:

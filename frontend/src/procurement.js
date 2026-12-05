@@ -3,7 +3,7 @@ const active=new Set(['approved','ordered','purchased']);
 export const queues=[['active','В работе'],['requested','На согласовании'],['approved','К покупке'],['ordered','Заказано'],['purchased','К доставке'],['unpaid','Не оплачено'],['all','Все']];
 export function matchesQueue(part,queue){
  if(queue==='all')return true;
- if(queue==='active')return active.has(part.status);
+ if(queue==='active')return part.status==='requested'||active.has(part.status);
  if(queue==='unpaid')return part.payment==='unpaid'&&(active.has(part.status)||part.status==='delivered');
  return part.status===queue;
 }

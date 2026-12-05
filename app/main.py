@@ -20,7 +20,7 @@ from .presentation import *
 from .documents import render
 from .frontdesk import router as frontdesk_router
 
-app=FastAPI(title='Мастерская / Service Center',version='0.4.7',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Мастерская / Service Center',version='0.4.8',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
@@ -287,6 +287,21 @@ def add_line(oid:int,body:s.LineIn,db:Session=Depends(db_session),u=Depends(requ
         x=OrderLine(order_id=oid,title=body.title,qty=body.qty,unit_price=body.unit_price,unit_cost=body.unit_cost)
     x.warranty_months=body.warranty_months
     db.add(x); touch(o); event(db,u,'line.added','order',oid,{'title':x.title}); db.commit(); return order_dict(db,o,u,True)
+@app.patch('/api/orders/{oid}/lines/{lid}')
+def edit_line(oid:int,lid:int,body:s.LinePatch,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    o=get(db,Order,oid); check_version(o,body.version); price_editable(o)
+    x=get(db,OrderLine,lid)
+    if x.order_id!=oid: raise HTTPException(404,'Позиция не найдена')
+    if body.discount>body.qty*body.unit_price: raise HTTPException(422,'Скидка превышает стоимость позиции')
+    before=fields(x,'title','qty','unit_price','discount')
+    after=body.model_dump(exclude={'version'})
+    if before!=after:
+        for k,v in after.items(): setattr(x,k,v)
+        touch(o); event(db,u,'line.updated','order',oid,{'line_id':lid,'title':x.title,'before':before,'after':after,
+            'previous_total':before['qty']*before['unit_price']-before['discount'],
+            'new_total':x.qty*x.unit_price-x.discount}); db.commit()
+    return order_dict(db,o,u,True)
+
 @app.delete('/api/orders/{oid}/lines/{lid}')
 def remove_line(oid:int,lid:int,version:int,db:Session=Depends(db_session),u=Depends(require('orders'))):
     o=get(db,Order,oid); check_version(o,version); price_editable(o); x=get(db,OrderLine,lid)
@@ -326,6 +341,14 @@ def parts(db:Session=Depends(db_session),u=Depends(current)):
     if not can(u,'orders'): query=query.where(PartRequest.status!='recommended')
     # Active requests must never disappear behind a historical record limit.
     return [{**part_dict(p),'device':device,'order_status':status,'requested_by':name} for p,device,status,name in db.execute(query.order_by(PartRequest.id.desc()))]
+@app.get('/api/parts/order-context/{oid}')
+def procurement_order_context(oid:int,db:Session=Depends(db_session),u=Depends(require('buy'))):
+    o=get(db,Order,oid)
+    requests=list(db.scalars(select(PartRequest).where(PartRequest.order_id==oid,PartRequest.status!='recommended').order_by(PartRequest.id)))
+    if not requests: raise HTTPException(404,'Закупки для заявки не найдены')
+    # Restricted projection: no client, retail prices, diagnosis, or private notes.
+    return {'id':o.id,'device':o.device,'status':o.status,'category':o.category,'parts':[part_dict(p) for p in requests]}
+
 @app.post('/api/orders/{oid}/parts',status_code=201)
 def request_part(oid:int,body:s.PartIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
     o=get(db,Order,oid); check_version(o,body.version); editable(o); p=PartRequest(order_id=oid,created_by=u.id,**body.model_dump(exclude={'version'})); db.add(p); db.flush(); touch(o); event(db,u,'part.'+p.status,'order',oid,{'part_id':p.id,'title':p.title}); db.commit(); return order_dict(db,o,u,True)
@@ -350,6 +373,9 @@ def part_patch(pid:int,body:s.PartPatch,db:Session=Depends(db_session),u=Depends
         if body.status=='approved' and not can(u,'pricing'): raise HTTPException(403,'Согласование доступно руководителю')
         if body.status=='purchased' and body.actual is None and p.actual is None: raise HTTPException(422,'Укажите фактическую стоимость')
         changes['status']=[p.status,body.status]; p.status=body.status
+    if body.estimated is not None and body.estimated!=p.estimated:
+        if target not in ('requested','approved','ordered') or p.actual is not None or p.payment=='paid': raise HTTPException(422,'Плановую стоимость можно уточнить до покупки и оплаты')
+        changes['estimated']=[p.estimated,body.estimated]; p.estimated=body.estimated
     for k in ('payment','actual','supplier'):
         v=getattr(body,k)
         if v is not None and v!=getattr(p,k): changes[k]=v; setattr(p,k,v)

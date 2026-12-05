@@ -72,6 +72,12 @@ class LineIn(Version):
     unit_price:int|None=Field(default=None,ge=0,le=100000000)
     unit_cost:int=Field(default=0,ge=0,le=100000000)
     warranty_months:int|None=Field(default=None,ge=1,le=1200)
+class LinePatch(Version):
+    title:str=Field(min_length=1,max_length=200)
+    qty:int=Field(ge=1,le=100)
+    unit_price:int=Field(ge=0,le=100000000)
+    discount:int=Field(default=0,ge=0,le=10000000000)
+
 class RuleIn(Strict):
     name:str=Field(min_length=1,max_length=200)
     category:Literal['','pc','laptop','phone','tablet','printer','cartridge','other']=''
@@ -92,6 +98,7 @@ class PartIn(Version):
     estimated:int=Field(default=0,ge=0,le=100000000)
 class PartPatch(Version):
     status:str|None=None
+    estimated:int|None=Field(default=None,ge=0,le=100000000)
     payment:Literal['unpaid','paid']|None=None
     actual:int|None=Field(default=None,ge=0,le=100000000)
     supplier:str|None=Field(default=None,max_length=200)
