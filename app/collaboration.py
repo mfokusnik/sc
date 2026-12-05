@@ -105,7 +105,7 @@ def inbox_state(db,uid):
 def inbox(limit:int=50,offset:int=0,db:Session=Depends(db_session),u=Depends(current)):
     unread,_=inbox_state(db,u.id)
     rows=db.scalars(select(StaffNotification).where(StaffNotification.recipient_id==u.id).order_by(StaffNotification.id.desc()).offset(max(0,offset)).limit(max(1,min(limit,100))))
-    return {'unread':unread,'items':[fields(n,'id','order_id','part_id','kind','message','created_at','read_at') for n in rows]}
+    return {'unread':unread,'items':[fields(n,'id','order_id','part_id','comment_id','kind','message','created_at','read_at') for n in rows]}
 
 @router.post('/api/notifications/read')
 def mark_all(db:Session=Depends(db_session),u=Depends(current)):
