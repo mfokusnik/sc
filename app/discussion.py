@@ -140,7 +140,7 @@ def reference_search(oid:int,kind:Literal['staff','service'],q:str='',part_id:in
     def matches(s):return all(t in s.casefold().replace('ё','е') for t in term.split())
     if kind=='staff':
         return [{'kind':'staff','id':x.id,'label':x.name} for x in db.scalars(select(User).where(User.active==True).order_by(User.name,User.id)) if allowed_staff(x,p) and matches(x.name+' '+x.login)][:12]
-    if not can(u,'orders'):return []
+    if p or not can(u,'orders'):return []
     found=[]
     for x in db.scalars(select(PriceItem).where(PriceItem.active==True,PriceItem.category==o.category).order_by(PriceItem.title,PriceItem.id)):
         if matches(' '.join([x.title,x.model,*x.aliases])):
@@ -174,7 +174,7 @@ def add_comment(oid:int,payload:str=Form(...),photos:list[UploadFile]=File(defau
     if prior:return serialize(db,[prior],u)[0]
     if len(photos)>MAX_PHOTOS:raise HTTPException(422,'Не более 5 фотографий за один комментарий')
     parent=order_comment(db,oid,body.reply_to_id,part_id) if body.reply_to_id else None
-    if p and not can(u,'orders') and any(x.kind=='service' for x in body.refs):raise HTTPException(403,'Недостаточно прав')
+    if p and any(x.kind=='service' for x in body.refs):raise HTTPException(422,'Ссылки на услуги доступны в обсуждении ремонта')
     refs=references(db,o,body.refs,p=p)
     if not body.body.strip() and not photos and not refs:raise HTTPException(422,'Введите комментарий или приложите фото')
     validated=[];total=0
@@ -207,7 +207,7 @@ def edit_comment(oid:int,cid:int,body:CommentEdit,part_id:int|None=None,db:Sessi
     if not editable(row,u):raise HTTPException(403,'Можно редактировать свой комментарий')
     if row.deleted_at:raise HTTPException(422,'Комментарий удалён')
     check_version(row,body.version)
-    if p and not can(u,'orders') and any(x.kind=='service' for x in body.refs):raise HTTPException(403,'Недостаточно прав')
+    if p and any(x.kind=='service' for x in body.refs):raise HTTPException(422,'Ссылки на услуги доступны в обсуждении ремонта')
     refs=references(db,o,body.refs,row.refs,p=p)
     if not body.body.strip() and not row.photo_ids and not refs:raise HTTPException(422,'Введите комментарий или приложите фото')
     old={'body':row.body,'refs':row.refs}
