@@ -266,12 +266,14 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
         changes['status']=[o.status,body.status]; o.status=body.status
         o.ready_since=now() if o.status=='ready' else None
         if o.status in ('issued','cancelled'):o.callback_on=None
-    for k in ('diagnosis','internal_note'):
+    # Intake facts remain correctable even on closed orders; documents and payments remain snapshots.
+    for k in ('diagnosis','internal_note','device','issue','kit','condition'):
         v=getattr(body,k)
-        if v is not None and v!=getattr(o,k): changes[k]='updated'; setattr(o,k,v)
+        if v is not None and v!=getattr(o,k):
+            changes[k]=[getattr(o,k),v]; setattr(o,k,v)
     if body.serial_number is not None and body.serial_number!=o.attributes.get('serial_number',''):
-        if o.status in ('issued','cancelled'): raise HTTPException(422,'Закрытая заявка')
-        o.attributes={**o.attributes,'serial_number':body.serial_number}; changes['serial_number']='updated'
+        changes['serial_number']=[o.attributes.get('serial_number',''),body.serial_number]
+        o.attributes={**o.attributes,'serial_number':body.serial_number}
     if 'assignee_id' in body.model_fields_set and body.assignee_id!=o.assignee_id:
         if body.assignee_id is not None:
             assignee=get(db,User,body.assignee_id)
