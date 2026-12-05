@@ -52,7 +52,7 @@ from .intake_suggestions import router as intake_suggestions_router
 app.include_router(intake_suggestions_router)
 from .label_reader import router as label_reader_router
 app.include_router(label_reader_router)
-from .status_settings import router as status_settings_router
+from .status_settings import router as status_settings_router, status_variants, order_variant
 app.include_router(status_settings_router)
 from .system_backup import router as system_backup_router
 app.include_router(system_backup_router)
@@ -123,7 +123,7 @@ def logout(request:Request,response:Response,db:Session=Depends(db_session),u=De
     db.execute(delete(LoginSession).where(LoginSession.token_hash==sha(request.cookies[COOKIE]))); db.commit(); response.delete_cookie(COOKIE,path='/'); return {'ok':True}
 @app.get('/api/meta')
 def meta(db:Session=Depends(db_session),u=Depends(current)):
-    o=org(db); return {'categories':CATEGORIES,'statuses':status_labels(db),'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name,'timezone':o.timezone,'today':business_date(db),'intake_policy':public_policy(db),'storage_locations':o.storage_locations}
+    o=org(db); return {'categories':CATEGORIES,'statuses':status_labels(db),'status_variants':status_variants(db),'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name,'timezone':o.timezone,'today':business_date(db),'intake_policy':public_policy(db),'storage_locations':o.storage_locations}
 def text_matches(column, q):
     return func.lower(column).contains(q.lower(), autoescape=True)
 
@@ -199,6 +199,12 @@ def custom_field_filters(db,field,value):
     expr=Order.attributes['custom_values'][key].as_string()
     return [Order.category==category,text_matches(expr,value[:1000]) if value else expr.is_not(None)]
 
+def status_variant_filters(db,key):
+    if not key:return []
+    item=next((v for v in status_variants(db) if v['key']==key),None)
+    if not item:raise HTTPException(422,'Неизвестный дополнительный статус')
+    return [Order.status==item['base'],Order.attributes['_status_variant']['key'].as_string()==key]
+
 def category_filters(category):
     if category=='repair': return [Order.category!='cartridge']
     if category=='cartridge': return [Order.category=='cartridge']
@@ -213,15 +219,15 @@ def assignment_filters(assignment,u):
     return []
 
 @app.get('/api/order-summary')
-def order_summary(q:str='',assignment:str='',category:str='',extra_field:str='',extra_value:str='',scope:s.Literal['auto','active','archived','all']='auto',queue:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
+def order_summary(q:str='',assignment:str='',category:str='',extra_field:str='',extra_value:str='',status_variant:str='',scope:s.Literal['auto','active','archived','all']='auto',queue:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
     counts=dict.fromkeys(STATUSES,0)
-    rows=db.execute(select(Order.status,func.count(Order.id)).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*custom_field_filters(db,extra_field,extra_value),*([] if queue and scope=='auto' else archive_filters(scope,q)),*queue_filters(db,queue)).group_by(Order.status))
+    rows=db.execute(select(Order.status,func.count(Order.id)).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*custom_field_filters(db,extra_field,extra_value),*status_variant_filters(db,status_variant),*([] if queue and scope=='auto' else archive_filters(scope,q)),*queue_filters(db,queue)).group_by(Order.status))
     counts.update(dict(rows.all()))
     return counts
 
 @app.get('/api/orders')
-def orders(q:str='',status:str='',assignment:str='',category:str='',extra_field:str='',extra_value:str='',limit:int=100,offset:int=0,scope:s.Literal['auto','active','archived','all']='auto',queue:str='',sort:s.Literal['recent','oldest','number','device','client','total_high','total_low']='recent',db:Session=Depends(db_session),u=Depends(require('orders'))):
-    query=select(Order).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*custom_field_filters(db,extra_field,extra_value),*([] if queue and scope=='auto' else archive_filters(scope,q)),*queue_filters(db,queue))
+def orders(q:str='',status:str='',assignment:str='',category:str='',extra_field:str='',extra_value:str='',status_variant:str='',limit:int=100,offset:int=0,scope:s.Literal['auto','active','archived','all']='auto',queue:str='',sort:s.Literal['recent','oldest','number','device','client','total_high','total_low']='recent',db:Session=Depends(db_session),u=Depends(require('orders'))):
+    query=select(Order).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*custom_field_filters(db,extra_field,extra_value),*status_variant_filters(db,status_variant),*([] if queue and scope=='auto' else archive_filters(scope,q)),*queue_filters(db,queue))
     if status:
         if status not in STATUSES: raise HTTPException(422,'Неизвестный статус')
         query=query.where(Order.status==status)
@@ -268,6 +274,13 @@ def order_get(oid:int,db:Session=Depends(db_session),u=Depends(require('orders')
 @app.patch('/api/orders/{oid}')
 def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depends(require('orders'))):
     o=get(db,Order,oid); check_version(o,body.version); changes={}
+    old_variant=order_variant(db,o)
+    variant=None
+    if body.status_variant:
+        variant=next((v for v in status_variants(db) if v['key']==body.status_variant and v['active']),None)
+        if not variant:raise HTTPException(422,'Дополнительный статус отключён')
+        if body.status is not None and variant['base']!=body.status:raise HTTPException(422,'Статус не соответствует базовому этапу')
+        body.status=variant['base']
     if body.status is not None and body.status!=o.status:
         if body.status not in order_transitions(o): raise HTTPException(422,'Недопустимый переход статуса')
         if body.status=='cancelled' and (o.paid_at or o.attributes.get('legacy_payment_state')=='paid'): raise HTTPException(422,'Сначала исправьте отметку об оплате')
@@ -280,6 +293,10 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
         changes['status']=[o.status,body.status]; o.status=body.status
         o.ready_since=now() if o.status=='ready' else None
         if o.status in ('issued','cancelled'):o.callback_on=None
+    if body.status_variant is not None or 'status' in changes:
+        if old_variant!=variant:
+            o.attributes={**o.attributes,'_status_variant':variant} if variant else {k:v for k,v in o.attributes.items() if k!='_status_variant'}
+            changes['status_variant']=[old_variant['label'] if old_variant else None,variant['label'] if variant else None]
     # Intake facts remain correctable even on closed orders; documents and payments remain snapshots.
     for k in ('diagnosis','internal_note','device','issue','kit','condition'):
         v=getattr(body,k)
@@ -327,6 +344,7 @@ def confirm_payment(oid:int,body:s.PaymentIn,db:Session=Depends(db_session),u=De
     if body.paid and o.status=='cancelled': raise HTTPException(422,'Заявка отменена')
     if body.issue and (not body.paid or o.status!='ready' or o.warranty_decision=='pending'):raise HTTPException(422,'Выдача доступна для готового ремонта с решённой гарантией')
     if body.issue:
+        o.attributes={k:v for k,v in o.attributes.items() if k!='_status_variant'}
         o.status='issued';o.issued_on=date.fromisoformat(business_date(db));o.ready_since=None;o.callback_on=None;release_storage(db,u,o)
         for p in db.scalars(select(PartRequest).where(PartRequest.order_id==oid)):resolve_superseded(db,u,o,p,'Ремонт закрыт')
         event(db,u,'order.updated','order',oid,{'status':['ready','issued']})
