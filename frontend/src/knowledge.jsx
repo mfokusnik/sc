@@ -1,5 +1,6 @@
 import React,{useState,useMemo,useEffect,useRef,useId} from 'react';
 import ReactMarkdown from 'react-markdown';
+import staffGuide from '../../app/static/staff-guide.md?raw';
 import {ActionIcon,Anchor,Badge,Box,Button,Group,Modal,Paper,ScrollArea,Stack,Text,TextInput,Title,UnstyledButton,SimpleGrid,SegmentedControl} from '@mantine/core';
 import {useMediaQuery} from '@mantine/hooks';
 import {IconBook,IconSearch,IconExternalLink,IconArrowRight,IconArrowLeft,IconChevronRight,IconX} from '@tabler/icons-react';
@@ -27,8 +28,7 @@ export function RepairReference({category,device,symptom,exclude,openOrder}){
 const routeNames={overview:'Обзор',intake:'Приём техники',cartridges:'Приём картриджей',orders:'Заявки',mine:'Мои ремонты',parts:'Закупки',showcase:'Витрина','my-wages':'Мои начисления',reports:'Отчёты',prices:'Прайс-лист','intake-settings':'Приёмка и хранение','status-settings':'Статусы заявок',operations:'Правила и архив',backup:'Резервные копии'};
 
 export function GuidePage({has=()=>true,go=()=>{},canOpen=()=>false,initialArticle,contextPage,compact=false}){
- const q=useData(['staff-guide'],'/guide');
- return <Load query={q}>{data=><GuideLibrary markdown={data.markdown} has={has} go={go} canOpen={canOpen} initialArticle={initialArticle} contextPage={contextPage} compact={compact}/>}</Load>;
+ return <GuideLibrary markdown={staffGuide} has={has} go={go} canOpen={canOpen} initialArticle={initialArticle} contextPage={contextPage} compact={compact}/>;
 }
 function GuideLibrary({markdown,has,go,canOpen,initialArticle,contextPage,compact}){
  const articles=useMemo(()=>parseGuide(markdown),[markdown]);
