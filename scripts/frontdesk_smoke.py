@@ -309,6 +309,8 @@ def check_client_knowledge(origin):
             capture(page,'diagnostic-reference')
             modal.get_by_role('button',name='Закрыть справочник',exact=True).click()
             # Open context help while intake contains unsaved data; closing help must not reset it.
+            # Documentation must remain available even when API requests are impossible.
+            page.route('**/api/guide',lambda route:route.abort())
             page.locator('.drawer-tools').get_by_role('button',name='Помощь по заявке').click()
             help_dialog=page.get_by_role('dialog',name='Помощь по текущему разделу')
             expect(help_dialog.get_by_role('heading',name='Помощь в текущем разделе')).to_be_visible()
