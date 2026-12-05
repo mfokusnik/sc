@@ -1,5 +1,6 @@
 """Role-aware alternative approval and durable inbox. All writes are transactional."""
 from typing import Literal
+from datetime import date
 from fastapi import APIRouter,Depends,HTTPException
 from pydantic import Field
 from sqlalchemy import select,func,update
@@ -7,7 +8,7 @@ from sqlalchemy.orm import Session
 from .db import db_session
 from .models import PartAlternative,StaffNotification,PartRequest,Order,User,now
 from .schemas import Version,Strict
-from .domain import get,check_version,event,touch
+from .domain import get,check_version,event,touch,business_date
 from .security import can,current,require
 from .presentation import fields
 
@@ -125,3 +126,19 @@ def resolve_superseded(db,u,o,p,note):
     a.state='superseded';a.decided_by=u.id;a.decided_at=now();a.decision_note=note
     event(db,u,'part.alternative_superseded','order',o.id,{'part_id':p.id,'alternative_id':a.id,'title':a.title})
     notify_staff(db,u,reviewers(db,o,p)|{a.proposed_by},o,'alternative_superseded','Предложение закрыто: '+a.title,p.id)
+
+@router.get('/api/attention')
+def attention(db:Session=Depends(db_session),u=Depends(current)):
+    # Actual pending work, not just unread historical notifications.
+    result={'callbacks':[],'alternatives':[]}
+    if not can(u,'orders'):return result
+    query=select(Order).where(Order.archived==False,Order.status.not_in(('issued','cancelled')),Order.callback_on<=date.fromisoformat(business_date(db)))
+    if not can(u,'reports'):query=query.where(Order.created_by==u.id)
+    for o in db.scalars(query.order_by(Order.callback_on,Order.id).limit(50)):
+        result['callbacks'].append({'order_id':o.id,'device':o.device,'due':o.callback_on.isoformat()})
+    rows=db.execute(select(PartAlternative,PartRequest,Order).join(PartRequest,PartAlternative.part_id==PartRequest.id).join(Order,PartRequest.order_id==Order.id).where(PartAlternative.state=='pending',Order.archived==False,Order.status.not_in(('issued','cancelled'))).order_by(PartAlternative.id))
+    for alternative,part,order in rows:
+        if alternative.proposed_by!=u.id and may_review(db,u,order,part):
+            result['alternatives'].append({'order_id':order.id,'part_id':part.id,'title':alternative.title,'device':order.device})
+            if len(result['alternatives'])==50:break
+    return result
