@@ -15,6 +15,7 @@ PERMISSIONS={
  'pricing':{'director','admin'},
  'buy':{'director','buyer','admin'},
  'settings':{'admin'},
+ 'forms':{'admin','director'},
  'archive':{'admin'},
  'users':{'admin'},
  'reports':{'director','admin'},
