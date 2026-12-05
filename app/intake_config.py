@@ -5,7 +5,7 @@ from decimal import Decimal, InvalidOperation
 import json
 from fastapi import APIRouter,Depends,HTTPException
 from pydantic import Field,model_validator
-from sqlalchemy import select,func
+from sqlalchemy import select,func,cast,String
 from sqlalchemy.orm import Session
 from .db import db_session
 from .models import Order,OrderLine,PriceItem,User,Organization,now
@@ -123,9 +123,10 @@ def extra_details(policy,values,previous=None):
         else:saved.pop(key,None)
     return list(saved.values())
 
-def extra_search(policy,details):
+def extra_projection(policy,details):
     enabled={f['key'] for f in policy.get('fields',[]) if f.get('active',True) and f.get('searchable',True)}
-    return ' '.join(detail_display(row) for row in details if row['key'] in enabled)
+    values={row['key']:detail_display(row) for row in details if row['key'] in enabled}
+    return {'custom_values':values,'custom_search':' '.join(values.values())}
 
 class ExtraPatch(Version):
     values:dict[str,str]=Field(max_length=40)
@@ -142,7 +143,7 @@ def patch_extra(oid:int,body:ExtraPatch,db:Session=Depends(db_session),u=Depends
     revised=extra_details(policy,body.values,previous)
     if revised!=previous:
         o.intake_details=revised
-        o.attributes={**o.attributes,'custom_search':extra_search(policy,revised)}
+        o.attributes={**o.attributes,**extra_projection(policy,revised)}
         touch(o);event(db,u,'order.extra_updated','order',oid,{'before':previous,'after':revised});db.commit()
     from .presentation import order_dict
     return order_dict(db,o,u,True)
@@ -172,11 +173,11 @@ def settings_put(body:IntakePolicy,db:Session=Depends(db_session),u=Depends(requ
     for category in CATEGORIES:
         old=before.get(category,{})
         new=revised.get(category,{})
-        if searchable_keys(old)==searchable_keys(new):continue
-        for order in db.scalars(select(Order).where(Order.category==category).execution_options(yield_per=200)):
-            value=extra_search(new,order.intake_details or [])
-            if value!=order.attributes.get('custom_search',''):
-                order.attributes={**order.attributes,'custom_search':value}
+        if not searchable_keys(old) and not searchable_keys(new):continue
+        for order in db.scalars(select(Order).where(Order.category==category,func.length(cast(Order.intake_details,String))>2).execution_options(yield_per=200)):
+            projection=extra_projection(new,order.intake_details or [])
+            if any(order.attributes.get(k)!=v for k,v in projection.items()):
+                order.attributes={**order.attributes,**projection}
     o.intake_policy=revised
     o.storage_locations=[x.model_dump() for x in body.locations]
     event(db,u,'intake.settings','organization',1,{'before':before,'after':revised});db.commit()
