@@ -60,6 +60,12 @@ class OrderPatch(Version):
     issue:str|None=Field(default=None,min_length=1,max_length=4000)
     kit:str|None=Field(default=None,max_length=2000)
     condition:str|None=Field(default=None,max_length=2000)
+    extra_fields:dict[str,str]|None=Field(default=None,max_length=40)
+    @field_validator('extra_fields')
+    @classmethod
+    def extra_bounds(cls,v):
+        if v is not None and any(len(k)>36 or len(x)>1000 for k,x in v.items()):raise ValueError('Слишком длинное дополнительное поле')
+        return v
 class PaymentIn(Version):
     paid:bool
     issue:bool=False
