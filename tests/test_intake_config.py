@@ -35,6 +35,8 @@ def test_intake_rules_storage_and_diagnosis(env):
     ok(admin.put('/api/intake-settings',json=settings))
     assert ok(eng.get(url))['intake_details'][0]['label']=='Цвет корпуса'
     assert ok(eng.get('/api/storage'))[0]['count']==1
+    # Configuration reindexes existing orders and therefore advances their revision.
+    o=ok(eng.get(url))
     o=ok(eng.patch(url,json={'version':o['version'],'status':'ready'}))
     o=ok(eng.patch(url+'/payment',json={'version':o['version'],'paid':True,'issue':True}))
     assert o['storage_key']=='' and ok(eng.get('/api/storage'))[0]['count']==0
