@@ -68,7 +68,7 @@ export function DeviceHistory({category,serial,exclude,meta,onModel,openOrder}){
 export function LabelReader({onModel,onSerial}){
  const available=useQuery({queryKey:['label-reader-available'],queryFn:({signal})=>api('/intake/label-reader','GET',undefined,signal),staleTime:300000});
  const [result,R]=useState(null),[busy,B]=useState(false),[error,E]=useState('');
- const input=React.useRef(null),gate=React.useRef(false),mounted=React.useRef(true);
+ const input=React.useRef(null),camera=React.useRef(null),gate=React.useRef(false),mounted=React.useRef(true);
  React.useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
  if(!available.data?.available)return null;
  const read=async file=>{if(!file||gate.current)return;gate.current=true;B(true);R(null);E('');try{
@@ -77,7 +77,8 @@ export function LabelReader({onModel,onSerial}){
    if(mounted.current)R(data);
  }catch(e){if(mounted.current)E(e.message)}finally{gate.current=false;if(mounted.current)B(false)}};
  return <Stack gap={5}><input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';read(file)}}/>
- <Button type="button" variant="subtle" size="compact-sm" style={{alignSelf:'flex-start'}} loading={busy} onClick={()=>input.current?.click()}>Прочитать наклейку с фото</Button>
+ <input ref={camera} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';read(file)}}/>
+ <Group className="label-reader-actions" gap={4}><Button type="button" variant="light" size="sm" hiddenFrom="sm" loading={busy} onClick={()=>camera.current?.click()}>Снять наклейку</Button><Button type="button" variant="subtle" size="compact-sm" loading={busy} onClick={()=>input.current?.click()}>Прочитать наклейку с фото</Button></Group>
  {error&&<Text size="xs" c="red" role="alert">{error}</Text>}
  {result&&<Box className="intake-client-devices"><Stack gap={5}><Group justify="space-between"><Text size="xs" fw={650}>Распознано на наклейке</Text><Button type="button" variant="subtle" size="compact-xs" onClick={()=>R(null)}>Скрыть</Button></Group>
  <Text size="xs" c="dimmed">Сверьте значения с наклейкой. Фото не сохраняется, поля не меняются без вашего выбора.</Text>
