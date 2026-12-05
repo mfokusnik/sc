@@ -38,7 +38,7 @@ def test_standard_phrase_lists_are_complete_and_custom_lists_preserved(env):
     assert 'Следы эксплуатации' in p['condition']
 
 def test_configurable_status_variants_keep_semantics_and_history(env):
-    make,_=env;director=make('director');eng=make('engineer')
+    make,_=env;director=make('forms-director');eng=make('engineer')
     variants=[{'key':'testing','label':'Длительный тест','base':'repair','color':'violet'},{'key':'pickup','label':'Ожидает получения','base':'ready','color':'teal'}]
     ok(director.put('/api/status-settings',json={'labels':STATUSES,'variants':variants}))
     o=intake(eng)['order'];url='/api/orders/'+str(o['id'])
