@@ -13,6 +13,7 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(Text)
     roles: Mapped[list] = mapped_column(JSON)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    email: Mapped[str] = mapped_column(String(254), default='')
     commission_percent: Mapped[int|None] = mapped_column(Integer, nullable=True)
 
 class LoginSession(Base):
@@ -279,3 +280,18 @@ class WageRequest(Base):
     decided_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
     decided_by: Mapped[int|None] = mapped_column(ForeignKey('users.id'),nullable=True)
     entry_id: Mapped[int|None] = mapped_column(ForeignKey('wage_entries.id'),nullable=True)
+
+class MailSettings(Base):
+    __tablename__='mail_settings'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    host: Mapped[str] = mapped_column(String(254),default='')
+    port: Mapped[int] = mapped_column(Integer,default=587)
+    sender: Mapped[str] = mapped_column(String(254),default='')
+    username: Mapped[str] = mapped_column(String(254),default='')
+
+class PasswordRecovery(Base):
+    __tablename__='password_recovery'
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id',ondelete='CASCADE'),primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)

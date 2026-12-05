@@ -27,8 +27,10 @@ from .setup import router as setup_router
 from .collaboration import router as collaboration_router, pending, notify_staff, reviewers, buyers, inbox_state, resolve_superseded
 from .sales import router as sales_router
 from .wages import router as wages_router, accrue_on_close, reverse_accrual
+from .legacy_sd import router as legacy_sd_router
+from .access import router as access_router, email_valid, invalidate
 
-app=FastAPI(title='Мастерская / Service Center',version='0.4.13',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Мастерская / Service Center',version='0.4.14',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
 app.include_router(import_router)
 app.include_router(analytics_router)
@@ -38,6 +40,8 @@ app.include_router(setup_router)
 app.include_router(collaboration_router)
 app.include_router(sales_router)
 app.include_router(wages_router)
+app.include_router(legacy_sd_router)
+app.include_router(access_router)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'
@@ -122,7 +126,7 @@ def serial_matches(q):
 def client_search_conditions(q):
     conditions=[text_matches(Client.name,q)]
     key=search_phone(q)
-    if key: conditions.append(Client.phone_key.contains(key, autoescape=True))
+    if key: conditions.extend([Client.phone_key.contains(key, autoescape=True),text_matches(Order.attributes['legacy_phones'].as_string(),key)])
     conditions.append(Client.id.in_(select(Order.client_id).where(serial_matches(q))))
     return conditions
 
@@ -153,7 +157,7 @@ def order_search_filters(q: str):
     if not q: return []
     conditions=[text_matches(Order.device,q),text_matches(Order.issue,q),text_matches(Client.name,q),serial_matches(q),text_matches(Order.attributes['legacy_number'].as_string(),q)]
     key=search_phone(q)
-    if key: conditions.append(Client.phone_key.contains(key, autoescape=True))
+    if key: conditions.extend([Client.phone_key.contains(key,autoescape=True),Client.id.in_(select(Order.client_id).where(text_matches(Order.attributes['legacy_phones'].as_string(),key)))])
     if q.lstrip('#').isdigit() and len(q.lstrip('#'))<10: conditions.append(Order.id==int(q.lstrip('#')))
     return [or_(*conditions)]
 
@@ -165,7 +169,7 @@ def category_filters(category):
 
 def assignment_filters(assignment,u):
     if assignment=='mine': return [Order.assignee_id==u.id]
-    if assignment=='accepted': return [Order.created_by==u.id]
+    if assignment=='accepted': return [Order.created_by==u.id,or_(Order.attributes['legacy_unknown_reception'].as_boolean().is_(None),Order.attributes['legacy_unknown_reception'].as_boolean()==False)]
     if assignment=='unassigned': return [Order.assignee_id.is_(None)]
     if assignment: raise HTTPException(422,'Неизвестный фильтр исполнителя')
     return []
@@ -254,7 +258,14 @@ def warranty_decision(oid:int,body:s.WarrantyDecision,db:Session=Depends(db_sess
 def confirm_payment(oid:int,body:s.PaymentIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
     o=get(db,Order,oid); check_version(o,body.version)
     if body.paid and o.status=='cancelled': raise HTTPException(422,'Заявка отменена')
-    if body.paid == (o.paid_at is not None): return order_dict(db,o,u,True)
+    if body.issue and (not body.paid or o.status!='ready' or o.warranty_decision=='pending'):raise HTTPException(422,'Выдача доступна для готового ремонта с решённой гарантией')
+    if body.issue:
+        o.status='issued';o.issued_on=date.fromisoformat(business_date(db))
+        for p in db.scalars(select(PartRequest).where(PartRequest.order_id==oid)):resolve_superseded(db,u,o,p,'Ремонт закрыт')
+        event(db,u,'order.updated','order',oid,{'status':['ready','issued']})
+    if body.paid == (o.paid_at is not None):
+        if body.issue:accrue_on_close(db,u,o);touch(o);db.commit()
+        return order_dict(db,o,u,True)
     previous=o.paid_total
     if body.paid:
         amount=total_for(lines(db,oid))
@@ -492,19 +503,27 @@ def users(db:Session=Depends(db_session),u=Depends(current)):
 @app.post('/api/users',status_code=201)
 def user_create(body:s.UserIn,db:Session=Depends(db_session),u=Depends(require('users'))):
     if not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',body.login): raise HTTPException(422,'Логин: латиница, цифры, точка, дефис')
-    a=User(login=body.login.lower(),name=body.name,password_hash=ph.hash(body.password),roles=list(dict.fromkeys(body.roles)),active=True); db.add(a); db.flush(); event(db,u,'user.created','user',a.id); db.commit(); return user_dict(a)
+    if not email_valid(body.email):raise HTTPException(422,'Некорректная почта')
+    a=User(login=body.login.lower(),name=body.name,password_hash=ph.hash(body.password),roles=list(dict.fromkeys(body.roles)),active=True,email=body.email); db.add(a); db.flush(); event(db,u,'user.created','user',a.id); db.commit(); return user_dict(a)
 @app.patch('/api/users/{uid}')
 def user_update(uid:int,body:s.UserUpdate,db:Session=Depends(db_session),u=Depends(require('users'))):
     target=get(db,User,uid); roles=list(dict.fromkeys(body.roles))
     # Self-disable and self-demotion are disallowed to preserve administrative access.
     if uid==u.id and (not body.active or 'admin' not in roles): raise HTTPException(422,'Нельзя отключить свою учётную запись или снять с себя права администратора')
-    if not body.active or 'engineer' not in roles:
+    if (target.active and not body.active) or ('engineer' in target.roles and 'engineer' not in roles):
         assigned=db.scalar(select(func.count(Order.id)).where(Order.assignee_id==uid,Order.status.not_in(['issued','cancelled'])))
         if assigned: raise HTTPException(422,'Сначала переназначьте незавершённые ремонты сотрудника')
     changed_access=target.active!=body.active or set(target.roles)!=set(roles) or body.password is not None
+    if body.login is not None:
+        if not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',body.login):raise HTTPException(422,'Логин: латиница, цифры, точка, дефис')
+        changed_access=changed_access or target.login!=body.login.lower();target.login=body.login.lower()
+    if body.email is not None:
+        if not email_valid(body.email):raise HTTPException(422,'Некорректная почта')
+        changed_access=changed_access or target.email!=body.email;target.email=body.email
+    if body.active and target.password_hash=='!' and not body.password:raise HTTPException(422,'Сначала задайте пароль сотрудника')
     target.name=body.name; target.roles=roles; target.active=body.active
     if body.password is not None: target.password_hash=ph.hash(body.password)
-    if changed_access: db.execute(delete(LoginSession).where(LoginSession.user_id==uid))
+    if changed_access: invalidate(db,uid)
     event(db,u,'user.updated','user',uid,{'roles':roles,'active':body.active,'password_changed':body.password is not None}); db.commit()
     return user_dict(target)
 @app.get('/api/reports')

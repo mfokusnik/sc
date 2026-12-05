@@ -25,10 +25,12 @@ def bucket(day,grain):
     if grain=='week':return day-timedelta(days=day.weekday())
     if grain=='month':return day.replace(day=1)
     return day
+def intake_day(o,tz):return None if o.attributes.get('legacy_missing_intake') else local_day(o.created_at,tz)
 def duration(o,tz):
+    if o.attributes.get('legacy_missing_intake'):return None
     return (o.issued_on-local_day(o.created_at,tz)).days if o.issued_on else None
 def tally(orders,start,end,tz,first):
-    received=[o for o in orders if in_range(local_day(o.created_at,tz),start,end)]
+    received=[o for o in orders if in_range(intake_day(o,tz),start,end)]
     issued=[o for o in orders if o.status=='issued' and in_range(o.issued_on,start,end)]
     paid=[o for o in orders if o.paid_total is not None and in_range(local_day(o.paid_at,tz),start,end)]
     days=sorted(d for o in issued if (d:=duration(o,tz)) is not None and d>=0)
@@ -59,7 +61,7 @@ def analytics(start:date|None=None,end:date|None=None,category:str='',assignee:s
     lo,hi=utc_start(prior_start,tz),utc_start(end+timedelta(days=1),tz)
     query=select(Order).where(*filters,or_(Order.created_at.between(lo,hi),Order.paid_at.between(lo,hi),Order.issued_on.between(prior_start,end)))
     orders=list(db.scalars(query))
-    cids={o.client_id for o in orders if in_range(local_day(o.created_at,tz),prior_start,end)}
+    cids={o.client_id for o in orders if in_range(intake_day(o,tz),prior_start,end)}
     first={}
     keys=list(cids)
     for i in range(0,len(keys),500):
@@ -76,7 +78,7 @@ def analytics(start:date|None=None,end:date|None=None,category:str='',assignee:s
     models=defaultdict(lambda:{'received':0,'issued':0,'paid_total':0})
     issued_ids=[];weekday=[0]*7
     for o in orders:
-        received=local_day(o.created_at,tz);paid=local_day(o.paid_at,tz)
+        received=intake_day(o,tz);paid=local_day(o.paid_at,tz)
         dimensions=[bycat[o.category],byperson[o.assignee_id],models[o.device.strip() or '—']]
         if in_range(received,start,end):
             b=buckets[bucket(received,grain).isoformat()];b['received']+=1;b['warranty_returns']+=int(o.return_order_id is not None);weekday[received.weekday()]+=1
@@ -95,10 +97,10 @@ def analytics(start:date|None=None,end:date|None=None,category:str='',assignee:s
         for line in db.scalars(select(OrderLine).where(OrderLine.order_id.in_(issued_ids[i:i+500]))):
             d=services[line.title];d['qty']+=line.qty;d['value']+=line.qty*line.unit_price-line.discount
     backlog=list(db.scalars(select(Order).where(*filters,Order.status.in_(ACTIVE)).order_by(Order.created_at,Order.id)))
-    age=lambda o:max(0,(today-local_day(o.created_at,tz)).days)
-    ages={'0–2':0,'3–7':0,'8–14':0,'15+':0};stages=dict.fromkeys(ACTIVE,0)
+    age=lambda o:max(0,(today-local_day(o.created_at,tz)).days) if not o.attributes.get('legacy_missing_intake') else None
+    ages={'0–2':0,'3–7':0,'8–14':0,'15+':0,'Неизвестно':0};stages=dict.fromkeys(ACTIVE,0)
     for o in backlog:
-        a=age(o);ages['0–2' if a<=2 else '3–7' if a<=7 else '8–14' if a<=14 else '15+']+=1;stages[o.status]+=1
+        a=age(o);ages['Неизвестно' if a is None else '0–2' if a<=2 else '3–7' if a<=7 else '8–14' if a<=14 else '15+']+=1;stages[o.status]+=1
     part_rows=db.execute(select(PartRequest).join(Order,Order.id==PartRequest.order_id).where(*filters,PartRequest.status.in_(['requested','approved','ordered','purchased']))).scalars()
     open_parts=list(part_rows)
     missing_issued=db.scalar(select(func.count(Order.id)).where(*filters,Order.status=='issued',Order.issued_on.is_(None)))

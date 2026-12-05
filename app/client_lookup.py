@@ -46,6 +46,8 @@ def resolve_intake_client(db,client_id,name,phone):
     name_key=' '.join(name.casefold().split())
     exact=[c for c in matches if ' '.join(c.name.casefold().split())==name_key]
     if len(exact)==1:return exact[0]
+    if len(matches)==1 and matches[0].name=='Клиент без имени':
+        matches[0].name=name;db.flush();return matches[0]
     if len(exact)>1 or len(matches)==100:raise HTTPException(409,'Выберите конкретного клиента из базы')
     c=Client(name=name,phone=phone,phone_key=key);db.add(c);db.flush()
     return c

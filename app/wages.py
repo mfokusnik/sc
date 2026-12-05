@@ -30,7 +30,7 @@ def active_accrual(db,oid):
     return db.scalar(select(WageEntry).where(WageEntry.order_id==oid,WageEntry.kind=='accrual',WageEntry.id.not_in(reversed_ids)).order_by(WageEntry.id.desc()).limit(1))
 
 def accrue_on_close(db,actor,o):
-    if o.status!='issued' or not o.paid_at or not o.assignee_id or active_accrual(db,o.id):return
+    if o.status!='issued' or not o.paid_at or not o.assignee_id or active_accrual(db,o.id) or o.attributes.get('legacy_no_accrual'):return
     employee=lock_user(db,o.assignee_id)
     if not employee or employee.commission_percent is None:return
     basis=sum(x.qty*x.unit_price-x.discount for x in lines(db,o.id) if x.line_kind=='labor')

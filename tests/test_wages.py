@@ -39,7 +39,7 @@ def test_wage_labor_only_both_payment_orders_and_immutable_rates(env):
     assert ok(eng.get('/api/wages/mine'))['account']['balance']==-40000
     o=pay(url,o)
     assert ok(eng.get('/api/wages/mine'))['account']['balance']==40000
-    url2,o2=create();o2=state(url2,o2,'ready');o2=state(url2,o2,'issued');o2=pay(url2,o2)
+    url2,o2=create();o2=state(url2,o2,'ready');o2=ok(eng.patch(url2+'/payment',json={'version':o2['version'],'paid':True,'issue':True}));assert o2['status']=='issued'
     assert ok(eng.get('/api/wages/mine'))['account']['balance']==120000
     assert len(ok(eng.get('/api/orders?assignment=mine')))==2
     assert eng.get(account).status_code==403

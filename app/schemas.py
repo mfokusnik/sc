@@ -9,10 +9,13 @@ class Login(Strict):
     login:str=Field(min_length=1,max_length=80)
     password:str=Field(min_length=1,max_length=256)
 class UserIn(Login):
+    email:str=Field(default='',max_length=254)
     name:str=Field(min_length=1,max_length=160)
     password:str=Field(min_length=12,max_length=256)
     roles:list[Literal['director','reception','engineer','buyer','admin']]=Field(min_length=1,max_length=5)
 class UserUpdate(Strict):
+    login:str|None=Field(default=None,min_length=1,max_length=80)
+    email:str|None=Field(default=None,max_length=254)
     name:str=Field(min_length=1,max_length=160)
     roles:list[Literal['director','reception','engineer','buyer','admin']]=Field(min_length=1,max_length=5)
     active:bool
@@ -47,6 +50,7 @@ class OrderPatch(Version):
     serial_number:str|None=Field(default=None,max_length=160)
 class PaymentIn(Version):
     paid:bool
+    issue:bool=False
 class WarrantyDecision(Version):
     decision:Literal['pending','covered','not_covered']
     note:str=Field(default='',max_length=2000)

@@ -4,7 +4,7 @@ from .domain import *
 from .security import can
 
 def fields(obj,*names): return {n:getattr(obj,n) for n in names}
-def user_dict(u): return fields(u,'id','login','name','roles','active')
+def user_dict(u): return fields(u,'id','login','name','roles','active','email')
 def client_dict(c): return fields(c,'id','name','phone')
 def price_dict(p,user):
     d=fields(p,'id','category','model','aliases','title','price','active','line_kind')
