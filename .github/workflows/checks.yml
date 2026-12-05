@@ -1,17 +1,40 @@
 name: Build and browser acceptance
+# Direct pushes are intentionally free of runner usage. Use PR quick checks
+# or a deliberately selected manual suite. Full acceptance remains available.
 on:
   workflow_dispatch:
+    inputs:
+      suite:
+        description: 'Select the smallest relevant suite; full is for release acceptance'
+        required: true
+        default: quick
+        type: choice
+        options:
+          - quick
+          - backend
+          - frontend
+          - navigation
+          - personal-workspace
+          - collaboration-sales
+          - frontdesk
+          - intake-suggestions
+          - intake-settings
+          - archive-dialog
+          - wages
+          - client-knowledge
+          - import-analytics
+          - price-navigation
+          - settings
+          - ui-smoke
+          - restore
+          - full
   pull_request:
-    branches: [main]
-  push:
     branches: [main]
     paths:
       - '.github/workflows/checks.yml'
       - 'Dockerfile'
-      - 'frontend/package.json'
-      - 'frontend/package-lock.json'
-      - 'requirements.txt'
-      - 'requirements-dev.txt'
+      - 'frontend/package*.json'
+      - 'requirements*.txt'
       - 'app/**'
       - 'frontend/src/**'
       - 'frontend/tests/**'
@@ -22,10 +45,22 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: sc-build-${{ github.ref }}
+  group: sc-build-${{ github.ref }}-${{ github.event_name }}-${{ inputs.suite || 'quick' }}
   cancel-in-progress: true
 jobs:
+  quick:
+    if: github.event_name == 'pull_request' || inputs.suite == 'quick' || inputs.suite == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python syntax and dependency-free frontend unit tests
+        run: |
+          python3 -m compileall -q app migrations scripts tests
+          cd frontend
+          node --test tests/*.test.js
   backend:
+    if: github.event_name == 'workflow_dispatch' && (inputs.suite == 'backend' || inputs.suite == 'full')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -33,6 +68,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements*.txt
       - run: pip install -r requirements-dev.txt
       - name: Fresh database and backend regression
         run: |
@@ -41,7 +78,61 @@ jobs:
           alembic upgrade head
           python -m app.bootstrap
           python -m pytest -q
+  targeted:
+    if: github.event_name == 'workflow_dispatch' && !contains(fromJSON('["quick","backend","restore","full"]'), inputs.suite)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      SUITE: ${{ inputs.suite }}
+      UI_SCREENSHOTS: artifacts/ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # No lockfile yet: cache the package download store, not node_modules.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-22-${{ hashFiles('frontend/package.json', 'frontend/package-lock.json') }}
+      - name: Frontend tests and real production build
+        working-directory: frontend
+        run: |
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+          npm test
+          npm run build
+      - uses: actions/setup-python@v5
+        if: inputs.suite != 'frontend'
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install selected browser test dependencies
+        if: inputs.suite != 'frontend'
+        run: |
+          pip install -r requirements-dev.txt
+          playwright install --with-deps chromium
+          mkdir -p app/ui
+          cp -a frontend/dist/. app/ui/
+      - name: Run only the selected browser suite against an isolated database
+        if: inputs.suite != 'frontend'
+        run: |
+          case "$SUITE" in
+            frontdesk) python scripts/frontdesk_smoke.py ;;
+            ui-smoke) python scripts/ui_smoke.py ;;
+            navigation|personal-workspace|collaboration-sales|intake-suggestions|intake-settings|archive-dialog|wages|client-knowledge|import-analytics|price-navigation|settings)
+              python scripts/frontdesk_smoke.py "--$SUITE" ;;
+            *) echo "Unknown suite"; exit 1 ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: failure() && inputs.suite != 'frontend'
+        with:
+          name: targeted-browser-screenshots
+          path: artifacts/ui
+          retention-days: 3
+          if-no-files-found: ignore
   build:
+    if: github.event_name == 'workflow_dispatch' && (inputs.suite == 'full' || inputs.suite == 'restore')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -53,6 +144,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements*.txt
       - name: Build and start actual Compose stack
         id: stack
         run: |
@@ -88,19 +181,19 @@ jobs:
       - name: Actual backup and isolated PostgreSQL restore
         run: python scripts/backup_restore_smoke.py
       - name: Personal workspace and local recommendations
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.suite == 'full' && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: python scripts/frontdesk_smoke.py --personal-workspace
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: New front desk API and mobile acceptance
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.suite == 'full' && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_frontdesk.py
           python scripts/frontdesk_smoke.py
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Compact navigation and status settings
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.suite == 'full' && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_status_settings.py
           node --test frontend/tests/navigation.test.js
@@ -108,71 +201,71 @@ jobs:
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Intake history suggestions
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.suite == 'full' && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_intake_suggestions.py
           python scripts/frontdesk_smoke.py --intake-suggestions
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Configurable intake, diagnosis and equipment storage
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.suite == 'full' && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_intake_config.py
           python scripts/frontdesk_smoke.py --intake-settings
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Archive, workflow rules and service commissions
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.suite == 'full' && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_operations.py
           python scripts/frontdesk_smoke.py --archive-dialog
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Legacy Service Desk import and access recovery
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.suite == 'full' && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: python -m pytest -q tests/test_service_desk_import.py tests/test_access.py
       - name: Wage ledger and outsource regression
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.suite == 'full' && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_wages.py tests/test_wage_timing.py
           python scripts/frontdesk_smoke.py --wages
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Collaboration and retail sale regression
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.suite == 'full' && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_collaboration_sales.py
           python scripts/frontdesk_smoke.py --collaboration-sales
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Client lookup and diagnostic reference regression
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.suite == 'full' && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_client_knowledge.py
           python scripts/frontdesk_smoke.py --client-knowledge
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Excel import and analytics regression
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.suite == 'full' && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_import_analytics.py
           python scripts/frontdesk_smoke.py --import-analytics
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Price and procurement regression
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.suite == 'full' && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: |
           python -m pytest -q tests/test_price_navigation.py
           python scripts/frontdesk_smoke.py --price-navigation
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Organization settings regression
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.suite == 'full' && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: python scripts/frontdesk_smoke.py --settings
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Browser acceptance against built frontend
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.suite == 'full' && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: python scripts/ui_smoke.py
         env:
           UI_SCREENSHOTS: artifacts/ui
