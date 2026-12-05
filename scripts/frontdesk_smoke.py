@@ -471,9 +471,18 @@ def check_collaboration_sales(origin):
             drawer.get_by_role('link',name=re.compile('Открыть фотографию')).first.click()
             expect(eng.get_by_role('dialog',name='Фото 1 из 1')).to_be_visible()
             eng.keyboard.press('Escape')
+            expect(eng.get_by_role('dialog',name='Фото 1 из 1')).to_have_count(0)
+            expect(drawer.get_by_role('tab',name='Обсуждение',exact=True)).to_have_attribute('aria-selected','true')
+            expect(editor).to_be_enabled()
             # Stored draft survives a full browser navigation and is removed after sending.
             editor.fill('Незавершённая передача смены')
-            expect(drawer.get_by_text('Черновик сохранён на этом устройстве',exact=True)).to_be_visible()
+            try:
+                expect(drawer.get_by_text('Черновик сохранён на этом устройстве',exact=True)).to_be_visible()
+            except AssertionError:
+                capture(eng,'discussion-draft-failure')
+                print('Discussion state:',drawer.locator('.discussion-composer').all_text_contents(),flush=True)
+                print('Browser errors:',errors,flush=True)
+                raise
             eng.goto(origin+'/?order='+str(o['id']))
             drawer.get_by_role('tab',name='Обсуждение',exact=True).click()
             expect(editor).to_have_value('Незавершённая передача смены')
@@ -493,6 +502,8 @@ def check_collaboration_sales(origin):
             engineer_purchase.get_by_role('button',name='Отправить',exact=True).click()
             expect(purchase.locator('.discussion-comment').first).to_contain_text('Разъём подходит',timeout=20000)
             eng.keyboard.press('Escape')
+            expect(engineer_purchase).to_have_count(0)
+            expect(drawer.get_by_role('tab',name=re.compile('^Запчасти'))).to_have_attribute('aria-selected','true')
             drawer.get_by_role('tab',name='Обсуждение',exact=True).click()
             capture(eng,'discussion-desktop')
             eng.set_viewport_size({'width':390,'height':844})
