@@ -1,19 +1,20 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import ReactMarkdown from 'react-markdown';
-import {ActionIcon,Alert,Anchor,Avatar,Badge,Box,Button,Group,Image,Loader,Menu,Paper,Popover,Stack,Text,Textarea,Title,Tooltip,UnstyledButton} from '@mantine/core';
-import {IconAt,IconHash,IconBold,IconItalic,IconStrikethrough,IconQuote,IconList,IconPhoto,IconCamera,IconSend,IconX,IconArrowBackUp,IconPin,IconDots,IconPencil,IconTrash} from '@tabler/icons-react';
+import {ActionIcon,Alert,Anchor,Avatar,Badge,Box,Button,Group,Image,Loader,Menu,Modal,Paper,Popover,Stack,Text,TextInput,Textarea,Title,Tooltip,UnstyledButton} from '@mantine/core';
+import {IconAt,IconHash,IconBold,IconItalic,IconStrikethrough,IconQuote,IconList,IconPhoto,IconCamera,IconSend,IconX,IconArrowBackUp,IconPin,IconDots,IconPencil,IconTrash,IconLink,IconChevronLeft,IconChevronRight} from '@tabler/icons-react';
 import {useDebouncedValue} from '@mantine/hooks';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {api,dateTime,rub} from './api.js';
 import {Load,notify} from './shared.jsx';
 import {confirmDialog} from './dialogs.jsx';
+import {loadDraft,saveDraft} from './discussion-drafts.js';
 
 const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
 const labelRef=r=>(r.kind==='staff'?'@':'#')+r.label;
 const refKey=r=>r.kind+':'+r.id;
 const MAX_PHOTOS=5, MAX_SIZE=10*1024*1024, MAX_TOTAL=30*1024*1024;
 const accepted=['image/jpeg','image/png','image/webp'];
-const photoUrl=id=>'/api/attachments/'+id;
+const reactionKinds=[['like','👍','Согласен'],['seen','👀','Увидел'],['done','✅','Принято']];
 
 // ReactMarkdown never interprets raw HTML or remote images. Support inline strike
 // without a new parser dependency; regular Markdown handles lists and quotations.
@@ -41,42 +42,50 @@ function ReferenceChip({r,remove}){
  if(r.kind==='service'&&!remove)return <Popover withinPortal zIndex={450} position="bottom" width={260} withArrow><Popover.Target><UnstyledButton className="discussion-service-link" aria-label={'Услуга: '+r.label}><Badge variant="light" color="teal" tt="none" size="lg" className="discussion-ref">{label}</Badge></UnstyledButton></Popover.Target><Popover.Dropdown><Stack gap={5}><Text size="xs" c="dimmed">Ссылка на позицию прайса</Text><Text fw={650} size="sm">{r.label}</Text>{r.model&&<Text size="xs" c="dimmed">Модель: {r.model}</Text>}<Text fw={650}>{rub(r.price)}</Text><Text size="xs" c="dimmed">Цена на момент добавления ссылки. Смета не изменена.</Text></Stack></Popover.Dropdown></Popover>;
  return <Badge variant="light" color={r.kind==='staff'?'blue':'teal'} tt="none" size="lg" className="discussion-ref" title={r.kind==='service'&&r.price!=null?label+' · '+rub(r.price)+' (на момент ссылки)':label} rightSection={remove&&<ActionIcon size="xs" variant="transparent" aria-label={'Убрать '+label} onClick={remove}><IconX size={12}/></ActionIcon>}>{label}{r.kind==='service'&&r.price!=null?' · '+rub(r.price):''}</Badge>;
 }
-function CommentCard({row,onReply,onEdit,onPin,onDelete,onJump,busy}){
+function CommentCard({row,onReply,onEdit,onPin,onDelete,onJump,onReact,onCopy,onGallery,photoUrl,busy}){
  return <article id={'comment-'+row.id} className="discussion-comment" tabIndex={-1}>
   <Group align="start" gap="sm" wrap="nowrap">
    <Avatar radius="xl" size="md" color="teal">{row.author.split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</Avatar>
    <Box flex={1} miw={0}>
     <Group justify="space-between" align="start" wrap="nowrap" gap={4}>
      <Box miw={0}><Group gap={6}><Text size="sm" fw={650}>{row.author}</Text>{row.pinned&&<Badge color="gray" variant="light" tt="none" leftSection={<IconPin size={11}/>}>Закреплено</Badge>}</Group><Text size="xs" c="dimmed">{dateTime(row.created_at)}{row.edited_at?' · изменён':''}</Text></Box>
-     {!row.deleted_at&&<Menu withinPortal zIndex={450} position="bottom-end"><Menu.Target><ActionIcon variant="subtle" color="gray" aria-label="Действия с комментарием" disabled={busy}><IconDots size={19}/></ActionIcon></Menu.Target><Menu.Dropdown><Menu.Item leftSection={<IconArrowBackUp size={15}/>} onClick={()=>onReply(row)}>Ответить</Menu.Item><Menu.Item leftSection={<IconPin size={15}/>} onClick={()=>onPin(row)}>{row.pinned?'Открепить':'Закрепить'}</Menu.Item>{row.can_edit&&<><Menu.Divider/><Menu.Item leftSection={<IconPencil size={15}/>} onClick={()=>onEdit(row)}>Редактировать</Menu.Item><Menu.Item color="red" leftSection={<IconTrash size={15}/>} onClick={()=>onDelete(row)}>Удалить</Menu.Item></>}</Menu.Dropdown></Menu>}
+     {!row.deleted_at&&<Menu withinPortal zIndex={450} position="bottom-end"><Menu.Target><ActionIcon variant="subtle" color="gray" aria-label="Действия с комментарием" disabled={busy}><IconDots size={19}/></ActionIcon></Menu.Target><Menu.Dropdown><Menu.Item leftSection={<IconArrowBackUp size={15}/>} onClick={()=>onReply(row)}>Ответить</Menu.Item><Menu.Item leftSection={<IconLink size={15}/>} onClick={()=>onCopy(row)}>Ссылка на сообщение</Menu.Item><Menu.Item leftSection={<IconPin size={15}/>} onClick={()=>onPin(row)}>{row.pinned?'Открепить':'Закрепить'}</Menu.Item>{row.can_edit&&<><Menu.Divider/><Menu.Item leftSection={<IconPencil size={15}/>} onClick={()=>onEdit(row)}>Редактировать</Menu.Item><Menu.Item color="red" leftSection={<IconTrash size={15}/>} onClick={()=>onDelete(row)}>Удалить</Menu.Item></>}</Menu.Dropdown></Menu>}
     </Group>
     {row.deleted_at?<Text c="dimmed" size="sm" mt="xs" fs="italic">Комментарий удалён</Text>:<>
      {row.reply&&<UnstyledButton className="discussion-quote" onClick={()=>onJump(row.reply.id)}><Text size="xs" fw={650}>{row.reply.author}</Text><Text size="xs" c="dimmed" lineClamp={2}>{row.reply.excerpt}</Text></UnstyledButton>}
      {row.body&&<Box className="discussion-markdown"><ReactMarkdown remarkPlugins={[strikePlugin]} components={markdownComponents}>{row.body}</ReactMarkdown></Box>}
      {!!row.refs.length&&<Group gap={5} mt="xs">{row.refs.map(r=><ReferenceChip key={refKey(r)} r={r}/>)}</Group>}
-     {!!row.photo_ids.length&&<Group gap="xs" mt="sm" className="discussion-photos">{row.photo_ids.map(id=><Anchor key={id} href={photoUrl(id)} target="_blank" rel="noopener noreferrer" aria-label={'Открыть фотографию '+id}><Image src={photoUrl(id)} alt="Фото из комментария" loading="lazy" w={124} h={100} fit="cover" radius="sm"/></Anchor>)}</Group>}
-     <Button variant="subtle" color="gray" size="compact-xs" mt={5} leftSection={<IconArrowBackUp size={14}/>} onClick={()=>onReply(row)} disabled={busy}>Ответить</Button>
+     {!!row.photo_ids.length&&<Group gap="xs" mt="sm" className="discussion-photos">{row.photo_ids.map(id=><Anchor key={id} href={photoUrl(row.id,id)} onClick={e=>{e.preventDefault();onGallery(row,id)}} aria-label={'Открыть фотографию '+id}><Image src={photoUrl(row.id,id)} alt="Фото из комментария" loading="lazy" w={124} h={100} fit="cover" radius="sm"/></Anchor>)}</Group>}
+     <Group gap={4} mt={6}>{reactionKinds.map(([kind,emoji,label])=>{const r=row.reactions?.find(x=>x.kind===kind);return <Button key={kind} size="compact-xs" color={r?.mine?'teal':'gray'} variant={r?.mine?'light':'subtle'} aria-label={label} aria-pressed={!!r?.mine} title={label} onClick={()=>onReact(row,kind,!r?.mine)} disabled={busy}>{emoji}{r?.count?' '+r.count:''}</Button>})}</Group><Button variant="subtle" color="gray" size="compact-xs" mt={5} leftSection={<IconArrowBackUp size={14}/>} onClick={()=>onReply(row)} disabled={busy}>Ответить</Button>
     </>}
    </Box>
   </Group>
  </article>;
 }
-export function Discussion({orderId,active,initialFocus,onDraftChange}){
- const qc=useQueryClient(),path='/orders/'+orderId+'/discussion';
+export function Discussion({orderId,partId,active,initialFocus,onDraftChange}){
+ const qc=useQueryClient(),path='/orders/'+orderId+'/discussion',uid=qc.getQueryData(['session'])?.user?.id;
+ const scoped=url=>url+(partId?(url.includes('?')?'&':'?')+'part_id='+partId:'');
+ const call=(suffix='',...args)=>api(scoped(path+suffix),...args);
+ const photoUrl=(cid,aid)=>'/api'+scoped(path+'/'+cid+'/photo/'+aid);
+ const draftKey=uid?uid+':'+orderId+':'+(partId||0):null;
  const [body,B]=useState(''),[refs,R]=useState([]),[photos,P]=useState([]),[reply,RP]=useState(null),[editing,E]=useState(null),[busy,BS]=useState(false),[older,O]=useState([]),[cursor,C]=useState(undefined),[focus,F]=useState(initialFocus||0),[suggest,S]=useState(null),[choice,CH]=useState(0);
+ const [ready,Ready]=useState(false),[saved,Saved]=useState(false),[storageError,StorageError]=useState(false),[query,Query]=useState(''),[term]=useDebouncedValue(query,250),[gallery,G]=useState(null),[link,Link]=useState('');const writes=useRef(Promise.resolve()),draftSeq=useRef(0);
  const editor=useRef(null),fileInput=useRef(null),cameraInput=useRef(null),composer=useRef(null),requestKey=useRef(token()),gate=useRef(false),pendingFocus=useRef(initialFocus||0);
  const dirty=!!(body.trim()||refs.length||photos.length||reply||editing);
- useEffect(()=>{onDraftChange?.(dirty)},[dirty,onDraftChange]);
+ useEffect(()=>{let live=true;if(!draftKey){Ready(true);StorageError(true);return}loadDraft(draftKey).then(d=>{if(live&&d){B(d.body||'');R(d.refs||[]);P(d.photos||[]);RP(d.reply||null);E(d.editing||null);requestKey.current=d.requestKey||token();Saved(true)}}).catch(()=>{if(live)StorageError(true)}).finally(()=>{if(live)Ready(true)});return()=>{live=false}},[draftKey]);
+ useEffect(()=>{if(!ready||!draftKey)return;const n=++draftSeq.current;Saved(false);const data=dirty?{body,refs,photos,reply,editing,requestKey:requestKey.current}:null;writes.current=writes.current.catch(()=>{}).then(()=>saveDraft(draftKey,data));writes.current.then(()=>{if(draftSeq.current===n){Saved(true);StorageError(false)}}).catch(()=>{if(draftSeq.current===n)StorageError(true)})},[ready,draftKey,body,refs,photos,reply,editing,dirty]);
+ useEffect(()=>{onDraftChange?.(busy||dirty&&(!saved||storageError))},[dirty,saved,storageError,busy,onDraftChange]);
  useEffect(()=>()=>onDraftChange?.(false),[onDraftChange]);
- const q=useQuery({queryKey:['discussion',orderId,focus],queryFn:({signal})=>api(path+'?focus='+focus,'GET',undefined,signal),enabled:active,refetchInterval:active?15000:false});
+ const q=useQuery({queryKey:['discussion',orderId,partId||0,focus,term],queryFn:({signal})=>call('?focus='+focus+'&q='+encodeURIComponent(term),'GET',undefined,signal),enabled:active,refetchInterval:active?15000:false});
  const [search]=useDebouncedValue(suggest?.term||'',180);
- const choices=useQuery({queryKey:['discussion-refs',orderId,suggest?.kind,search],queryFn:({signal})=>api(path+'/references?kind='+suggest.kind+'&q='+encodeURIComponent(search),'GET',undefined,signal),enabled:active&&!!suggest});
+ const choices=useQuery({queryKey:['discussion-refs',orderId,partId||0,suggest?.kind,search],queryFn:({signal})=>call('/references?kind='+suggest.kind+'&q='+encodeURIComponent(search),'GET',undefined,signal),enabled:active&&!!suggest});
  const waiting=!!suggest&&search!==suggest.term;
  const matches=waiting?[]:choices.data||[];
  const rows=useMemo(()=>Array.from(new Map([...older,...(q.data?.items||[])].map(r=>[r.id,r])).values()).sort((a,b)=>b.id-a.id),[older,q.data]);
  const next=cursor===undefined?q.data?.next_before:cursor;
+ useEffect(()=>{O([]);C(undefined)},[term]);
  useEffect(()=>{if(active&&pendingFocus.current&&rows.some(r=>r.id===pendingFocus.current)){const id=pendingFocus.current;pendingFocus.current=0;requestAnimationFrame(()=>{const element=document.getElementById('comment-'+id);element?.scrollIntoView({block:'center'});element?.focus({preventScroll:true})})}},[rows,active]);
- const jump=id=>{pendingFocus.current=id;if(rows.some(r=>r.id===id)){const element=document.getElementById('comment-'+id);element?.scrollIntoView({block:'center'});element?.focus({preventScroll:true});pendingFocus.current=0}else F(id)};
+ const jump=id=>{if(term){Query('');F(id);pendingFocus.current=id;return}pendingFocus.current=id;if(rows.some(r=>r.id===id)){const element=document.getElementById('comment-'+id);element?.scrollIntoView({block:'center'});element?.focus({preventScroll:true});pendingFocus.current=0}else F(id)};
  const run=async fn=>{if(gate.current)return;gate.current=true;BS(true);try{await fn()}catch(e){notify(e.message,true,e.status);if(e.status===409)await qc.invalidateQueries({queryKey:['discussion',orderId]})}finally{gate.current=false;BS(false)}};
  const refresh=async row=>{if(row)O(old=>old.map(x=>x.id===row.id?row:x));await Promise.all([qc.invalidateQueries({queryKey:['discussion',orderId]}),qc.invalidateQueries({queryKey:['inbox']}),qc.invalidateQueries({queryKey:['order',orderId]})])};
  const reset=()=>{B('');R([]);P([]);RP(null);E(null);S(null);requestKey.current=token()};
@@ -85,7 +94,7 @@ export function Discussion({orderId,active,initialFocus,onDraftChange}){
  const startEdit=async row=>{if(!await switchDraft())return;reset();B(row.body);R(row.refs);E(row);composer.current?.scrollIntoView({block:'nearest'});editor.current?.focus()};
  const detect=(value,pos)=>{
   const left=value.slice(0,pos),m=left.match(/(?:^|\s)([@#])([^@#\n]{0,80})$/);
-  if(!m){S(null);return}
+  if(!m||(partId&&m[1]==='#')){S(null);return}
   const marker=m[1],term=m[2],kind=marker==='@'?'staff':'service',start=pos-term.length-1;
   if(refs.some(r=>r.kind===kind&&term.startsWith(r.label+' '))){S(null);return}
   S({kind,term:term.trim(),start,end:pos});CH(0);
@@ -106,39 +115,48 @@ export function Discussion({orderId,active,initialFocus,onDraftChange}){
   P(next);
  };
  const submit=()=>run(async()=>{
-  if(!body.trim()&&!photos.length&&!refs.length&&!editing?.photo_ids.length)return;
+  if(!ready||!body.trim()&&!photos.length&&!refs.length&&!editing?.photo_ids.length)return;
   const selected=refs.filter(r=>body.includes(labelRef(r))).map(({kind,id})=>({kind,id}));
   if(!body.trim()&&!photos.length&&!selected.length&&!editing?.photo_ids.length)return;
   let row;
-  if(editing)row=await api(path+'/'+editing.id,'PATCH',{version:editing.version,body,refs:selected});
-  else {const fd=new FormData();fd.append('payload',JSON.stringify({body,refs:selected,reply_to_id:reply?.id||null,request_key:requestKey.current}));photos.forEach(file=>fd.append('photos',file));row=await api(path,'POST',fd)}
-  reset();await refresh(row);F(row.id);pendingFocus.current=row.id;
+  if(editing)row=await call('/'+editing.id,'PATCH',{version:editing.version,body,refs:selected});
+  else {const fd=new FormData();fd.append('payload',JSON.stringify({body,refs:selected,reply_to_id:reply?.id||null,request_key:requestKey.current}));photos.forEach(file=>fd.append('photos',file));row=await call('','POST',fd)}
+  reset();Query('');pendingFocus.current=row.id;F(row.id);await refresh(row);
  });
- const pin=row=>run(async()=>refresh(await api(path+'/'+row.id+'/pin','PATCH',{version:row.version,pinned:!row.pinned})));
- const remove=async row=>{if(!await confirmDialog({title:'Удалить комментарий',message:'В обсуждении останется отметка об удалении. История сохранится.',confirmLabel:'Удалить',color:'red'}))return;run(async()=>refresh(await api(path+'/'+row.id+'?version='+row.version,'DELETE')))};
- const loadOlder=()=>run(async()=>{const data=await api(path+'?before='+next);O(old=>[...old,...data.items]);C(data.next_before)});
+ const pin=row=>run(async()=>refresh(await call('/'+row.id+'/pin','PATCH',{version:row.version,pinned:!row.pinned})));
+ const remove=async row=>{if(!await confirmDialog({title:'Удалить комментарий',message:'В обсуждении останется отметка об удалении. История сохранится.',confirmLabel:'Удалить',color:'red'}))return;run(async()=>refresh(await call('/'+row.id+'?version='+row.version,'DELETE')))};
+ const loadOlder=()=>run(async()=>{const data=await call('?before='+next+'&q='+encodeURIComponent(term));O(old=>[...old,...data.items]);C(data.next_before)});
+ const react=(row,kind,enabled)=>run(async()=>refresh(await call('/'+row.id+'/reaction','PUT',{kind,enabled})));
+ const subscription=()=>run(async()=>{await call('/subscription','PUT',{enabled:!q.data?.subscribed});await refresh()});
+ const read=()=>run(async()=>{const through=Math.max(0,...(q.data?.items||[]).map(r=>r.id));if(through){await call('/read','POST',{through});await qc.invalidateQueries({queryKey:['inbox']});await qc.invalidateQueries({queryKey:['orders']});await refresh()}});
+ const copy=async row=>{const url=new URL(location.origin+location.pathname);url.searchParams.set('order',orderId);url.searchParams.set('comment',row.id);if(partId)url.searchParams.set('part',partId);try{await navigator.clipboard.writeText(url.href);notify('Ссылка скопирована')}catch{Link(url.href)}};
+ const movePhoto=delta=>G(g=>g&&({...g,index:(g.index+delta+g.ids.length)%g.ids.length}));
+ useEffect(()=>{if(!gallery)return;const handler=e=>{if(e.key==='ArrowLeft')movePhoto(-1);if(e.key==='ArrowRight')movePhoto(1)};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)},[!!gallery]);
  const keyDown=e=>{if(suggest&&matches.length&&['ArrowDown','ArrowUp','Enter'].includes(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){e.preventDefault();if(e.key==='Enter')pick(matches[Math.min(choice,matches.length-1)]);else CH(v=>(v+(e.key==='ArrowDown'?1:-1)+matches.length)%matches.length);return}if(e.key==='Escape'&&suggest){e.stopPropagation();S(null)}if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();submit()}};
  return <Stack className="discussion" gap="md">
-  <Group justify="space-between"><Box><Title order={4}>Обсуждение заявки</Title><Text size="xs" c="dimmed">Внутренние сообщения сотрудников · не печатаются для клиента</Text></Box></Group>
+  <Group justify="space-between"><Box><Title order={4}>{partId?'Обсуждение закупки':'Обсуждение заявки'}</Title><Text size="xs" c="dimmed">Внутренние сообщения сотрудников · не печатаются для клиента</Text></Box><Group gap={5}>{q.data?.unread>0&&<Button size="xs" variant="light" disabled={busy||!!term} onClick={read}>Прочитать ({q.data.unread})</Button>}{q.data&&<Button size="xs" variant="default" disabled={busy} onClick={subscription}>{q.data.subscribed?'Отписаться':'Подписаться'}</Button>}</Group></Group>
+  <TextInput aria-label="Поиск по обсуждению" placeholder="Поиск по сообщениям" value={query} onChange={e=>Query(e.currentTarget.value)} />
   <Paper withBorder p="sm" className="discussion-composer" ref={composer} onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault()}} onDrop={e=>{if(e.dataTransfer.files.length){e.preventDefault();if(!busy)addPhotos(e.dataTransfer.files)}}}>
    <Stack gap="xs">
     {(reply||editing)&&<Group className="discussion-reply-draft" justify="space-between" wrap="nowrap"><Box miw={0}><Text size="xs" fw={650}>{editing?'Редактирование комментария':'Ответ: '+reply.author}</Text>{reply&&<Text size="xs" lineClamp={2}>{reply.body||'Фотография / ссылка'}</Text>}</Box><ActionIcon disabled={busy} variant="subtle" color="gray" aria-label="Отменить ответ или редактирование" onClick={()=>editing?reset():RP(null)}><IconX size={17}/></ActionIcon></Group>}
     <Group gap={4} className="discussion-toolbar">
-     {[[IconBold,'Жирный',()=>replaceSelection('**','**','текст')],[IconItalic,'Курсив',()=>replaceSelection('*','*','текст')],[IconStrikethrough,'Зачёркнутый',()=>replaceSelection('~~','~~','текст')],[IconQuote,'Цитата',()=>replaceSelection('\n> ','','цитата')],[IconList,'Список',()=>replaceSelection('\n- ','','пункт')],[IconAt,'Упомянуть сотрудника',()=>marker('@')],[IconHash,'Указать услугу',()=>marker('#')],[IconPhoto,'Прикрепить фото',()=>fileInput.current?.click()],[IconCamera,'Снять фото',()=>cameraInput.current?.click()]].map(([Icon,title,click])=><Tooltip key={title} label={title}><ActionIcon variant="subtle" color="gray" size="lg" aria-label={title} onClick={click} disabled={busy||(editing&&['Прикрепить фото','Снять фото'].includes(title))}><Icon size={18}/></ActionIcon></Tooltip>)}
+     {[[IconBold,'Жирный',()=>replaceSelection('**','**','текст')],[IconItalic,'Курсив',()=>replaceSelection('*','*','текст')],[IconStrikethrough,'Зачёркнутый',()=>replaceSelection('~~','~~','текст')],[IconQuote,'Цитата',()=>replaceSelection('\n> ','','цитата')],[IconList,'Список',()=>replaceSelection('\n- ','','пункт')],[IconAt,'Упомянуть сотрудника',()=>marker('@')],...(partId?[]:[[IconHash,'Указать услугу',()=>marker('#')]]),[IconPhoto,'Прикрепить фото',()=>fileInput.current?.click()],[IconCamera,'Снять фото',()=>cameraInput.current?.click()]].map(([Icon,title,click])=><Tooltip key={title} label={title}><ActionIcon variant="subtle" color="gray" size="lg" aria-label={title} onClick={click} disabled={!ready||busy||(editing&&['Прикрепить фото','Снять фото'].includes(title))}><Icon size={18}/></ActionIcon></Tooltip>)}
     </Group>
     <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={e=>{addPhotos(e.currentTarget.files);e.currentTarget.value=''}}/><input ref={cameraInput} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden onChange={e=>{addPhotos(e.currentTarget.files);e.currentTarget.value=''}}/>
-    <Textarea ref={editor} aria-label="Текст комментария" placeholder="Напишите сообщение… @сотрудник, #услуга" value={body} onChange={e=>change(e.currentTarget.value)} onKeyDown={keyDown} onPaste={e=>{const files=Array.from(e.clipboardData.files);if(files.length&&!busy&&!editing){e.preventDefault();addPhotos(files)}}} autosize minRows={3} maxRows={10} maxLength={12000} disabled={busy}/>
+    <Textarea ref={editor} aria-label="Текст комментария" placeholder={partId?'Напишите сообщение… @сотрудник':'Напишите сообщение… @сотрудник, #услуга'} value={body} onChange={e=>change(e.currentTarget.value)} onKeyDown={keyDown} onPaste={e=>{const files=Array.from(e.clipboardData.files);if(files.length&&!busy&&!editing){e.preventDefault();addPhotos(files)}}} autosize minRows={3} maxRows={10} maxLength={12000} disabled={!ready||busy}/>
     {suggest&&<Paper withBorder p="xs" className="discussion-suggestions"><Group justify="space-between" gap={4}><Text size="xs" c="dimmed">{suggest.kind==='staff'?'Сотрудники с доступом к заявкам':'Услуги и позиции прайса этой категории'}</Text><ActionIcon aria-label="Закрыть подсказки" variant="subtle" color="gray" onClick={()=>S(null)}><IconX size={15}/></ActionIcon></Group>{waiting||choices.isFetching?<Loader size="xs"/>:choices.isError?<Text size="xs" c="red">Не удалось загрузить варианты</Text>:matches.length?matches.map((r,i)=><UnstyledButton key={refKey(r)} className="discussion-choice" data-active={i===choice||undefined} onMouseDown={e=>e.preventDefault()} onClick={()=>pick(r)}><Text size="sm" fw={500}>{labelRef(r)}</Text>{r.price!=null&&<Text size="xs" c="dimmed">{rub(r.price)}{r.model?' · '+r.model:''}</Text>}</UnstyledButton>):<Text size="xs" c="dimmed">Совпадений нет. Уточните название.</Text>}</Paper>}
     {!!refs.length&&<Group gap={5}>{refs.filter(r=>body.includes(labelRef(r))).map(r=><ReferenceChip key={refKey(r)} r={r} remove={()=>{R(old=>old.filter(x=>refKey(x)!==refKey(r)));B(old=>old.replace(labelRef(r),r.label))}}/>)}</Group>}
     {!!photos.length&&<Group gap="xs">{photos.map((file,i)=><PhotoPreview key={i+':'+file.name+':'+file.lastModified} file={file} remove={()=>P(old=>old.filter((_,j)=>j!==i))}/>)}</Group>}
     {editing?.photo_ids.length>0&&<Text size="xs" c="dimmed">При редактировании исходные фотографии сохраняются. Новые фото можно отправить ответом.</Text>}
-    <Group justify="space-between"><Text size="xs" c="dimmed">Ctrl+Enter · до 5 фото · Markdown</Text><Group gap="xs">{dirty&&<Button variant="subtle" color="gray" disabled={busy} size="xs" onClick={async()=>{if(await confirmDialog('Очистить черновик комментария?'))reset()}}>Отмена</Button>}<Button leftSection={<IconSend size={16}/>} onClick={submit} loading={busy} disabled={!body.trim()&&!photos.length&&!editing?.photo_ids.length}>{editing?'Сохранить':'Отправить'}</Button></Group></Group>
+    <Group justify="space-between"><Text size="xs" c={storageError?'orange':'dimmed'}>{storageError?'Черновик не сохранён в браузере':dirty&&saved?'Черновик сохранён на этом устройстве':'Ctrl+Enter · до 5 фото · Markdown'}</Text><Group gap="xs">{dirty&&<Button variant="subtle" color="gray" disabled={busy} size="xs" onClick={async()=>{if(await confirmDialog('Очистить черновик комментария?'))reset()}}>Отмена</Button>}<Button leftSection={<IconSend size={16}/>} onClick={submit} loading={busy} disabled={!ready||!body.trim()&&!photos.length&&!editing?.photo_ids.length}>{editing?'Сохранить':'Отправить'}</Button></Group></Group>
    </Stack>
   </Paper>
   <Load query={q}>{data=><Stack gap="xs">
-   {!!data.pinned.length&&<Paper p="sm" withBorder className="discussion-pinned"><Group gap={6}><IconPin size={16}/><Text size="sm" fw={650}>Закреплённые</Text></Group>{data.pinned.map(r=><UnstyledButton key={r.id} className="discussion-choice" onClick={()=>jump(r.id)}><Text size="xs" fw={600}>{r.author}</Text><Text size="sm" lineClamp={2}>{r.body||'Фотография / ссылка'}</Text></UnstyledButton>)}</Paper>}
-   {!rows.length?<Text size="sm" c="dimmed" ta="center" py="xl">Пока нет сообщений. Начните обсуждение.</Text>:rows.map(row=><CommentCard key={row.id} row={row} onReply={startReply} onEdit={startEdit} onPin={pin} onDelete={remove} onJump={jump} busy={busy}/>)}
+   {!term&&!!data.pinned.length&&<Paper p="sm" withBorder className="discussion-pinned"><Group gap={6}><IconPin size={16}/><Text size="sm" fw={650}>Закреплённые</Text></Group>{data.pinned.map(r=><UnstyledButton key={r.id} className="discussion-choice" onClick={()=>jump(r.id)}><Text size="xs" fw={600}>{r.author}</Text><Text size="sm" lineClamp={2}>{r.body||'Фотография / ссылка'}</Text></UnstyledButton>)}</Paper>}
+   {!rows.length?<Text size="sm" c="dimmed" ta="center" py="xl">{term?'Сообщений не найдено':'Пока нет сообщений. Начните обсуждение.'}</Text>:rows.map(row=><CommentCard key={row.id} row={row} onReply={startReply} onEdit={startEdit} onPin={pin} onDelete={remove} onJump={jump} onReact={react} onCopy={copy} photoUrl={photoUrl} onGallery={(r,id)=>G({cid:r.id,ids:r.photo_ids,index:r.photo_ids.indexOf(id)})} busy={busy}/>)}
    {next&&<Button variant="default" loading={busy} onClick={loadOlder}>Показать предыдущие сообщения</Button>}
   </Stack>}</Load>
+  <Modal opened={!!gallery} onClose={()=>G(null)} title={gallery?'Фото '+(gallery.index+1)+' из '+gallery.ids.length:'Фото'} size="xl" centered zIndex={850}>{gallery&&<Stack><Image src={photoUrl(gallery.cid,gallery.ids[gallery.index])} fit="contain" mah="70dvh" alt="Фото из комментария"/><Group justify="space-between"><ActionIcon aria-label="Предыдущее фото" onClick={()=>movePhoto(-1)} disabled={gallery.ids.length<2}><IconChevronLeft/></ActionIcon><Anchor href={photoUrl(gallery.cid,gallery.ids[gallery.index])} target="_blank" rel="noopener noreferrer">Открыть оригинал</Anchor><ActionIcon aria-label="Следующее фото" onClick={()=>movePhoto(1)} disabled={gallery.ids.length<2}><IconChevronRight/></ActionIcon></Group></Stack>}</Modal>
+  <Modal opened={!!link} onClose={()=>Link('')} title="Ссылка на сообщение" zIndex={850}><TextInput readOnly value={link} onFocus={e=>e.currentTarget.select()}/><Text size="xs" mt="xs">Скопируйте ссылку. Она откроется только у сотрудника с доступом.</Text></Modal>
  </Stack>;
 }
