@@ -4,14 +4,16 @@ import re
 from typing import Literal
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, func, update, delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from PIL import Image, UnidentifiedImageError
 from .db import db_session
-from .models import Attachment, Order, OrderComment, PriceItem, StaffNotification, User, now
+from .models import Attachment, Order, OrderComment, PriceItem, StaffNotification, User, now, PartRequest, DiscussionSubscription, CommentReaction
 from .schemas import Strict, Version
-from .security import can, require, sha
+from .security import can, current, sha
+from .collaboration import accessible
+from fastapi.responses import Response
 from .domain import get, check_version, event
 
 router=APIRouter()
@@ -35,15 +37,33 @@ class CommentEdit(Version):
 class PinIn(Version):
     pinned:bool
 
-def order_comment(db,oid,cid):
+def scope_key(oid,pid):return f'part:{pid}' if pid else f'order:{oid}'
+
+def context(db,u,oid,pid):
+    if pid:
+        p,o=accessible(db,pid,u)
+        if o.id!=oid:raise HTTPException(404,'Закупка не найдена')
+        return o,p
+    if not can(u,'orders'):raise HTTPException(403,'Недостаточно прав')
+    return get(db,Order,oid),None
+
+def allowed_staff(u,p):
+    return can(u,'orders') or bool(p and p.status!='recommended' and can(u,'buy'))
+
+def subscribed(db,o,p,u):
+    item=db.get(DiscussionSubscription,(u.id,scope_key(o.id,p.id if p else None)))
+    if item:return item.enabled
+    return u.id in {o.created_by,o.assignee_id,*([p.created_by] if p else [])}
+
+def order_comment(db,oid,cid,pid=None):
     row=db.get(OrderComment,cid)
-    if not row or row.order_id!=oid:raise HTTPException(404,'Комментарий не найден')
+    if not row or row.order_id!=oid or row.part_id!=pid:raise HTTPException(404,'Комментарий не найден')
     return row
 
 def editable(row,u):
     return row.author_id==u.id or can(u,'settings')
 
-def references(db,o,items,previous=()):
+def references(db,o,items,previous=(),p=None):
     old={(x['kind'],x['id']):x for x in previous}
     refs=[]
     seen=set()
@@ -55,7 +75,7 @@ def references(db,o,items,previous=()):
             refs.append(old[key]);continue
         if item.kind=='staff':
             staff=db.get(User,item.id)
-            if not staff or not staff.active or not can(staff,'orders'):raise HTTPException(422,'Сотрудник недоступен для упоминания')
+            if not staff or not staff.active or not allowed_staff(staff,p):raise HTTPException(422,'Сотрудник недоступен для упоминания')
             refs.append({'kind':'staff','id':staff.id,'label':staff.name})
         else:
             price=db.get(PriceItem,item.id)
@@ -63,15 +83,20 @@ def references(db,o,items,previous=()):
             refs.append({'kind':'service','id':price.id,'label':price.title,'price':price.price,'category':price.category,'line_kind':price.line_kind,'model':price.model})
     return refs
 
-def send_notifications(db,o,u,row,previous=(),parent=None):
+def send_notifications(db,o,u,row,previous=(),parent=None,p=None,new=False):
     already={x['id'] for x in previous if x['kind']=='staff'}
     recipients={x['id']:'comment_mention' for x in row.refs if x['kind']=='staff' and x['id'] not in already}
     if parent and not parent.deleted_at:recipients.setdefault(parent.author_id,'comment_reply')
+    if new:
+        key=scope_key(o.id,row.part_id)
+        subs={x.user_id:x.enabled for x in db.scalars(select(DiscussionSubscription).where(DiscussionSubscription.scope==key))}
+        for uid in {o.created_by,o.assignee_id,*([p.created_by] if p else []),*subs} - {None}:
+            if subs.get(uid,True):recipients.setdefault(uid,'comment_new')
     for uid,kind in recipients.items():
         target=db.get(User,uid)
-        if uid!=u.id and target and target.active and can(target,'orders'):
-            message='Вас упомянули в обсуждении заявки' if kind=='comment_mention' else 'Ответ на ваш комментарий'
-            db.add(StaffNotification(recipient_id=uid,actor_id=u.id,order_id=o.id,comment_id=row.id,kind=kind,message=message))
+        if uid!=u.id and target and target.active and allowed_staff(target,p):
+            message={'comment_mention':'Вас упомянули в обсуждении заявки','comment_reply':'Ответ на ваш комментарий','comment_new':'Новое сообщение в обсуждении'}[kind]
+            db.add(StaffNotification(recipient_id=uid,actor_id=u.id,order_id=o.id,part_id=row.part_id,comment_id=row.id,kind=kind,message=message))
 
 def serialize(db,rows,u):
     if not rows:return []
@@ -79,6 +104,11 @@ def serialize(db,rows,u):
     parents={p.id:p for p in db.scalars(select(OrderComment).where(OrderComment.id.in_(parent_ids)))} if parent_ids else {}
     authors={r.author_id for r in rows}|{r.author_id for r in parents.values()}
     names={x.id:x.name for x in db.scalars(select(User).where(User.id.in_(authors)))}
+    reactions={}
+    for reaction in db.scalars(select(CommentReaction).where(CommentReaction.comment_id.in_([r.id for r in rows]))):
+        values=reactions.setdefault(reaction.comment_id,{})
+        item=values.setdefault(reaction.reaction,{'kind':reaction.reaction,'count':0,'mine':False})
+        item['count']+=1;item['mine']=item['mine'] or reaction.user_id==u.id
     result=[]
     for r in rows:
         parent=parents.get(r.reply_to_id)
@@ -89,7 +119,7 @@ def serialize(db,rows,u):
             'body':r.body if not r.deleted_at else '', 'refs':r.refs if not r.deleted_at else [],
             'photo_ids':r.photo_ids if not r.deleted_at else [],'reply':reply,'created_at':r.created_at,
             'edited_at':r.edited_at,'deleted_at':r.deleted_at,'pinned':r.pinned and not r.deleted_at,
-            'version':r.version,'can_edit':editable(r,u) and not r.deleted_at})
+            'version':r.version,'reactions':list(reactions.get(r.id,{}).values()) if not r.deleted_at else [],'can_edit':editable(r,u) and not r.deleted_at})
     return result
 
 def checked_photo(file):
@@ -105,11 +135,12 @@ def checked_photo(file):
     return data,mime
 
 @router.get('/api/orders/{oid}/discussion/references')
-def reference_search(oid:int,kind:Literal['staff','service'],q:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
-    o=get(db,Order,oid);term=q[:200].strip().casefold().replace('ё','е')
+def reference_search(oid:int,kind:Literal['staff','service'],q:str='',part_id:int|None=None,db:Session=Depends(db_session),u=Depends(current)):
+    o,p=context(db,u,oid,part_id);term=q[:200].strip().casefold().replace('ё','е')
     def matches(s):return all(t in s.casefold().replace('ё','е') for t in term.split())
     if kind=='staff':
-        return [{'kind':'staff','id':x.id,'label':x.name} for x in db.scalars(select(User).where(User.active==True).order_by(User.name,User.id)) if can(x,'orders') and matches(x.name+' '+x.login)][:12]
+        return [{'kind':'staff','id':x.id,'label':x.name} for x in db.scalars(select(User).where(User.active==True).order_by(User.name,User.id)) if allowed_staff(x,p) and matches(x.name+' '+x.login)][:12]
+    if not can(u,'orders'):return []
     found=[]
     for x in db.scalars(select(PriceItem).where(PriceItem.active==True,PriceItem.category==o.category).order_by(PriceItem.title,PriceItem.id)):
         if matches(' '.join([x.title,x.model,*x.aliases])):
@@ -118,38 +149,40 @@ def reference_search(oid:int,kind:Literal['staff','service'],q:str='',db:Session
     return found
 
 @router.get('/api/orders/{oid}/discussion')
-def discussion(oid:int,before:int=0,focus:int=0,limit:int=50,db:Session=Depends(db_session),u=Depends(require('orders'))):
-    get(db,Order,oid)
+def discussion(oid:int,before:int=0,focus:int=0,limit:int=50,part_id:int|None=None,q:str='',db:Session=Depends(db_session),u=Depends(current)):
+    o,p=context(db,u,oid,part_id)
     limit=max(1,min(limit,100))
-    query=select(OrderComment).where(OrderComment.order_id==oid)
+    query=select(OrderComment).where(OrderComment.order_id==oid,OrderComment.part_id==part_id)
+    if q.strip():query=query.where(OrderComment.deleted_at.is_(None),OrderComment.body.ilike('%'+q.strip()[:200].replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%',escape='\\'))
     if before:query=query.where(OrderComment.id<before)
     rows=list(db.scalars(query.order_by(OrderComment.id.desc()).limit(limit+1)))
     more=len(rows)>limit;rows=rows[:limit]
     cursor=rows[-1].id if more else None
-    pinned=[] if before else list(db.scalars(select(OrderComment).where(OrderComment.order_id==oid,OrderComment.pinned==True,OrderComment.deleted_at.is_(None)).order_by(OrderComment.id.desc()).limit(50)))
+    pinned=[] if before else list(db.scalars(select(OrderComment).where(OrderComment.order_id==oid,OrderComment.part_id==part_id,OrderComment.pinned==True,OrderComment.deleted_at.is_(None)).order_by(OrderComment.id.desc()).limit(50)))
     if focus and not before and not any(x.id==focus for x in rows):
         item=db.get(OrderComment,focus)
-        if item and item.order_id==oid:rows.append(item)
-    return {'items':serialize(db,sorted(rows,key=lambda r:r.id,reverse=True),u),'pinned':serialize(db,pinned,u),'next_before':cursor}
+        if item and item.order_id==oid and item.part_id==part_id:rows.append(item)
+    return {'items':serialize(db,sorted(rows,key=lambda r:r.id,reverse=True),u),'pinned':serialize(db,pinned,u),'next_before':cursor,'subscribed':subscribed(db,o,p,u),'unread':db.scalar(select(func.count()).select_from(StaffNotification).where(StaffNotification.recipient_id==u.id,StaffNotification.order_id==oid,StaffNotification.part_id==part_id,StaffNotification.comment_id.is_not(None),StaffNotification.read_at.is_(None))) or 0}
 
 @router.post('/api/orders/{oid}/discussion',status_code=201)
-def add_comment(oid:int,payload:str=Form(...),photos:list[UploadFile]=File(default=[]),db:Session=Depends(db_session),u=Depends(require('orders'))):
-    o=get(db,Order,oid)
+def add_comment(oid:int,payload:str=Form(...),photos:list[UploadFile]=File(default=[]),part_id:int|None=None,db:Session=Depends(db_session),u=Depends(current)):
+    o,p=context(db,u,oid,part_id)
     try:body=CommentIn.model_validate_json(payload)
     except ValidationError:raise HTTPException(422,'Проверьте текст и ссылки комментария')
-    def existing():return db.scalar(select(OrderComment).where(OrderComment.order_id==oid,OrderComment.author_id==u.id,OrderComment.request_key==body.request_key))
+    def existing():return db.scalar(select(OrderComment).where(OrderComment.order_id==oid,OrderComment.author_id==u.id,OrderComment.part_id==part_id,OrderComment.request_key==body.request_key))
     prior=existing()
     if prior:return serialize(db,[prior],u)[0]
     if len(photos)>MAX_PHOTOS:raise HTTPException(422,'Не более 5 фотографий за один комментарий')
-    parent=order_comment(db,oid,body.reply_to_id) if body.reply_to_id else None
-    refs=references(db,o,body.refs)
+    parent=order_comment(db,oid,body.reply_to_id,part_id) if body.reply_to_id else None
+    if p and not can(u,'orders') and any(x.kind=='service' for x in body.refs):raise HTTPException(403,'Недостаточно прав')
+    refs=references(db,o,body.refs,p=p)
     if not body.body.strip() and not photos and not refs:raise HTTPException(422,'Введите комментарий или приложите фото')
     validated=[];total=0
     for file in photos:
         data,mime=checked_photo(file);total+=len(data)
         if total>MAX_TOTAL:raise HTTPException(413,'Общий размер фотографий больше 30 МБ')
         validated.append((data,mime))
-    row=OrderComment(order_id=oid,author_id=u.id,reply_to_id=parent.id if parent else None,body=body.body.strip(),refs=refs,request_key=body.request_key)
+    row=OrderComment(order_id=oid,part_id=part_id,author_id=u.id,reply_to_id=parent.id if parent else None,body=body.body.strip(),refs=refs,request_key=body.request_key)
     db.add(row)
     try:
         db.flush()
@@ -159,7 +192,7 @@ def add_comment(oid:int,payload:str=Form(...),photos:list[UploadFile]=File(defau
             db.add(photo);db.flush();ids.append(photo.id)
         row.photo_ids=ids
         event(db,u,'comment.added','order',oid,{'comment_id':row.id,'actor_name':u.name,'reply_to_id':row.reply_to_id,'photo_ids':ids})
-        send_notifications(db,o,u,row,parent=parent)
+        send_notifications(db,o,u,row,parent=parent,p=p,new=True)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -169,24 +202,25 @@ def add_comment(oid:int,payload:str=Form(...),photos:list[UploadFile]=File(defau
     return serialize(db,[row],u)[0]
 
 @router.patch('/api/orders/{oid}/discussion/{cid}')
-def edit_comment(oid:int,cid:int,body:CommentEdit,db:Session=Depends(db_session),u=Depends(require('orders'))):
-    o=get(db,Order,oid);row=order_comment(db,oid,cid)
+def edit_comment(oid:int,cid:int,body:CommentEdit,part_id:int|None=None,db:Session=Depends(db_session),u=Depends(current)):
+    o,p=context(db,u,oid,part_id);row=order_comment(db,oid,cid,part_id)
     if not editable(row,u):raise HTTPException(403,'Можно редактировать свой комментарий')
     if row.deleted_at:raise HTTPException(422,'Комментарий удалён')
     check_version(row,body.version)
-    refs=references(db,o,body.refs,row.refs)
+    if p and not can(u,'orders') and any(x.kind=='service' for x in body.refs):raise HTTPException(403,'Недостаточно прав')
+    refs=references(db,o,body.refs,row.refs,p=p)
     if not body.body.strip() and not row.photo_ids and not refs:raise HTTPException(422,'Введите комментарий или приложите фото')
     old={'body':row.body,'refs':row.refs}
     if row.body!=body.body.strip() or row.refs!=refs:
         row.body=body.body.strip();row.refs=refs;row.edited_at=now()
         event(db,u,'comment.edited','order',oid,{'comment_id':row.id,'actor_name':u.name,'before':old,'after':{'body':row.body,'refs':refs}})
-        send_notifications(db,o,u,row,previous=old['refs'])
+        send_notifications(db,o,u,row,previous=old['refs'],p=p)
         db.commit()
     return serialize(db,[row],u)[0]
 
 @router.patch('/api/orders/{oid}/discussion/{cid}/pin')
-def pin_comment(oid:int,cid:int,body:PinIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
-    row=order_comment(db,oid,cid)
+def pin_comment(oid:int,cid:int,body:PinIn,part_id:int|None=None,db:Session=Depends(db_session),u=Depends(current)):
+    context(db,u,oid,part_id);row=order_comment(db,oid,cid,part_id)
     if row.deleted_at:raise HTTPException(422,'Комментарий удалён')
     check_version(row,body.version)
     if row.pinned!=body.pinned:
@@ -194,8 +228,8 @@ def pin_comment(oid:int,cid:int,body:PinIn,db:Session=Depends(db_session),u=Depe
     return serialize(db,[row],u)[0]
 
 @router.delete('/api/orders/{oid}/discussion/{cid}')
-def delete_comment(oid:int,cid:int,version:int,db:Session=Depends(db_session),u=Depends(require('orders'))):
-    row=order_comment(db,oid,cid)
+def delete_comment(oid:int,cid:int,version:int,part_id:int|None=None,db:Session=Depends(db_session),u=Depends(current)):
+    context(db,u,oid,part_id);row=order_comment(db,oid,cid,part_id)
     if not editable(row,u):raise HTTPException(403,'Можно удалить свой комментарий')
     check_version(row,version)
     if not row.deleted_at:
@@ -203,3 +237,52 @@ def delete_comment(oid:int,cid:int,version:int,db:Session=Depends(db_session),u=
         event(db,u,'comment.deleted','order',oid,{'comment_id':row.id,'actor_name':u.name,'before':{'body':row.body,'refs':row.refs,'photo_ids':row.photo_ids}})
         db.commit()
     return serialize(db,[row],u)[0]
+
+class SubscribeIn(Strict):
+    enabled:bool
+class ReactionIn(Strict):
+    kind:Literal['like','seen','done']
+    enabled:bool
+class ReadIn(Strict):
+    through:int=Field(ge=0)
+
+@router.put('/api/orders/{oid}/discussion/subscription')
+def subscribe(oid:int,body:SubscribeIn,part_id:int|None=None,db:Session=Depends(db_session),u=Depends(current)):
+    context(db,u,oid,part_id)
+    key=scope_key(oid,part_id)
+    row=db.get(DiscussionSubscription,(u.id,key))
+    if row:row.enabled=body.enabled
+    else:db.add(DiscussionSubscription(user_id=u.id,scope=key,enabled=body.enabled))
+    try:db.commit()
+    except IntegrityError:
+        db.rollback()
+        db.execute(update(DiscussionSubscription).where(DiscussionSubscription.user_id==u.id,DiscussionSubscription.scope==key).values(enabled=body.enabled));db.commit()
+    return {'subscribed':body.enabled}
+
+@router.post('/api/orders/{oid}/discussion/read')
+def mark_read(oid:int,body:ReadIn,part_id:int|None=None,db:Session=Depends(db_session),u=Depends(current)):
+    context(db,u,oid,part_id)
+    db.execute(update(StaffNotification).where(StaffNotification.recipient_id==u.id,StaffNotification.order_id==oid,StaffNotification.part_id==part_id,StaffNotification.comment_id<=body.through,StaffNotification.read_at.is_(None)).values(read_at=now()))
+    db.commit();return {'ok':True}
+
+@router.put('/api/orders/{oid}/discussion/{cid}/reaction')
+def react(oid:int,cid:int,body:ReactionIn,part_id:int|None=None,db:Session=Depends(db_session),u=Depends(current)):
+    context(db,u,oid,part_id);row=order_comment(db,oid,cid,part_id)
+    if row.deleted_at:raise HTTPException(422,'Комментарий удалён')
+    key=(cid,u.id,body.kind);item=db.get(CommentReaction,key)
+    if body.enabled and not item:
+        db.add(CommentReaction(comment_id=cid,user_id=u.id,reaction=body.kind))
+        try:db.flush()
+        except IntegrityError:db.rollback();return serialize(db,[row],u)[0]
+    elif not body.enabled and item:db.delete(item)
+    else:return serialize(db,[row],u)[0]
+    event(db,u,'comment.reaction','order',oid,{'comment_id':cid,'reaction':body.kind,'enabled':body.enabled,'actor_name':u.name})
+    db.commit();return serialize(db,[row],u)[0]
+
+@router.get('/api/orders/{oid}/discussion/{cid}/photo/{aid}')
+def photo(oid:int,cid:int,aid:int,part_id:int|None=None,db:Session=Depends(db_session),u=Depends(current)):
+    context(db,u,oid,part_id);row=order_comment(db,oid,cid,part_id)
+    if row.deleted_at or aid not in row.photo_ids:raise HTTPException(404,'Фотография не найдена')
+    a=get(db,Attachment,aid)
+    if a.order_id!=oid or a.kind!='comment':raise HTTPException(404,'Фотография не найдена')
+    return Response(a.data,media_type=a.mime,headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
