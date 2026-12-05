@@ -21,6 +21,7 @@ class UserWorkspace(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey('users.id',ondelete='CASCADE'),primary_key=True)
     preferences: Mapped[dict] = mapped_column(JSON,default=dict)
     activity: Mapped[dict] = mapped_column(JSON,default=dict)
+    journal: Mapped[dict] = mapped_column(JSON,default=dict)
 
 class PersonalBookmark(Base):
     __tablename__='personal_bookmarks'
