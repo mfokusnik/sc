@@ -1,5 +1,8 @@
 """On-demand label OCR. No external calls, files retained, or background worker."""
 import io
+import json
+import sys
+from importlib.util import find_spec
 import os
 import re
 import shutil
@@ -17,6 +20,7 @@ MAX_BYTES = 6 * 1024 * 1024
 MAX_PIXELS = 12_000_000
 MAX_SIDE = 1800
 OCR_TIMEOUT = 8
+BARCODE_TIMEOUT = 2
 _gate = BoundedSemaphore(1)
 MODEL = re.compile(r'^\s*(?:model(?:\s*(?:no\.?|number))?|модель)\s*[:#]?\s+(.+?)\s*$', re.I)
 SERIAL = re.compile(r'^\s*(?:s\s*/\s*n|serial(?:\s*(?:no\.?|number))?|service\s+tag|серийный\s+номер|imei(?:\s*[12])?)\s*[:#]?\s+(.+?)\s*$', re.I)
@@ -54,7 +58,7 @@ def prepare_image(data):
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, SyntaxError):
         raise HTTPException(422, 'Нужна фотография JPEG, PNG или WebP до 12 мегапикселей') from None
 
-def recognize(image):
+def recognize_text(image):
     binary = shutil.which('tesseract')
     if not binary:
         raise HTTPException(503, 'Локальный OCR не установлен')
@@ -67,6 +71,45 @@ def recognize(image):
     except (OSError, subprocess.CalledProcessError):
         raise HTTPException(503, 'Локальный OCR недоступен') from None
     return extract_candidates(r.stdout.decode('utf-8', errors='replace')[:12000])
+
+def barcode_candidates(values):
+    result=[]
+    for item in values[:30]:
+        if not isinstance(item,dict):continue
+        value=item.get('value')
+        fmt=item.get('format')
+        if not isinstance(value,str) or not isinstance(fmt,str):continue
+        # Only simple identifiers. Never open a URL, execute a payload, or
+        # mistake a retail product identifier for a unique device serial.
+        if not re.fullmatch(r'[A-Za-z0-9._/-]{5,64}',value) or not usable_serial(value):continue
+        format_key=re.sub(r'[^A-Z0-9]','',fmt.upper())
+        if format_key.startswith(('EAN','UPC','ISBN','ITF','GS1')):continue
+        if value.casefold() in {r['value'].casefold() for r in result}:continue
+        result.append({'value':value,'format':fmt[:40]})
+        if len(result)>=5:break
+    return result
+
+def recognize_codes(image):
+    if find_spec('zxingcpp') is None:return []
+    try:
+        process=subprocess.run([sys.executable,'-m','app.barcode_reader'],
+            input=image,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+            timeout=BARCODE_TIMEOUT,check=True)
+        values=json.loads(process.stdout)
+        return barcode_candidates(values) if isinstance(values,list) else []
+    except (OSError,subprocess.SubprocessError,ValueError):
+        return []
+
+def recognize(image):
+    codes=recognize_codes(image)
+    warning=None
+    try:
+        result=recognize_text(image)
+    except HTTPException:
+        if not codes:raise
+        result={'models':[],'serials':[]}
+        warning='Текст наклейки не прочитан. Проверьте назначение найденных кодов.'
+    return {**result,'codes':codes,'warning':warning}
 
 @router.get('/api/intake/label-reader')
 def label_reader_available(u=Depends(require('intake'))):

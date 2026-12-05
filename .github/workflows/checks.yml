@@ -62,6 +62,7 @@ jobs:
           curl --fail --silent http://127.0.0.1:9232/api/branding
           docker compose exec -T web tesseract --version
           docker compose exec -T web tesseract --list-langs
+          docker compose exec -T web python - < scripts/label_reader_smoke.py
           mkdir -p app/ui
           docker compose cp web:/app/app/ui/. app/ui
       - name: Install browser acceptance dependencies

@@ -83,5 +83,7 @@ export function LabelReader({onModel,onSerial}){
  <Text size="xs" c="dimmed">Сверьте значения с наклейкой. Фото не сохраняется, поля не меняются без вашего выбора.</Text>
  {result.models.map(v=><Button type="button" variant="light" size="compact-sm" key={'m:'+v} onClick={()=>onModel(v)}>Модель: {v}</Button>)}
  {result.serials.map(v=><Button type="button" variant="light" size="compact-sm" key={'s:'+v} onClick={()=>onSerial(v)}>S/N: {v}</Button>)}
- {!result.models.length&&!result.serials.length&&<Text size="xs">Не найдены явные поля Model или S/N. Снимите наклейку крупнее и без бликов.</Text>}</Stack></Box>}</Stack>
+ {!!result.codes?.length&&<><Text size="xs" c="dimmed">Штрихкоды: выбирайте только код, который действительно обозначает серийный номер.</Text>{result.codes.map(c=><Button type="button" variant="default" size="compact-sm" key={'b:'+c.value} onClick={()=>onSerial(c.value)}>Код: {c.value} ({c.format})</Button>)}</>}
+ {result.warning&&<Text size="xs" c="orange">{result.warning}</Text>}
+ {!result.models.length&&!result.serials.length&&!result.codes?.length&&<Text size="xs">Не найдены поля Model/S/N или подходящие коды. Снимите наклейку крупнее и без бликов.</Text>}</Stack></Box>}</Stack>
 }

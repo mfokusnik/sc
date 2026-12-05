@@ -33,3 +33,27 @@ def test_label_reader_access_validation_and_no_storage(env,monkeypatch):
     assert reader._gate.acquire(blocking=False)
     try:assert eng.post(path,files=file).status_code==429
     finally:reader._gate.release()
+
+
+def test_barcode_candidates_only_explicit_simple_identifiers():
+    values=[
+        {'value':'ABC12345','format':'Code 128'},
+        {'value':'abc12345','format':'QR Code'},
+        {'value':'https://example.org/ABC123','format':'QR Code'},
+        {'value':'1234567890123','format':'EAN-13'},
+        {'value':'000000','format':'Code 39'},
+        {'value':'SN-9981','format':'Data Matrix'},
+    ]
+    assert reader.barcode_candidates(values)==[
+        {'value':'ABC12345','format':'Code 128'},
+        {'value':'SN-9981','format':'Data Matrix'},
+    ]
+
+def test_barcode_survives_ocr_failure(monkeypatch):
+    from fastapi import HTTPException
+    monkeypatch.setattr(reader,'recognize_codes',lambda image:[{'value':'ABC12345','format':'Code 128'}])
+    def timeout(image):raise HTTPException(503,'OCR unavailable')
+    monkeypatch.setattr(reader,'recognize_text',timeout)
+    r=reader.recognize(b'image')
+    assert r['models']==[] and r['serials']==[] and r['codes'][0]['value']=='ABC12345'
+    assert r['warning']
