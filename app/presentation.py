@@ -8,7 +8,7 @@ def user_dict(u): return fields(u,'id','login','name','roles','active','email')
 def client_dict(c): return fields(c,'id','name','phone')
 def price_dict(p,user):
     d=fields(p,'id','category','model','aliases','title','price','active','line_kind')
-    if can(user,'pricing'): d['cost']=p.cost
+    if can(user,'pricing'): d.update(cost=p.cost,wage_mode=p.wage_mode,wage_value=p.wage_value)
     return d
 def rule_dict(r): return fields(r,'id','name','category','message','starts','ends','min_total','priority','active','revision','item_id','discount')
 def part_dict(p): return fields(p,'id','order_id','title','qty','note','status','payment','estimated','actual','supplier','version','created_at')
@@ -21,6 +21,7 @@ def line_dict(x,u):
 
 def order_dict(db,o,u,full=False):
     d=fields(o,'id','category','device','issue','kit','condition','attributes','status','diagnosis_fee','diagnosis_conditional','diagnosis','internal_note','assignee_id','created_by','created_at','updated_at','version','paid_at','paid_by','paid_total','issued_on','return_order_id','warranty_decision','outsource_vendor','outsource_note','outsource_cost','outsource_paid_at')
+    d.update(number=order_number(o),archived=o.archived,callback_on=o.callback_on,ready_since=o.ready_since)
     d['client']=client_dict(get(db,Client,o.client_id)); ll=lines(db,o.id); d['total']=total_for(ll)
     d['warranty_summary']=[{'title':x.title,'months':x.warranty_months,'until':warranty_until(o.issued_on,x.warranty_months)} for x in ll if x.warranty_months is not None]
     if full:

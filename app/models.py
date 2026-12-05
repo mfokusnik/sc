@@ -42,6 +42,11 @@ class Order(Base):
     condition: Mapped[str] = mapped_column(Text, default='')
     attributes: Mapped[dict] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(30), default='received', index=True)
+    series: Mapped[str|None] = mapped_column(String(24), nullable=True)
+    sequence: Mapped[int|None] = mapped_column(Integer, nullable=True)
+    archived: Mapped[bool] = mapped_column(Boolean,default=False,index=True)
+    callback_on: Mapped[date|None] = mapped_column(Date,nullable=True,index=True)
+    ready_since: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
     diagnosis_fee: Mapped[int] = mapped_column(BigInteger, default=0)
     diagnosis_conditional: Mapped[bool] = mapped_column(Boolean, default=True)
     paid_at: Mapped[datetime|None] = mapped_column(DateTime, nullable=True)
@@ -63,6 +68,7 @@ class Order(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     __mapper_args__={'version_id_col':version}
+    __table_args__=(UniqueConstraint('series','sequence',name='uq_order_series_sequence'),)
 
 class PriceItem(Base):
     __tablename__='price_items'
@@ -70,6 +76,8 @@ class PriceItem(Base):
     category: Mapped[str] = mapped_column(String(40))
     model: Mapped[str] = mapped_column(String(160), default='')
     line_kind: Mapped[str] = mapped_column(String(20), default='unclassified')
+    wage_mode: Mapped[str] = mapped_column(String(16),default='inherit')
+    wage_value: Mapped[int] = mapped_column(BigInteger,default=0)
     aliases: Mapped[list] = mapped_column(JSON, default=list)
     title: Mapped[str] = mapped_column(String(200))
     price: Mapped[int] = mapped_column(BigInteger)
@@ -140,6 +148,12 @@ class Organization(Base):
     terms: Mapped[str] = mapped_column(Text, default='Стоимость ремонта согласовывается отдельно до начала работ.')
     diagnosis_fee: Mapped[int] = mapped_column(BigInteger, default=0)
     timezone: Mapped[str] = mapped_column(String(80), default='Asia/Novosibirsk')
+    order_series: Mapped[str] = mapped_column(String(24),default='')
+    next_sequence: Mapped[int] = mapped_column(Integer,default=1)
+    unclaimed_days: Mapped[int] = mapped_column(Integer,default=180)
+    callback_days: Mapped[int] = mapped_column(Integer,default=1)
+    review_rules: Mapped[list] = mapped_column(JSON,default=list)
+    wage_rules: Mapped[dict] = mapped_column(JSON,default=dict)
 
 class Document(Base):
     __tablename__='documents'
@@ -265,6 +279,7 @@ class WageEntry(Base):
     basis: Mapped[int|None] = mapped_column(BigInteger,nullable=True)
     percent: Mapped[int|None] = mapped_column(Integer,nullable=True)
     note: Mapped[str] = mapped_column(Text,default='')
+    breakdown: Mapped[list|None] = mapped_column(JSON,nullable=True)
     reverses_id: Mapped[int|None] = mapped_column(ForeignKey('wage_entries.id'),nullable=True,unique=True)
     request_key: Mapped[str|None] = mapped_column(String(36),nullable=True,unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime,default=now,index=True)

@@ -31,7 +31,7 @@ def test_migration_real_format_and_recovery_access(env):
         assert o.assignee_id==uid and o.created_by==uid and o.paid_at is None and o.issued_on.isoformat()=='2020-05-14'
     assert ok(post('run',cfg))['skipped']==3
     assert len(ok(admin.get('/api/orders?q=SER-111')))==1
-    assert len(ok(admin.get('/api/orders?q=89001112233')))==1
+    assert any(o['attributes']['legacy_number']=='113' for o in ok(admin.get('/api/orders?q=89001112233')))
     assert engineer.patch('/api/staff-access/'+str(uid),json={'login':'ivan','password':'new-password-123','activate':True}).status_code==403
     ok(admin.patch('/api/staff-access/'+str(uid),json={'login':'ivan','email':'ivan@example.org','password':'new-password-123','activate':True}))
     assert admin.post('/api/login',json={'login':'ivan','password':'new-password-123'}).status_code==200

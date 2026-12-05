@@ -7,7 +7,6 @@ from playwright.sync_api import sync_playwright,expect
 ROOT=Path(__file__).resolve().parents[1]
 def main():
     origin=os.getenv('SETUP_TEST_ORIGIN','http://127.0.0.1:9232')
-    code=subprocess.check_output(['docker','compose','exec','-T','web','python','-m','app.bootstrap','--setup-code'],cwd=ROOT,text=True).strip()
     with sync_playwright() as p:
         browser=p.chromium.launch(args=['--no-sandbox'])
         ctx=browser.new_context(viewport={'width':1440,'height':900})
@@ -19,13 +18,12 @@ def main():
             page.get_by_label('Логин',exact=True).fill('owner')
             page.get_by_label('Пароль',exact=True).fill('test-password-123')
             page.get_by_label('Повторите пароль',exact=True).fill('test-password-123')
-            page.get_by_label('Код установки',exact=True).fill(code)
             page.get_by_role('button',name='Создать администратора').click()
             expect(page.get_by_role('heading',name='Обзор работы')).to_be_visible()
             me=ctx.request.get(origin+'/api/me').json()
             assert me['user']['login']=='owner' and 'settings' in me['permissions']
             assert ctx.request.get(origin+'/api/setup/status').json()=={'required':False}
-            r=ctx.request.post(origin+'/api/setup',data={'login':'intruder','password':'test-password-123','code':code})
+            r=ctx.request.post(origin+'/api/setup',data={'login':'intruder','password':'test-password-123'})
             assert r.status==409
             r=ctx.request.post(origin+'/api/users',headers={'X-CSRF-Token':me['csrf']},data={'login':'director','name':'Руководитель','password':'test-password-123','roles':['director']})
             assert r.ok,r.text()
@@ -43,5 +41,5 @@ def main():
             assert other.request.get(origin+'/api/settings').status==403
             assert not errors,errors
         finally:browser.close()
-    print('PASS: real Docker first-run browser setup, one-time code and role access')
+    print('PASS: real Docker first-run browser setup, first visitor and role access')
 if __name__=='__main__':main()

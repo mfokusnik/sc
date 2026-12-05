@@ -40,6 +40,7 @@ def touch(order): order.updated_at=now(); order.version+=1
 
 def org(db): return get(db,Organization,1)
 def business_date(db): return datetime.now(timezone.utc).astimezone(ZoneInfo(org(db).timezone)).date().isoformat()
+def order_number(o):return f'{o.series}-{o.sequence:06d}' if o.series and o.sequence else f'{o.id:06d}'
 def lines(db,oid): return list(db.scalars(select(OrderLine).where(OrderLine.order_id==oid).order_by(OrderLine.id)))
 def total_for(items): return sum(x.qty*x.unit_price-x.discount for x in items)
 def applicable(rule,category,total,date):
@@ -55,7 +56,7 @@ def public_snapshot(db,order,kind,revision,actor):
     c=get(db,Client,order.client_id); o=org(db)
     refill=order.attributes.get('intake_kind')=='refill'
     items=[] if kind=='intake' and not refill else [{'title':x.title,'qty':x.qty,'unit_price':x.unit_price,'discount':x.discount,'total':x.qty*x.unit_price-x.discount,'warranty_months':x.warranty_months,'warranty_until':warranty_until(order.issued_on,x.warranty_months)} for x in lines(db,order.id)]
-    return {'schema':1,'intake_kind':'refill' if refill else 'repair','order_id':order.id,'kind':kind,'revision':revision,'issued_at':now().isoformat()+'Z','local_date':business_date(db),'employee':actor.name,'organization':{k:getattr(o,k) for k in ('name','inn','ogrn','address','phone','terms')},'client':{'name':c.name,'phone':c.phone},'category':CATEGORIES[order.category],'device':order.device,'serial_number':order.attributes.get('serial_number',''),'issue':order.issue,'kit':order.kit,'condition':order.condition,'diagnosis_fee':order.diagnosis_fee,'diagnosis_conditional':order.diagnosis_conditional,'diagnosis':order.diagnosis if kind!='intake' else '', 'lines':items,'total':sum(x['total'] for x in items),'paid':order.paid_at is not None if kind=='completion' else None,'paid_total':order.paid_total if kind=='completion' else None,'issued_on':order.issued_on.isoformat() if order.issued_on else None,'return_order_id':order.return_order_id}
+    return {'schema':1,'intake_kind':'refill' if refill else 'repair','order_id':order.id,'order_number':order_number(order),'kind':kind,'revision':revision,'issued_at':now().isoformat()+'Z','local_date':business_date(db),'employee':actor.name,'organization':{k:getattr(o,k) for k in ('name','inn','ogrn','address','phone','terms')},'client':{'name':c.name,'phone':c.phone},'category':CATEGORIES[order.category],'device':order.device,'serial_number':order.attributes.get('serial_number',''),'issue':order.issue,'kit':order.kit,'condition':order.condition,'diagnosis_fee':order.diagnosis_fee,'diagnosis_conditional':order.diagnosis_conditional,'diagnosis':order.diagnosis if kind!='intake' else '', 'lines':items,'total':sum(x['total'] for x in items),'paid':order.paid_at is not None if kind=='completion' else None,'paid_total':order.paid_total if kind=='completion' else None,'issued_on':order.issued_on.isoformat() if order.issued_on else None,'return_order_id':order.return_order_id}
 
 def create_document(db,order,kind,actor):
     last=db.scalar(select(func.max(Document.revision)).where(Document.order_id==order.id,Document.kind==kind)) or 0

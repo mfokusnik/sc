@@ -14,6 +14,8 @@ from .domain import get, phone_key, event, check_version, create_document
 from .presentation import fields, client_dict
 from .documents import render
 from .client_lookup import resolve_intake_client
+from .operations import assign_number
+from .domain import order_number
 
 router=APIRouter()
 
@@ -52,14 +54,14 @@ def cartridge_intake(body:RefillBatch,db:Session=Depends(db_session),u=Depends(r
                     issue=title+(' · '+row.note if row.note else ''),
                     attributes={'intake_kind':'refill','cartridge_batch':batch},
                     diagnosis_fee=0,diagnosis_conditional=False)
-            db.add(o);db.flush()
+            assign_number(db,o);db.add(o);db.flush()
             if row.price is not None:
                 db.add(OrderLine(order_id=o.id,price_item_id=tariff.id if tariff else None,
                     title=title,qty=1,unit_price=row.price,unit_cost=tariff.cost if tariff else 0,line_kind=tariff.line_kind if tariff else 'unclassified'))
                 db.flush()
             event(db,u,'order.created','order',o.id,{'intake_kind':'refill','batch':batch})
             doc=create_document(db,o,'intake',u)
-            result.append({'id':o.id,'device':o.device,'service':title,'price':row.price,'document_id':doc.id})
+            result.append({'id':o.id,'number':order_number(o),'device':o.device,'service':title,'price':row.price,'document_id':doc.id})
     db.commit()
     return {'batch_id':batch,'client':client_dict(c),'orders':result}
 

@@ -29,8 +29,9 @@ from .sales import router as sales_router
 from .wages import router as wages_router, accrue_on_close, reverse_accrual
 from .legacy_sd import router as legacy_sd_router
 from .access import router as access_router, email_valid, invalidate
+from .operations import router as operations_router, assign_number, archive_filters, queue_filters, WageRule
 
-app=FastAPI(title='Мастерская / Service Center',version='0.4.14',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Мастерская / Service Center',version='0.4.15',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
 app.include_router(import_router)
 app.include_router(analytics_router)
@@ -42,6 +43,7 @@ app.include_router(sales_router)
 app.include_router(wages_router)
 app.include_router(legacy_sd_router)
 app.include_router(access_router)
+app.include_router(operations_router)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'
@@ -158,7 +160,9 @@ def order_search_filters(q: str):
     conditions=[text_matches(Order.device,q),text_matches(Order.issue,q),text_matches(Client.name,q),serial_matches(q),text_matches(Order.attributes['legacy_number'].as_string(),q)]
     key=search_phone(q)
     if key: conditions.extend([Client.phone_key.contains(key,autoescape=True),Client.id.in_(select(Order.client_id).where(text_matches(Order.attributes['legacy_phones'].as_string(),key)))])
-    if q.lstrip('#').isdigit() and len(q.lstrip('#'))<10: conditions.append(Order.id==int(q.lstrip('#')))
+    if re.fullmatch(r'[A-Za-z0-9]+-\d{1,9}',q.lstrip('#')):
+        label,num=q.lstrip('#').rsplit('-',1);conditions.append((Order.series==label.upper()) & (Order.sequence==int(num)))
+    if q.lstrip('#').isdigit() and len(q.lstrip('#'))<10: conditions.extend([Order.id==int(q.lstrip('#')),Order.sequence==int(q.lstrip('#'))])
     return [or_(*conditions)]
 
 def category_filters(category):
@@ -175,15 +179,15 @@ def assignment_filters(assignment,u):
     return []
 
 @app.get('/api/order-summary')
-def order_summary(q:str='',assignment:str='',category:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
+def order_summary(q:str='',assignment:str='',category:str='',scope:s.Literal['auto','active','archived','all']='auto',queue:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
     counts=dict.fromkeys(STATUSES,0)
-    rows=db.execute(select(Order.status,func.count(Order.id)).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category)).group_by(Order.status))
+    rows=db.execute(select(Order.status,func.count(Order.id)).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*([] if queue else archive_filters(scope,q)),*queue_filters(db,queue)).group_by(Order.status))
     counts.update(dict(rows.all()))
     return counts
 
 @app.get('/api/orders')
-def orders(q:str='',status:str='',assignment:str='',category:str='',limit:int=100,offset:int=0,db:Session=Depends(db_session),u=Depends(require('orders'))):
-    query=select(Order).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category))
+def orders(q:str='',status:str='',assignment:str='',category:str='',limit:int=100,offset:int=0,scope:s.Literal['auto','active','archived','all']='auto',queue:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
+    query=select(Order).join(Client).where(*order_search_filters(q),*assignment_filters(assignment,u),*category_filters(category),*([] if queue else archive_filters(scope,q)),*queue_filters(db,queue))
     if status:
         if status not in STATUSES: raise HTTPException(422,'Неизвестный статус')
         query=query.where(Order.status==status)
@@ -209,7 +213,7 @@ def intake(body:s.Intake,db:Session=Depends(db_session),u=Depends(require('intak
     o=Order(client_id=c.id,created_by=u.id,category=body.category,device=body.device,issue=body.issue,kit=body.kit,condition=body.condition,attributes=body.attributes,diagnosis_fee=body.diagnosis_fee if body.diagnosis_fee is not None else org(db).diagnosis_fee,diagnosis_conditional=body.diagnosis_conditional)
     if source:
         o.return_order_id=source.id; o.return_evidence=evidence; o.warranty_decision='pending'
-    db.add(o); db.flush(); event(db,u,'order.created','order',o.id)
+    assign_number(db,o);db.add(o); db.flush(); event(db,u,'order.created','order',o.id)
     if source: event(db,u,'warranty.return_created','order',o.id,{'source_order_id':source.id,'line_id':body.return_line_id})
     doc=create_document(db,o,'intake',u); db.commit()
     return {'order':order_dict(db,o,u,True),'document_id':doc.id}
@@ -225,6 +229,8 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
             if o.warranty_decision=='pending': raise HTTPException(422,'Укажите результат рассмотрения гарантии перед выдачей')
             o.issued_on=date.fromisoformat(business_date(db))
         changes['status']=[o.status,body.status]; o.status=body.status
+        o.ready_since=now() if o.status=='ready' else None
+        if o.status in ('issued','cancelled'):o.callback_on=None
     for k in ('diagnosis','internal_note'):
         v=getattr(body,k)
         if v is not None and v!=getattr(o,k): changes[k]='updated'; setattr(o,k,v)
@@ -260,7 +266,7 @@ def confirm_payment(oid:int,body:s.PaymentIn,db:Session=Depends(db_session),u=De
     if body.paid and o.status=='cancelled': raise HTTPException(422,'Заявка отменена')
     if body.issue and (not body.paid or o.status!='ready' or o.warranty_decision=='pending'):raise HTTPException(422,'Выдача доступна для готового ремонта с решённой гарантией')
     if body.issue:
-        o.status='issued';o.issued_on=date.fromisoformat(business_date(db))
+        o.status='issued';o.issued_on=date.fromisoformat(business_date(db));o.ready_since=None;o.callback_on=None
         for p in db.scalars(select(PartRequest).where(PartRequest.order_id==oid)):resolve_superseded(db,u,o,p,'Ремонт закрыт')
         event(db,u,'order.updated','order',oid,{'status':['ready','issued']})
     if body.paid == (o.paid_at is not None):
@@ -296,9 +302,11 @@ def prices(q:str='',category:str='',all:bool=False,db:Session=Depends(db_session
     return [price_dict(p,u) for p in db.scalars(qry) if not q or q in ' '.join([p.model,p.title,*p.aliases]).casefold()][:500]
 @app.post('/api/prices',status_code=201)
 def price_create(body:s.PriceIn,db:Session=Depends(db_session),u=Depends(require('pricing'))):
+    if body.wage_mode=='percent' and body.wage_value>100 or body.wage_mode in ('inherit','none') and body.wage_value:raise HTTPException(422,'Некорректное правило начисления')
     p=PriceItem(**body.model_dump()); db.add(p); db.flush(); event(db,u,'price.created','price',p.id); db.commit(); return price_dict(p,u)
 @app.put('/api/prices/{pid}')
 def price_update(pid:int,body:s.PriceIn,db:Session=Depends(db_session),u=Depends(require('pricing'))):
+    if body.wage_mode=='percent' and body.wage_value>100 or body.wage_mode in ('inherit','none') and body.wage_value:raise HTTPException(422,'Некорректное правило начисления')
     p=get(db,PriceItem,pid)
     for k,v in body.model_dump().items(): setattr(p,k,v)
     event(db,u,'price.updated','price',p.id); db.commit(); return price_dict(p,u)

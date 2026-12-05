@@ -58,6 +58,8 @@ class WarrantyIn(Version):
     months:int|None=Field(ge=1,le=1200)
 LineKind=Literal['labor','part','outsource','unclassified']
 class PriceIn(Strict):
+    wage_mode:Literal['inherit','percent','fixed','none']='inherit'
+    wage_value:int=Field(default=0,ge=0,le=100000000)
     line_kind:LineKind='unclassified'
     category:Literal['pc','laptop','phone','tablet','printer','cartridge','other']
     model:str=Field(default='',max_length=160)

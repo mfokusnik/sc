@@ -19,7 +19,7 @@ from .security import require
 
 router=APIRouter(prefix='/api/import')
 MAX_FILE=10*1024*1024
-MAX_ROWS=5000
+MAX_ROWS=20000
 MAX_COLS=100
 MAX_UNPACKED=80*1024*1024
 FIELDS={
@@ -68,7 +68,7 @@ def read_sheet(book,sheet,header_row):
     if sheet not in book.sheetnames:raise HTTPException(422,'Выберите лист')
     ws=book[sheet]
     if ws.max_column is None or ws.max_row is None or ws.max_column>MAX_COLS or ws.max_row-header_row>MAX_ROWS:
-        raise HTTPException(422,'Не более 100 колонок и 5000 строк данных на лист')
+        raise HTTPException(422,'Не более 100 колонок и 20 000 строк данных на лист')
     if not 1<=header_row<=min(ws.max_row,50):raise HTTPException(422,'Некорректная строка заголовков')
     it=ws.iter_rows(min_row=header_row,max_col=ws.max_column)
     head=next(it,())

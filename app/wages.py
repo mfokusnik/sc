@@ -9,7 +9,7 @@ from pydantic import Field
 from sqlalchemy import select,func,update,or_
 from sqlalchemy.orm import Session
 from .db import db_session
-from .models import User,Order,OrderLine,WageEntry,WageRequest,PartRequest,RetailSale,now
+from .models import User,Order,OrderLine,WageEntry,WageRequest,PartRequest,RetailSale,PriceItem,now
 from .schemas import Strict,Version
 from .domain import get,check_version,lines,event,org,touch,business_date
 from .security import current,require,can
@@ -32,12 +32,26 @@ def active_accrual(db,oid):
 def accrue_on_close(db,actor,o):
     if o.status!='issued' or not o.paid_at or not o.assignee_id or active_accrual(db,o.id) or o.attributes.get('legacy_no_accrual'):return
     employee=lock_user(db,o.assignee_id)
-    if not employee or employee.commission_percent is None:return
-    basis=sum(x.qty*x.unit_price-x.discount for x in lines(db,o.id) if x.line_kind=='labor')
-    if basis<=0:return
-    rate=employee.commission_percent
-    amount=(basis*rate+50)//100
-    db.add(WageEntry(user_id=employee.id,actor_id=actor.id,order_id=o.id,kind='accrual',amount=amount,basis=basis,percent=rate))
+    if not employee:return
+    policy=org(db).wage_rules.get(o.category,{})
+    basis=0;amount=0;breakdown=[];rates=set()
+    for x in lines(db,o.id):
+        if x.line_kind!='labor':continue
+        net=x.qty*x.unit_price-x.discount
+        p=db.get(PriceItem,x.price_item_id) if x.price_item_id else None
+        mode,value=(p.wage_mode,p.wage_value) if p and p.wage_mode!='inherit' else (policy.get('mode','inherit'),policy.get('value',0))
+        if mode=='inherit':mode,value='percent',employee.commission_percent
+        if value is None or mode=='none' or net<=0:continue
+        accrued=(net*value+50)//100 if mode=='percent' else x.qty*value
+        basis+=net;amount+=accrued;rates.add((mode,value))
+        breakdown.append({'title':x.title,'qty':x.qty,'basis':net,'mode':mode,'value':value,'amount':accrued})
+    if not breakdown:return
+    rate=next(iter(rates))[1] if len(rates)==1 and next(iter(rates))[0]=='percent' else None
+    # Preserve the previous aggregate rounding for a single percentage.
+    if rate is not None:
+        amount=(basis*rate+50)//100
+        breakdown[-1]['amount']+=amount-sum(r['amount'] for r in breakdown)
+    db.add(WageEntry(user_id=employee.id,actor_id=actor.id,order_id=o.id,kind='accrual',amount=amount,basis=basis,percent=rate,breakdown=breakdown))
     # Audit events visible to order staff must not expose wage details.
     event(db,actor,'wage.accrued','wage',employee.id,{'order_id':o.id})
 
@@ -45,11 +59,11 @@ def reverse_accrual(db,actor,o):
     a=active_accrual(db,o.id)
     if not a:return
     lock_user(db,a.user_id)
-    db.add(WageEntry(user_id=a.user_id,actor_id=actor.id,order_id=o.id,kind='reversal',amount=-a.amount,basis=a.basis,percent=a.percent,reverses_id=a.id,note='Исправление отметки оплаты'))
+    db.add(WageEntry(user_id=a.user_id,actor_id=actor.id,order_id=o.id,kind='reversal',amount=-a.amount,basis=a.basis,percent=a.percent,breakdown=a.breakdown,reverses_id=a.id,note='Исправление отметки оплаты'))
     event(db,actor,'wage.reversed','wage',a.user_id,{'order_id':o.id})
 
 def entry_dict(e):
-    return fields(e,'id','user_id','order_id','kind','amount','basis','percent','note','created_at','reverses_id')
+    return fields(e,'id','user_id','order_id','kind','amount','basis','percent','note','created_at','reverses_id','breakdown')
 def request_dict(r):
     return fields(r,'id','user_id','amount','note','state','created_at','decided_at','entry_id')
 def account(db,u):
