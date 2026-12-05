@@ -6,23 +6,105 @@ export function parseGuide(markdown){
   const meta=lines[0]?.trim().match(/^<!-- guide: (.*?) -->$/);
   const [id,group,permissions,route,visual,summary]=meta?meta[1].split(' | '):['topic-'+i,'Справочник','*','','none',title];
   if(meta)lines.shift();
+  const alias=lines[0]?.trim().match(/^<!-- aliases: (.*?) -->$/);
+  if(alias)lines.shift();
   const body=lines.join('\n').trim();
   const headings=body.split('\n').filter(l=>l.startsWith('### ')).map((l,index)=>({id:id+'-section-'+index,title:l.slice(4)}));
-  return {id,group,permissions:permissions.split(','),route,visual,summary,title,body,headings};
+  return {id,group,permissions:permissions.split(','),route,visual,summary,title,body,headings,aliases:alias?alias[1].split(';').map(x=>x.trim()).filter(Boolean):[]};
  });
 }
 export const normalizeGuide=s=>String(s||'').toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 export const isRelevant=(article,has)=>article.permissions.includes('*')||article.permissions.some(has);
+const stop=new Set('как что где куда когда какой какая какие почему могу можно надо нужно ли в на из по с со к у о об от до для и или это тот той та же а я мы он она они мне мой моя моих'.split(' '));
+// Small curated vocabulary; prefix and bounded edit distance handle inflections and typos.
+const synonyms=[
+ ['imei','имей','имэи','имеи','серийник','серийный'],
+ ['зарплата','зарплаты','зарплату','зп','начисление','начисления','вознаграждение'],
+ ['заявка','заявки','заявку','заказ','заказа','ремонт'],
+ ['оплата','оплаты','оплату','оплатил','оплачено','платеж'],
+ ['этикетка','этикетку','наклейка','наклейку','стикер'],
+ ['чеклист','чек лист','проверки'],
+ ['qr','куар','кьюар'],
+ ['аванс','предоплата','задаток'],
+ ['полка','полку','стеллаж','хранение']
+];
+const dictionary=new Map(synonyms.flatMap(group=>group.map(word=>[word,group[0]])));
+const tokens=s=>normalizeGuide(s).split(' ').filter(w=>w&&!stop.has(w)).map(w=>dictionary.get(w)||w);
+const distinct=xs=>[...new Set(xs)];
+function closeWord(a,b){
+ if(a===b)return 1;
+ if(a.length<3||b.length<3)return 0;
+ if(Math.min(a.length,b.length)>=4&&(a.startsWith(b)||b.startsWith(a)))return .86;
+ let prefix=0;while(prefix<Math.min(a.length,b.length)&&a[prefix]===b[prefix])prefix++;
+ if(prefix>=4&&prefix>=Math.min(a.length,b.length)-2&&Math.abs(a.length-b.length)<=3)return .76;
+ if(Math.min(a.length,b.length)<5||Math.abs(a.length-b.length)>1)return 0;
+ let i=0,j=0,errors=0;
+ while(i<a.length&&j<b.length){
+  if(a[i]===b[j]){i++;j++;continue}
+  if(++errors>1)return 0;
+  if(a.length===b.length){if(a[i]===b[j+1]&&a[i+1]===b[j]){i+=2;j+=2}else{i++;j++}}
+  else if(a.length>b.length)i++;else j++;
+ }
+ return errors+(a.length-i)+(b.length-j)<=1?.62:0;
+}
+const cache=new WeakMap();
+function indexArticle(article){
+ if(cache.has(article))return cache.get(article);
+ const index={title:distinct(tokens(article.title)),summary:distinct(tokens(article.summary)),body:distinct(tokens(article.body)),aliases:(article.aliases||[]).map(a=>({phrase:normalizeGuide(a),words:distinct(tokens(a))}))};
+ cache.set(article,index);return index;
+}
+const best=(word,words)=>words.reduce((n,w)=>Math.max(n,closeWord(word,w)),0);
 export function searchGuide(articles,query){
- const terms=normalizeGuide(query).split(' ').filter(Boolean);
- if(!terms.length)return articles;
+ const phrase=normalizeGuide(query),terms=distinct(tokens(query)).slice(0,12);
+ if(!phrase)return articles;
+ if(!terms.length)return [];
  return articles.map(article=>{
-  const title=normalizeGuide(article.title),summary=normalizeGuide(article.summary),body=normalizeGuide(article.body);
-  const score=terms.every(t=>title.includes(t)||summary.includes(t)||body.includes(t))?terms.reduce((n,t)=>n+(title.includes(t)?8:0)+(summary.includes(t)?4:0)+(body.includes(t)?1:0),0):0;
-  return {article,score};
+  const idx=indexArticle(article);
+  let hits=0,score=0;
+  for(const term of terms){
+   const title=best(term,idx.title),summary=best(term,idx.summary),body=best(term,idx.body);
+   const alias=Math.max(0,...idx.aliases.map(a=>best(term,a.words)));
+   const match=Math.max(title,summary,body,alias);
+   if(match>=.6){hits++;score+=Math.max(title*9,summary*5,alias*7,body*2)}
+  }
+  if(hits<Math.max(1,Math.ceil(terms.length*.6)))return {article,score:0};
+  // Reward coherent problem phrases, not unrelated matches across the article.
+  const phraseScore=Math.max(0,...idx.aliases.map(a=>{
+   if(a.phrase===phrase)return 90;
+   const coverage=terms.reduce((n,t)=>n+best(t,a.words),0)/terms.length;
+   const reverse=a.words.length?a.words.reduce((n,t)=>n+best(t,terms),0)/a.words.length:0;
+   return coverage>=.66&&reverse>=.6?35*coverage*reverse:0;
+  }));
+  const exactTitle=normalizeGuide(article.title)===phrase?100:0;
+  return {article,score:score*hits/terms.length+phraseScore+exactTitle};
  }).filter(r=>r.score>0).sort((a,b)=>b.score-a.score).map(r=>r.article);
 }
 export function guideExcerpt(article,query){
- const terms=normalizeGuide(query).split(' ').filter(Boolean);
- return article.body.split('\n').map(l=>l.replace(/^[#>*\s\d.]+/,'').replace(/[*`]/g,'').trim()).filter(Boolean).find(l=>terms.some(t=>normalizeGuide(l).includes(t)))?.slice(0,220)||article.summary;
+ const terms=distinct(tokens(query));
+ const lines=article.body.split('\n').filter(l=>!l.startsWith('### ')).map(l=>l.replace(/^[#>*\s\d.]+/,'').replace(/[*\x60]/g,'').replace(/\[([^\]]+)\]\(#[^)]+\)/g,'$1').trim()).filter(Boolean);
+ const ranked=lines.map(line=>({line,score:terms.reduce((n,t)=>n+best(t,tokens(line)),0)})).sort((a,b)=>b.score-a.score);
+ return ranked[0]?.score>0?ranked[0].line.slice(0,240):article.summary;
 }
+export const contextTopics={
+ order:['save-error','correct-facts','undo-payment','locked-estimate','warranty','callback-storage','documents','repair'],
+ intake:['save-error','missing-order','connection','intake','print-error'],
+ cartridges:['refill','save-error','connection','print-error'],
+ parts:['purchases','missing-action','connection'],
+ 'purchase-context':['purchases','missing-action'],
+ client:['intake','missing-order','warranty'],
+ orders:['missing-order','callback-storage','repair','connection'],
+ mine:['missing-order','repair','missing-wage','save-error'],
+ accepted:['missing-order','repair','save-error'],
+ 'my-wages':['missing-wage','earnings'],
+ wages:['missing-wage','rates'],
+ 'intake-settings':['forms','workflow','save-error'],
+ 'status-settings':['workflow','missing-action'],
+ reports:['reports','missing-wage'],
+ backup:['admin','connection'],
+ scan:['print-error','documents'],
+ showcase:['sales','missing-action'],
+ sales:['sales','missing-action'],
+ prices:['rates','refill'],
+ 'wage-policy':['rates','missing-wage']
+};
+export const helpTopics=(page,articles)=> (contextTopics[page]||['missing-action','connection','start']).map(id=>articles.find(a=>a.id===id)).filter(Boolean);
