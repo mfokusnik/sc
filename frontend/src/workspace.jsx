@@ -32,7 +32,7 @@ const groups=[
  ['Управление',[
   ['prices','Прайс-лист','pricing',IconReceipt],['rules','Коммерческая политика','pricing',IconAdjustments],['reports','Отчёты','reports',IconChartBar],['daily-report','Ежедневная отчётность','reports',IconChartBar],['wages','Расчёты с сотрудниками','wages',IconReceipt],['wage-policy','Правила вознаграждения','wages',IconAdjustments],['staff-access','Доступ инженеров','wages',IconUsers]]],
  ['Настройки',[
-  ['settings','Организация','settings',IconBuilding],['operations','Правила и архив','settings',IconAdjustments],['status-settings','Статусы заявок','settings',IconListDetails],['intake-settings','Приёмка и хранение','settings',IconPackage],['import','Импорт Excel','settings',IconFileImport],['backup','Резервные копии','settings',IconReceipt],['users','Сотрудники','users',IconUsers],['mail','Почта','settings',IconAdjustments]]]
+  ['settings','Организация','settings',IconBuilding],['operations','Правила и архив','settings',IconAdjustments],['status-settings','Статусы заявок','settings',IconListDetails],['intake-settings','Приёмка и хранение','forms',IconPackage],['import','Импорт Excel','settings',IconFileImport],['backup','Резервные копии','settings',IconReceipt],['users','Сотрудники','users',IconUsers],['mail','Почта','settings',IconAdjustments]]]
 ];
 const routeItems=Object.fromEntries(groups.flatMap(g=>g[1]).map(x=>[x[0],x]));
 const hubItems={administration:['administration','Настройки','settings',IconAdjustments],management:['management','Управление',null,IconChartBar]};
