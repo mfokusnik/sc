@@ -90,7 +90,7 @@ export function guideExcerpt(article,query){
  return ranked[0]?.score>0?ranked[0].line.slice(0,240):article.summary;
 }
 export const contextTopics={
- order:['discussion','save-error','correct-facts','undo-payment','locked-estimate','warranty','callback-storage','documents','repair','duplicate'],
+ order:['save-error','discussion','correct-facts','undo-payment','locked-estimate','warranty','callback-storage','documents','repair','duplicate'],
  intake:['save-error','missing-order','connection','intake','print-error','duplicate'],
  cartridges:['refill','save-error','connection','print-error'],
  parts:['purchases','missing-action','connection'],
