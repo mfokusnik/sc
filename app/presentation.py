@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import select,func
 from .models import *
 from .domain import *
 from .security import can
@@ -42,6 +42,7 @@ def order_dict(db,o,u,full=False,prepared=None):
     else:
         c=prepared['clients'][o.client_id];ll=prepared['lines'].get(o.id,[]);assignee=prepared['users'].get(o.assignee_id)
     d['client']=client_dict(c);d['total']=total_for(ll)
+    d['discussion_unread']=(prepared['discussion_unread'].get(o.id,0) if prepared is not None else db.scalar(select(func.count()).select_from(StaffNotification).where(StaffNotification.order_id==o.id,StaffNotification.recipient_id==u.id,StaffNotification.comment_id.is_not(None),StaffNotification.read_at.is_(None)))) or 0
     d['has_estimate']=bool(ll)
     d['assignee_name']=assignee.name if assignee else None
     d['assignee_active']=assignee.active if assignee else None
@@ -76,5 +77,6 @@ def order_list(db,orders,u):
     uids={o.assignee_id for o in rows if o.assignee_id is not None}
     users={x.id:x for x in db.scalars(select(User).where(User.id.in_(uids)))} if uids else {}
     locations={r['key']:r['label'] for r in org(db).storage_locations}
-    prepared={'lines':grouped,'clients':clients,'users':users,'locations':locations}
+    unread=dict(db.execute(select(StaffNotification.order_id,func.count()).where(StaffNotification.order_id.in_(ids),StaffNotification.recipient_id==u.id,StaffNotification.comment_id.is_not(None),StaffNotification.read_at.is_(None)).group_by(StaffNotification.order_id)).all())
+    prepared={'lines':grouped,'clients':clients,'users':users,'locations':locations,'discussion_unread':unread}
     return [order_dict(db,o,u,prepared=prepared) for o in rows]
