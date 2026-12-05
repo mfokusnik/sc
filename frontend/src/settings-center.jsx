@@ -21,7 +21,7 @@ export const descriptions={
 };
 const sections={
  administration:[['Рабочие процессы',['intake-settings','status-settings','operations']],['Услуги и расчёты',['prices','rules','wage-policy']],['Организация и доступ',['settings','users','mail']],['Данные',['import','backup']]],
- management:[['Результаты работы',['reports','daily-report']],['Сотрудники',['wages','staff-access','wage-policy']],['Прайс и коммерция',['prices','rules']]]
+ management:[['Рабочие процессы',['intake-settings']],['Результаты работы',['reports','daily-report']],['Сотрудники',['wages','staff-access','wage-policy']],['Прайс и коммерция',['prices','rules']]]
 };
 export function SettingsCenter({kind,allowed,items,go}){
  const [search,S]=useState('');const q=search.trim().toLocaleLowerCase();
