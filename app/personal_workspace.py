@@ -2,6 +2,7 @@
 from collections import Counter
 from datetime import timedelta
 from typing import Literal
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field, field_validator
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 from .db import db_session
 from .models import User, UserWorkspace, now
 from .schemas import Strict
-from .security import current, can
+from .security import current, can, require
 
 router=APIRouter(prefix='/api/workspace')
 ROUTES=('overview','orders','clients','showcase','sales','parts','my-wages')
@@ -107,6 +108,9 @@ def save_workspace(body:Preferences,db:Session=Depends(db_session),u=Depends(cur
     if body.home is not None and body.home not in allowed or any(r not in allowed for r in body.pinned or []):
         raise HTTPException(403,'Раздел недоступен')
     row=locked(db,u)
+    old=preferences(u,row)
+    if any(getattr(old,k)!=getattr(body,k) for k in ('assignment','category','status')):
+        data=journal_snapshot(row);data['last']=None;row.journal=data
     row.preferences=body.model_dump()
     if not body.learning:row.activity={}
     db.commit()
@@ -199,3 +203,69 @@ def recommend(db:Session=Depends(db_session),u=Depends(current)):
             p.pinned=[r for r in ('overview','orders','parts','clients') if r in allowed]
     return {'preferences':p.model_dump(),'basis':'activity' if reasons else 'role','reasons':reasons,
             'observations':sum(counts.values()),'days':len(a)}
+
+class JournalFilters(Strict):
+    assignment:Literal['','mine','accepted','unassigned']=''
+    category:Literal['','repair','cartridge']=''
+    status:Literal['','received','diagnostics','approval','repair','waiting_parts','outsource','ready','issued','cancelled']=''
+    warranty:Literal['','returns','pending','covered','not_covered']=''
+    scope:Literal['auto','active','archived','all']='auto'
+    queue:str=Field(default='',max_length=100,pattern=r'^($|due$|callbacks$|unclaimed$|stale$|stored$|storage-missing$|(storage|rule)-[a-zA-Z0-9_-]+$)')
+    sort:Literal['recent','oldest','number','device','client','total_high','total_low']='recent'
+    extra_field:str=Field(default='',max_length=160)
+    extra_value:str=Field(default='',max_length=1000)
+    status_variant:str=Field(default='',max_length=100)
+
+class NamedView(Strict):
+    name:str=Field(min_length=1,max_length=60)
+    filters:JournalFilters
+
+class JournalRemember(Strict):
+    remember:bool
+
+def journal_snapshot(row):
+    data=row.journal if row and row.journal else {}
+    return {'remember':data.get('remember',True),'last':data.get('last'),'views':data.get('views',[])}
+
+@router.get('/journal')
+def get_journal(db:Session=Depends(db_session),u=Depends(require('orders'))):
+    return journal_snapshot(db.get(UserWorkspace,u.id))
+
+@router.put('/journal/last')
+def remember_journal(body:JournalFilters,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    row=locked(db,u);data=journal_snapshot(row)
+    if data['remember']:
+        data['last']=body.model_dump(exclude={'extra_value'})
+        row.journal=data;db.commit()
+    return data
+
+@router.put('/journal/remember')
+def journal_remember(body:JournalRemember,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    row=locked(db,u);data=journal_snapshot(row)
+    data['remember']=body.remember
+    if not body.remember:data['last']=None
+    row.journal=data;db.commit();return data
+
+@router.post('/journal/views',status_code=201)
+def create_journal_view(body:NamedView,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    row=locked(db,u);data=journal_snapshot(row);name=body.name.strip()
+    if not name:raise HTTPException(422,'Введите название представления')
+    if len(data['views'])>=20:raise HTTPException(422,'Не более 20 личных представлений')
+    if any(v['name'].casefold()==name.casefold() for v in data['views']):raise HTTPException(409,'Представление с таким названием уже есть')
+    data['views']=[*data['views'],{'id':uuid4().hex,'name':name,'filters':body.filters.model_dump()}]
+    row.journal=data;db.commit();return data
+
+@router.put('/journal/views/{vid}')
+def update_journal_view(vid:str,body:NamedView,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    row=locked(db,u);data=journal_snapshot(row);name=body.name.strip()
+    if not name:raise HTTPException(422,'Введите название представления')
+    if not any(v['id']==vid for v in data['views']):raise HTTPException(404,'Представление не найдено')
+    if any(v['id']!=vid and v['name'].casefold()==name.casefold() for v in data['views']):raise HTTPException(409,'Представление с таким названием уже есть')
+    data['views']=[{'id':vid,'name':name,'filters':body.filters.model_dump()} if v['id']==vid else v for v in data['views']]
+    row.journal=data;db.commit();return data
+
+@router.delete('/journal/views/{vid}')
+def delete_journal_view(vid:str,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    row=locked(db,u);data=journal_snapshot(row)
+    data['views']=[v for v in data['views'] if v['id']!=vid]
+    row.journal=data;db.commit();return data
