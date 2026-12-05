@@ -11,13 +11,8 @@ CATEGORIES={'pc':'Компьютер','laptop':'Ноутбук','phone':'Тел�
 STATUSES={'received':'Принято','diagnostics':'Диагностика','approval':'Согласование','repair':'В ремонте','waiting_parts':'Ждёт запчасти','outsource':'Аутсорс','ready':'Готово','issued':'Выдано','cancelled':'Отказ'}
 TRANSITIONS={'received':['diagnostics','cancelled'],'diagnostics':['approval','repair','waiting_parts','ready','cancelled'],'approval':['repair','waiting_parts','ready','cancelled'],'repair':['waiting_parts','approval','ready','cancelled'],'waiting_parts':['repair','diagnostics','cancelled'],'ready':['issued','repair'],'issued':[],'cancelled':[],'outsource':[]}
 def order_transitions(order):
-    current=TRANSITIONS[order.status]
-    if order.status not in ('issued','cancelled','outsource'):
-        current=[*current,'outsource']
-    if order.status=='outsource':return ['diagnostics','approval','repair','waiting_parts','ready','cancelled']
-    if order.attributes.get('intake_kind')=='refill' and order.status=='received':
-        return [*current,'repair','ready']
-    return current
+    # Operational status is a correctable fact; financial and warranty rules are separate.
+    return [status for status in STATUSES if status!=order.status]
 
 PART_STATUSES={'recommended':'Рекомендовано','requested':'Запрошено','approved':'Согласовано','ordered':'Заказано','purchased':'Куплено','delivered':'Доставлено','cancelled':'Отменено'}
 PART_TRANSITIONS={'recommended':['requested','cancelled'],'requested':['approved','cancelled'],'approved':['ordered','purchased','cancelled'],'ordered':['purchased','cancelled'],'purchased':['delivered'],'delivered':[],'cancelled':[]}
