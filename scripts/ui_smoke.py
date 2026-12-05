@@ -115,8 +115,11 @@ def main():
                     page.get_by_role('dialog',name='Быстрый поиск').get_by_role('button',name='#000001 · Чёрный системный блок',exact=False).click()
                     drawer=page.locator('.drawer-workspace')
                     # Closed repair facts remain editable and old/new values are visible in history.
+                    expect(drawer.get_by_label('Статус',exact=True)).to_have_value('Выдано')
                     drawer.get_by_label('Серийный номер / IMEI').fill('SC-TEST-583')
-                    drawer.get_by_role('button',name='Сохранить',exact=True).click()
+                    with page.expect_response(lambda r:r.url==origin+'/api/orders/1' and r.request.method=='PATCH') as saved:
+                        drawer.get_by_role('button',name='Сохранить',exact=True).click()
+                    assert saved.value.ok,saved.value.text()
                     expect(drawer.get_by_role('button',name='Сохранить',exact=True)).to_be_disabled()
                     revised=ctx.request.get(origin+'/api/orders/1').json()
                     assert revised['attributes']['serial_number']=='SC-TEST-583' and revised['status']=='issued'
@@ -157,6 +160,8 @@ def main():
                     expect(mobile_drawer.get_by_role('link',name='Позвонить')).to_have_attribute('href','tel:89000000001')
                     assert front.locator('.work-drawer-content').evaluate('(b)=>b.scrollWidth<=b.clientWidth+1')
                     if os.getenv('UI_SCREENSHOTS'): front.screenshot(path=str(output/'mobile-order.png'),animations='disabled')
+                    front.goto(origin+'/?order=1');expect(front.locator('.drawer-workspace').get_by_label('Серийный номер / IMEI')).to_have_value('SC-TEST-583')
+                    label=phone.request.get(origin+'/print/label/1');assert label.ok and 'data:image/png;base64' in label.text()
                     phone.close()
                     if os.getenv('UI_SCREENSHOTS'): buyer.screenshot(path=str(output/'buyer-active.png'),animations='disabled')
                     assert buyer.locator('body').evaluate('(b)=>b.scrollWidth<=window.innerWidth+1')
