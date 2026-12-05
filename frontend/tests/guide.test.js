@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {parseGuide,searchGuide,isRelevant,guideExcerpt,normalizeGuide} from '../src/guide-model.js';
+import {parseGuide,searchGuide,isRelevant,guideExcerpt,normalizeGuide,helpTopics,articleAnchor} from '../src/guide-model.js';
 const markdown=readFileSync(new URL('../../app/static/staff-guide.md',import.meta.url),'utf8');
 const articles=parseGuide(markdown);
 test('staff guide has unique article identities and meaningful sections',()=>{
@@ -19,7 +19,150 @@ test('search ignores case, ё and punctuation; title matches outrank incidental 
 });
 test('role relevance separates operational, manager and admin articles',()=>{
  const buyer=p=>p==='buy',director=p=>['forms','orders','intake','reports','wages','pricing'].includes(p);
- assert.deepEqual(articles.filter(a=>isRelevant(a,buyer)).map(a=>a.id),['start','purchases']);
+ assert.deepEqual(articles.filter(a=>isRelevant(a,buyer)).map(a=>a.id),['start','purchases','missing-action','connection','login-help']);
  assert.ok(isRelevant(articles.find(a=>a.id==='forms'),director));
  assert.ok(!isRelevant(articles.find(a=>a.id==='admin'),director));
+});
+
+const scenarios=[
+  [
+    "orders",
+    "не сохраняется заявка",
+    "save-error"
+  ],
+  [
+    "orders",
+    "ошибся в имей",
+    "correct-facts"
+  ],
+  [
+    "orders",
+    "как отменить оплату",
+    "undo-payment"
+  ],
+  [
+    "orders",
+    "клиент вернулся с той же проблемой",
+    "warranty"
+  ],
+  [
+    "orders",
+    "не печатает принтер",
+    "print-error"
+  ],
+  [
+    "orders",
+    "не могу найти заявку",
+    "missing-order"
+  ],
+  [
+    "orders",
+    "куда положить технику",
+    "callback-storage"
+  ],
+  [
+    "intake,orders",
+    "нет тарифа",
+    "refill"
+  ],
+  [
+    "buy",
+    "деталь не подошла",
+    "purchases"
+  ],
+  [
+    "orders,own_wages",
+    "почему нет зарплаты",
+    "missing-wage"
+  ],
+  [
+    "forms,orders",
+    "как добавить новое поле",
+    "forms"
+  ],
+  [
+    "forms,orders",
+    "новый статус",
+    "workflow"
+  ],
+  [
+    "orders",
+    "нет кнопки",
+    "missing-action"
+  ],
+  [
+    "orders",
+    "не открывается qr",
+    "print-error"
+  ],
+  [
+    "orders",
+    "нет связи с сервисом",
+    "connection"
+  ],
+  [
+    "orders",
+    "как распечатать этикетку",
+    "documents"
+  ],
+  [
+    "orders",
+    "заявка уже изменена другим сотрудником",
+    "save-error"
+  ],
+  [
+    "orders",
+    "не дозвонился",
+    "callback-storage"
+  ],
+  [
+    "orders",
+    "внести аванс",
+    "advance"
+  ],
+  [
+    "orders",
+    "забыли пароль",
+    "login-help"
+  ],
+  [
+    "orders",
+    "исправить оплту",
+    "undo-payment"
+  ],
+  [
+    "orders",
+    "не могу найти старую завку",
+    "missing-order"
+  ],
+  [
+    "orders",
+    "клиент опять пришел по гаранти",
+    "warranty"
+  ],
+  [
+    "orders",
+    "не получается сохранить",
+    "save-error"
+  ],
+  [
+    "orders",
+    "снять ошибочную отметку платежа",
+    "undo-payment"
+  ],
+  [
+    "orders",
+    "не грузится куар",
+    "print-error"
+  ]
+];
+for(const [roles,query,expected] of scenarios)test('new employee: '+query,()=>{
+ const relevant=articles.filter(a=>isRelevant(a,p=>roles.split(',').includes(p)));
+ assert.equal(searchGuide(relevant,query)[0]?.id,expected);
+});
+test('context suggestions and cross references point to actual articles',()=>{
+ assert.equal(helpTopics('order',articles)[0].id,'save-error');
+ assert.equal(helpTopics('parts',articles)[0].id,'purchases');
+ const known=new Set(articles.map(a=>articleAnchor(a.title)));
+ for(const article of articles)for(const match of article.body.matchAll(/\]\(#([^\)]+)\)/g))assert.ok(known.has(match[1]),article.id+': '+match[1]);
 });
