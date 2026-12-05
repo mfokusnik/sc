@@ -13,13 +13,14 @@ export const descriptions={
  users:'Учётные записи, роли и разрешения',
  mail:'SMTP, тестовая отправка и восстановление паролей',
  import:'Расширенный импорт: сопоставление полей Excel и история Service Desk',
+ backup:'Создание и скачивание защищённой копии PostgreSQL',
  reports:'Динамика ремонтов, нагрузка и показатели',
  'daily-report':'Поступления, расходы и выплаты по дням',
  wages:'Балансы, начисления и запросы на выплату',
  'staff-access':'Логины, пароли и восстановление доступа инженеров'
 };
 const sections={
- administration:[['Рабочие процессы',['intake-settings','status-settings','operations']],['Услуги и расчёты',['prices','rules','wage-policy']],['Организация и доступ',['settings','users','mail']],['Данные',['import']]],
+ administration:[['Рабочие процессы',['intake-settings','status-settings','operations']],['Услуги и расчёты',['prices','rules','wage-policy']],['Организация и доступ',['settings','users','mail']],['Данные',['import','backup']]],
  management:[['Результаты работы',['reports','daily-report']],['Сотрудники',['wages','staff-access','wage-policy']],['Прайс и коммерция',['prices','rules']]]
 };
 export function SettingsCenter({kind,allowed,items,go}){
