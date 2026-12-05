@@ -19,6 +19,7 @@ from .domain import *
 from .presentation import *
 from .documents import render
 from .frontdesk import router as frontdesk_router
+from .cartridge_models import search_key as cartridge_search_key
 from .legacy_import import router as import_router
 from .analytics import router as analytics_router
 from .client_lookup import router as client_router, resolve_intake_client
@@ -311,7 +312,12 @@ def prices(q:str='',category:str='',all:bool=False,db:Session=Depends(db_session
     q=q.strip().casefold(); qry=select(PriceItem).order_by(PriceItem.category,PriceItem.model,PriceItem.title)
     if category: qry=qry.where(PriceItem.category==category)
     if not (all and can(u,'pricing')): qry=qry.where(PriceItem.active==True)
-    return [price_dict(p,u) for p in db.scalars(qry) if not q or q in ' '.join([p.model,p.title,*p.aliases]).casefold()][:500]
+    def matches(p):
+        hay=' '.join([p.model,p.title,*p.aliases])
+        if category=='cartridge':
+            return all(word in cartridge_search_key(hay) for word in cartridge_search_key(q).split())
+        return not q or q in hay.casefold()
+    return [price_dict(p,u) for p in db.scalars(qry) if matches(p)][:500]
 @app.post('/api/prices',status_code=201)
 def price_create(body:s.PriceIn,db:Session=Depends(db_session),u=Depends(require('pricing'))):
     if body.wage_mode=='percent' and body.wage_value>100 or body.wage_mode in ('inherit','none') and body.wage_value:raise HTTPException(422,'Некорректное правило начисления')

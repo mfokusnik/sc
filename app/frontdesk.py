@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
-from pydantic import Field
+from pydantic import Field, field_validator
 from .schemas import Strict
 from .db import db_session
 from .models import Client, Order, OrderLine, PriceItem, CatalogProduct, Document
@@ -16,6 +16,7 @@ from .documents import render
 from .client_lookup import resolve_intake_client
 from .operations import assign_number
 from .domain import order_number
+from .cartridge_models import clean_model
 
 router=APIRouter()
 
@@ -25,6 +26,13 @@ class RefillRow(Strict):
     service_id:int|None=Field(default=None,ge=1)
     price:int|None=Field(default=None,ge=0,le=100000000)
     note:str=Field(default='',max_length=1000)
+
+    @field_validator('model')
+    @classmethod
+    def normalize_model(cls,v):
+        value=clean_model(v)
+        if not value:raise ValueError('Укажите модель картриджа')
+        return value
 
 class RefillBatch(Strict):
     client_id:int|None=Field(default=None,ge=1)

@@ -40,3 +40,14 @@ def test_showcase_roles_search_and_conflict(env):
     assert eng.get('/api/showcase').json()['total']==0
     assert eng.get('/api/showcase?availability=out').json()['total']==1
     assert eng.get('/api/showcase?availability=archived').status_code==403
+
+
+def test_refill_model_cleanup_and_empty_model(env):
+    make,_=env;client=make()
+    payload={'name':'Клиент','phone':'89001112233','rows':[{'model':' ,.; '}]}
+    assert client.post('/api/cartridge-intake',json=payload).status_code==422
+    assert client.get('/api/orders').json()==[]
+    payload['rows']=[{'model':'  HP  285A,  ','quantity':2,'price':None}]
+    response=client.post('/api/cartridge-intake',json=payload)
+    assert response.status_code==201,response.text
+    assert [o['device'] for o in response.json()['orders']]==['HP 285A','HP 285A']

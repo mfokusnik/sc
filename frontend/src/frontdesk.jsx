@@ -8,19 +8,20 @@ import {Heading,Load,useData,useAction,notify} from './shared.jsx';
 import {ClientFields} from './client-intake.jsx';
 import {SaleEditor} from './sales.jsx';
 
+const cleanModel=v=>v.trim().replace(/\s+/g,' ').replace(/[ ,.;]+$/g,'');
 const newRow=id=>({id,model:'',quantity:1,service_id:null,price:'',note:''});
 function RefillRow({row,change,remove,removable}){
- const [q]=useDebouncedValue(row.model.trim(),220);
+ const model=cleanModel(row.model),[q]=useDebouncedValue(model,180);
  const tariff=useData(['refill-tariff',q],'/prices?category=cartridge&q='+encodeURIComponent(q),q.length>=2);
- const choices=q===row.model.trim()?tariff.data||[]:[];
- const models=useData(['refill-models',q],'/intake/models?category=cartridge&q='+encodeURIComponent(q),q.length>=2);
- const suggestions=q===row.model.trim()?(models.data||[]).map(x=>x.value):[];
- const data=choices.map(p=>({value:String(p.id),label:p.title+' · '+rub(p.price)}));
+ const choices=q===model?tariff.data||[]:[];
+ const models=useData(['refill-models',q],'/intake/models?category=cartridge&q='+encodeURIComponent(q));
+ const suggestions=q===model?(models.data||[]).map(x=>x.value):[];
+ const data=choices.map(p=>({value:String(p.id),label:[p.title,p.model&&p.model!==p.title?p.model:null,rub(p.price)].filter(Boolean).join(' · ')}));
  if(row.service_id&&!data.some(x=>x.value===String(row.service_id)))data.push({value:String(row.service_id),label:row.service_title+' · '+rub(row.tariff_price)});
  return <Paper withBorder p="sm" className="refill-row"><Stack gap="xs">
-  <Group wrap="nowrap" align="end"><Autocomplete flex={1} label="Модель картриджа" required value={row.model} data={suggestions} onChange={v=>change({model:v,service_id:null,service_title:null,tariff_price:null,price:''})} placeholder="HP 85A / CE285A"/><NumberInput w={82} label="Кол-во" min={1} max={20} allowDecimal={false} value={row.quantity} onChange={v=>change({quantity:v})}/>{removable&&<ActionIcon aria-label="Удалить картридж" variant="subtle" color="red" size="lg" onClick={remove}><IconTrash size={18}/></ActionIcon>}</Group>
-  <SimpleGrid cols={{base:1,sm:2}} spacing="xs"><Select label="Услуга из прайса" placeholder="Выбрать тариф" searchable clearable disabled={row.model.trim().length<2} data={data} value={row.service_id?String(row.service_id):null} onChange={v=>{const p=choices.find(x=>String(x.id)===v);change(p?{service_id:p.id,service_title:p.title,tariff_price:p.price,price:String(p.price/100)}:{service_id:null,service_title:null,tariff_price:null,price:''})}}/><TextInput label="Цена за шт., ₽" inputMode="decimal" placeholder="Уточняется" readOnly={!!row.service_id} value={row.price} onChange={e=>change({price:e.currentTarget.value})}/></SimpleGrid>
-  <TextInput label="Примечание" placeholder="При необходимости" value={row.note} onChange={e=>change({note:e.currentTarget.value})}/>
+  <Group wrap="nowrap" align="end"><Autocomplete flex={1} label="Модель картриджа" required value={row.model} maxLength={240} data={suggestions} filter={({options})=>options} onChange={v=>change({model:v,...(cleanModel(v)===model?{}:{service_id:null,service_title:null,tariff_price:null,price:''})})} onBlur={()=>{if(row.model!==model)change({model})}} placeholder="Выберите или введите модель"/><NumberInput w={82} label="Кол-во" min={1} max={20} allowDecimal={false} value={row.quantity} onChange={v=>change({quantity:v})}/>{removable&&<ActionIcon aria-label="Удалить картридж" variant="subtle" color="red" size="lg" onClick={remove}><IconTrash size={18}/></ActionIcon>}</Group>
+  <SimpleGrid cols={{base:1,sm:2}} spacing="xs"><Select label="Услуга из прайса" placeholder="Выбрать тариф" searchable clearable disabled={model.length<2} nothingFoundMessage={tariff.isFetching||q!==model?'Загрузка…':'Тариф не найден — укажите цену вручную'} data={data} value={row.service_id?String(row.service_id):null} onChange={v=>{const p=choices.find(x=>String(x.id)===v);change(p?{service_id:p.id,service_title:p.title,tariff_price:p.price,price:String(p.price/100)}:{service_id:null,service_title:null,tariff_price:null,price:''})}}/><TextInput label="Цена за шт., ₽" inputMode="decimal" placeholder="Уточняется" readOnly={!!row.service_id} value={row.price} onChange={e=>change({price:e.currentTarget.value})}/></SimpleGrid>
+  <TextInput label="Примечание" placeholder="При необходимости" maxLength={1000} value={row.note} onChange={e=>change({note:e.currentTarget.value})}/>
  </Stack></Paper>
 }
 
@@ -31,16 +32,17 @@ export function CartridgeIntake({initialClient,dirty,openOrder}){
  useEffect(()=>()=>{dirty.current=false},[dirty]);
  const change=(id,patch)=>{mark();R(old=>old.map(r=>r.id===id?{...r,...patch}:r))};
  const units=rows.reduce((a,r)=>a+(Number.isInteger(r.quantity)?r.quantity:0),0);
- let total=0,unknown=false,validPrices=true;
- for(const r of rows){try{if(!r.price.trim())unknown=true;else total+=cents(r.price)*(Number.isInteger(r.quantity)?r.quantity:0)}catch{validPrices=false}}
- const save=e=>{e.preventDefault();action.run(()=>api('/cartridge-intake','POST',{client_id:selected?.id??null,name,phone,rows:rows.map(r=>({model:r.model,quantity:r.quantity,service_id:r.service_id,price:r.price.trim()?cents(r.price):null,note:r.note}))}),r=>{dirty.current=false;RE(r)})};
- if(receipt)return <Stack gap="md"><Heading title="Картриджи приняты" sub={receipt.client.name}/><Button component="a" href={'/print/cartridges/'+receipt.batch_id+'?auto=1'} target="_blank" rel="noopener" leftSection={<IconPrinter size={18}/>}>Печать квитанций</Button><Paper withBorder>{receipt.orders.map(o=><Group key={o.id} className="directory-row" wrap="wrap" justify="space-between"><Box><Anchor component="button" onClick={()=>openOrder(o.id)}>#{o.number||number(o.id)} · {o.device}</Anchor><Text c="dimmed" size="xs">{o.service}</Text></Box><Text fw={600}>{o.price===null?'Уточняется':rub(o.price)}</Text></Group>)}</Paper></Stack>;
+ let total=0,unknown=0,validPrices=true;
+ for(const r of rows){try{if(!r.price.trim())unknown++;else total+=cents(r.price)*(Number.isInteger(r.quantity)?r.quantity:0)}catch{validPrices=false}}
+ const save=e=>{e.preventDefault();action.run(()=>api('/cartridge-intake','POST',{client_id:selected?.id??null,name,phone,rows:rows.map(r=>({model:cleanModel(r.model),quantity:r.quantity,service_id:r.service_id,price:r.price.trim()?cents(r.price):null,note:r.note}))}),r=>{dirty.current=false;RE(r)})};
+ if(receipt)return <Stack gap="md"><Heading title="Картриджи приняты" sub={receipt.client.name}/><Button component="a" href={'/print/cartridges/'+receipt.batch_id+'?auto=1'} target="_blank" rel="noopener" leftSection={<IconPrinter size={18}/>}>Печать квитанций</Button><Paper withBorder>{receipt.orders.map(o=><Group key={o.id} className="directory-row" wrap="wrap" justify="space-between"><Box><Anchor component="button" onClick={()=>openOrder(o.id)}>#{o.number||number(o.id)} · {o.device}</Anchor><Text c="dimmed" size="xs">{o.service}</Text></Box><Text fw={600}>{o.price===null?'Уточняется':rub(o.price)}</Text></Group>)}</Paper><Button variant="light" onClick={()=>{RE(null);N('');P('');S(null);R([newRow(++serial.current)]);dirty.current=false}}>Следующий приём</Button></Stack>;
  return <form className="refill-form" onSubmit={save}><Stack gap="md">
   <Heading title="Приём на заправку"/>
-  <Paper withBorder p="md"><Stack gap="xs"><ClientFields name={name} phone={phone} selected={selected} onValues={(v,c)=>{mark();S(c);N(v.name);P(v.phone)}} onSelect={c=>{mark();S(c);N(c.name);P(c.phone)}}/></Stack></Paper>
+  <Paper withBorder p="md"><Stack gap="xs"><ClientFields allowSelectedWithoutContact name={name} phone={phone} selected={selected} onValues={(v,c)=>{mark();S(c);N(v.name);P(v.phone)}} onSelect={c=>{mark();S(c);N(c.name);P(c.phone)}}/></Stack></Paper>
+  <Text size="sm" c="dimmed">Для одинаковых моделей измените количество, для разных добавьте строку. На каждый картридж будет отдельная заявка.</Text>
   <Stack gap="xs">{rows.map(r=><RefillRow key={r.id} row={r} change={patch=>change(r.id,patch)} removable={rows.length>1} remove={()=>{mark();R(old=>old.filter(x=>x.id!==r.id))}}/>)}</Stack>
   <Button type="button" variant="light" leftSection={<IconPlus size={18}/>} disabled={rows.length>=20||units>=20} onClick={()=>{mark();R(old=>[...old,newRow(++serial.current)])}}>Добавить картридж</Button>
-  <Group className="refill-footer" justify="space-between" align="center"><Box><Text size="xs" c="dimmed">{units} шт.</Text><Text fw={700} size="lg">{validPrices?rub(total):'—'}{unknown&&<Text span size="xs" c="dimmed"> + уточняется</Text>}</Text></Box><Button type="submit" loading={action.busy} disabled={!validPrices||units<1||units>20||rows.some(r=>!r.model.trim()||!Number.isInteger(r.quantity)||r.quantity<1)} leftSection={<IconCheck size={18}/>}>Принять картриджи</Button></Group>
+  <Group className="refill-footer" justify="space-between" align="center"><Box><Text size="xs" c="dimmed">{units} шт.</Text><Text fw={700} size="lg">{!validPrices?'—':unknown===rows.length?'Сумма уточняется':rub(total)}{validPrices&&unknown>0&&unknown<rows.length&&<Text span size="xs" c="dimmed"> + уточняется</Text>}</Text></Box><Button type="submit" loading={action.busy} disabled={!validPrices||units<1||units>20||rows.some(r=>!cleanModel(r.model)||!Number.isInteger(r.quantity)||r.quantity<1)} leftSection={<IconCheck size={18}/>}>Принять картриджи</Button></Group>
  </Stack></form>
 }
 

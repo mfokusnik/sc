@@ -7,7 +7,8 @@ from sqlalchemy import select,func,case
 from sqlalchemy.orm import Session
 from .db import db_session
 from .domain import CATEGORIES,org
-from .models import Order,Client
+from .models import Order,Client,PriceItem
+from .cartridge_models import model_candidate,search_key
 from .security import require
 
 router=APIRouter()
@@ -39,9 +40,28 @@ def safe_model(s):
     # identifiers or credentials in shared suggestions; never read client notes.
     return (2<=len(s)<=160 and not re.search(r'[\r\n\t@]|\d{7,}|(?:\+?[78][\s().-]*)?(?:\d[\s().-]*){10,}|(?:парол|password|pin\s*[:=]|телефон\s*[:=]|imei\s*[:=]|s/n\s*[:=]|серийный номер)',s,re.I))
 
+def cartridge_models(db,q):
+    # Merge spellings and trailing delimiters from already-imported orders on read.
+    # The original order descriptions remain untouched.
+    counts=Counter()
+    grouped=db.execute(select(Order.device,func.count(Order.id)).where(Order.category=='cartridge',func.length(Order.device).between(2,160)).group_by(Order.device).order_by(func.count(Order.id).desc(),Order.device).limit(5000))
+    for raw,count in grouped:
+        if safe_model(raw):
+            value=model_candidate(raw)
+            if value:counts[value]+=count
+    for model in db.scalars(select(PriceItem.model).where(PriceItem.category=='cartridge',PriceItem.active==True).limit(500)):
+        if safe_model(model):
+            value=model_candidate(model)
+            if value:counts.setdefault(value,0)
+    query=search_key(q)
+    matches=[(v,n) for v,n in counts.items() if all(word in search_key(v) for word in query.split())]
+    matches.sort(key=lambda item:(not search_key(item[0]).startswith(query),-item[1],item[0].casefold()))
+    return [{'value':v,'uses':n} for v,n in matches[:8]]
+
 @router.get('/api/intake/models')
 def models(category:str,q:str=Query(default='',max_length=240),db:Session=Depends(db_session),u=Depends(require('intake'))):
     if category not in CATEGORIES:raise HTTPException(422,'Неизвестная категория')
+    if category=='cartridge':return cartridge_models(db,q)
     q=' '.join(q.strip().lower().split())
     if len(q)==1:return []
     key=func.lower(func.trim(Order.device))

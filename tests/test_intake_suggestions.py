@@ -52,3 +52,21 @@ def test_client_devices_and_safe_quick_phrases(env):
     assert ok(eng.get('/api/meta'))['intake_policy']['phone']['quick_phrases']['issue']==['Проверить камеру','Не заряжается']
     cfg['categories']['phone']['quick_phrases']['issue']=['X','x']
     assert admin.put('/api/intake-settings',json=cfg).status_code==422
+
+
+def test_cartridge_model_suggestions_normalize_history_without_rewriting(env):
+    from app.models import Order
+    from sqlalchemy import select
+    make,factory=env;admin=make();eng=make('engineer')
+    for raw in ('HP 285а,','HP 285A.','НР 285а','HP 285a, Samsung 101,','HP 285a 2 шт.','HP 285a, 500 руб.'):
+        ok(admin.post('/api/orders',json={'name':'Тест','phone':'89001234567','category':'cartridge','device':raw,'issue':'Заправка'}),201)
+    ok(admin.post('/api/prices',json={'category':'cartridge','model':'HP CE285A','title':'Заправка HP 85A','price':65000}),201)
+    url='/api/intake/models'
+    results=ok(eng.get(url,params={'category':'cartridge','q':'НР 285а,'}))
+    assert results==[{'value':'HP 285A','uses':3}]
+    assert {'value':'HP CE285A','uses':0} in ok(eng.get(url,params={'category':'cartridge'}))
+    assert len(ok(eng.get(url,params={'category':'cartridge'})))==2
+    assert len(ok(eng.get('/api/prices',params={'category':'cartridge','q':'НР 285а,'})))==1
+    with factory() as db:
+        assert 'HP 285а,' in list(db.scalars(select(Order.device)))
+        assert 'HP 285a, Samsung 101,' in list(db.scalars(select(Order.device)))

@@ -6,7 +6,7 @@ import {useData} from './shared.jsx';
 
 export const phoneDigits=value=>String(value||'').replace(/\D/g,'').replace(/^8(?=\d{10}$)/,'7');
 
-export function ClientFields({name,phone,selected,onValues,onSelect,readOnly=false,nameError,phoneError}){
+export function ClientFields({name,phone,selected,onValues,onSelect,readOnly=false,allowSelectedWithoutContact=false,nameError,phoneError}){
  const [field,F]=useState('phone');
  const [q]=useDebouncedValue(phone.trim(),180),[n]=useDebouncedValue(name.trim(),250);
  const complete=phoneDigits(phone).length>=10&&phoneDigits(phone).length<=20;
@@ -23,8 +23,8 @@ export function ClientFields({name,phone,selected,onValues,onSelect,readOnly=fal
  const pick=c=>{F('phone');onSelect(c)};
  return <Stack gap={6}>
   <SimpleGrid cols={{base:1,sm:2}} spacing="sm">
-   <TextInput label="Телефон" aria-label="Телефон" autoComplete="tel" inputMode="tel" data-autofocus readOnly={readOnly} required value={phone} error={phoneError} onChange={e=>changePhone(e.currentTarget.value)} rightSection={selected?<IconCheck size={17} color="var(--mantine-color-teal-6)"/>:complete&&(q!==phone.trim()||phoneSearch.isFetching)?<Loader size="xs"/>:null}/>
-   <TextInput label="Клиент" aria-label="Клиент" autoComplete="off" readOnly={readOnly} required value={name} error={nameError} onChange={e=>changeName(e.currentTarget.value)} rightSection={selected?<IconUser size={16} color="var(--mantine-color-teal-6)"/>:null}/>
+   <TextInput label="Телефон" aria-label="Телефон" autoComplete="tel" inputMode="tel" data-autofocus readOnly={readOnly} required={!(allowSelectedWithoutContact&&selected)} value={phone} error={phoneError} onChange={e=>changePhone(e.currentTarget.value)} rightSection={selected?<IconCheck size={17} color="var(--mantine-color-teal-6)"/>:complete&&(q!==phone.trim()||phoneSearch.isFetching)?<Loader size="xs"/>:null}/>
+   <TextInput label="Клиент" aria-label="Клиент" autoComplete="off" readOnly={readOnly} required={!(allowSelectedWithoutContact&&selected)} value={name} error={nameError} onChange={e=>changeName(e.currentTarget.value)} rightSection={selected?<IconUser size={16} color="var(--mantine-color-teal-6)"/>:null}/>
   </SimpleGrid>
   {selected?<Text size="xs" c="teal">Клиент найден в базе</Text>:matches.length>0?<Box className="client-match-list" role="group" aria-label="Найденные клиенты">
    {matches.map(c=><UnstyledButton key={c.id} type="button" className="client-match" onClick={()=>pick(c)}><Group justify="space-between" wrap="wrap"><Text fw={600} size="sm">{c.name}</Text><Text c="dimmed" size="xs">{c.phone}</Text></Group></UnstyledButton>)}
