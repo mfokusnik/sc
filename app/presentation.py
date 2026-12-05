@@ -52,7 +52,7 @@ def order_dict(db,o,u,full=False,prepared=None):
         d['lines']=[{**line_dict(x,u),'warranty_until':warranty_until(o.issued_on,x.warranty_months)} for x in ll]
         d['paid_by_name']=db.get(User,o.paid_by).name if o.paid_by else ('Импорт из прежней базы' if o.paid_at and o.attributes.get('legacy_source') else None)
         d['documents']=[doc_dict(x) for x in db.scalars(select(Document).where(Document.order_id==o.id).order_by(Document.id.desc()))]
-        d['attachments']=[attachment_dict(x) for x in db.scalars(select(Attachment).where(Attachment.order_id==o.id).order_by(Attachment.id.desc()))]
+        d['attachments']=[attachment_dict(x) for x in db.scalars(select(Attachment).where(Attachment.order_id==o.id,Attachment.kind!='comment').order_by(Attachment.id.desc()))]
         waiting=set(db.scalars(select(PartAlternative.part_id).join(PartRequest).where(PartRequest.order_id==o.id,PartAlternative.state=='pending')))
         d['parts']=[{**part_dict(x),'alternative_pending':x.id in waiting} for x in db.scalars(select(PartRequest).where(PartRequest.order_id==o.id).order_by(PartRequest.id.desc()))]
         used={x.rule_id for x in ll}; date=business_date(db)
