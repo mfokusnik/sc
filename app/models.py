@@ -22,6 +22,26 @@ class UserWorkspace(Base):
     preferences: Mapped[dict] = mapped_column(JSON,default=dict)
     activity: Mapped[dict] = mapped_column(JSON,default=dict)
 
+class PersonalBookmark(Base):
+    __tablename__='personal_bookmarks'
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id',ondelete='CASCADE'),primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id',ondelete='CASCADE'),primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
+
+class PersonalNote(Base):
+    __tablename__='personal_notes'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id',ondelete='CASCADE'),index=True)
+    title: Mapped[str] = mapped_column(String(200),default='')
+    body: Mapped[str] = mapped_column(Text,default='')
+    refs: Mapped[list] = mapped_column(JSON,default=list)
+    pinned: Mapped[bool] = mapped_column(Boolean,default=False)
+    done: Mapped[bool] = mapped_column(Boolean,default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime,default=now)
+    version: Mapped[int] = mapped_column(Integer,default=1,nullable=False)
+    __mapper_args__={'version_id_col':version}
+
 class LoginSession(Base):
     __tablename__='login_sessions'
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
