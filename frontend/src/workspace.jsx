@@ -1,6 +1,6 @@
 import {confirmDialog} from './dialogs.jsx';
 import React,{useEffect,useState,useRef,useCallback} from 'react';
-import {ActionIcon,Alert,AppShell,Avatar,Box,Burger,Button,Center,Group,Loader,Menu,Modal,Drawer,NavLink,Paper,PasswordInput,ScrollArea,Stack,Text,TextInput,Title,Tooltip,UnstyledButton,Kbd,Divider,useMantineColorScheme} from '@mantine/core';
+import {ActionIcon,Alert,AppShell,Avatar,Box,Burger,Button,Center,Checkbox,Select,Group,Loader,Menu,Modal,Drawer,NavLink,Paper,PasswordInput,ScrollArea,Stack,Text,TextInput,Title,Tooltip,UnstyledButton,Kbd,Divider,useMantineColorScheme} from '@mantine/core';
 import {useDisclosure,useHotkeys,useDebouncedValue,useReducedMotion,useMediaQuery} from '@mantine/hooks';
 import {IconListDetails,IconPlus,IconTruck,IconReceipt,IconAdjustments,IconChartBar,IconBuilding,IconUsers,IconLogout,IconSunMoon,IconTool,IconSearch,IconChevronDown,IconArrowUpRight,IconMaximize,IconMinimize,IconX,IconArrowRight,IconLayoutDashboard,IconArrowLeft,IconDeviceDesktop,IconPackage,IconPrinter,IconFileImport} from '@tabler/icons-react';
 import {useQueryClient} from '@tanstack/react-query';
@@ -47,20 +47,23 @@ function SetupGate({onLogin,brand}){
  const q=useData(['setup-status'],'/setup/status');
  if(q.isPending)return <Center h="100dvh"><Loader/></Center>;
  if(q.isError)return <Center h="100dvh"><Alert color="red">Не удалось проверить состояние установки.<Button ml="sm" onClick={()=>q.refetch()}>Повторить</Button></Alert></Center>;
- return q.data.required?<FirstSetup brand={brand} onLogin={onLogin} refresh={()=>q.refetch()}/>:<Login brand={brand} onLogin={onLogin}/>;
+ return q.data.required?<FirstSetup brand={brand} seed={q.data.seed} onLogin={onLogin} refresh={()=>q.refetch()}/>:<Login brand={brand} onLogin={onLogin}/>;
 }
-function FirstSetup({brand,onLogin,refresh}){
+function FirstSetup({brand,seed,onLogin,refresh}){
+ const [restore,R]=useState(false),[completed,CS]=useState('ready');
  const [login,L]=useState(''),[password,P]=useState(''),[confirm,C]=useState(''),[error,E]=useState('');
  const {busy,run}=useAction();
  const submit=e=>{e.preventDefault();E('');if(password!==confirm){E('Пароли не совпадают');return}
-  run(async()=>{try{return await api('/setup','POST',{login,password})}catch(err){if(err.status===409)await refresh();throw err}},onLogin)};
+  run(async()=>{try{return await api('/setup','POST',{login,password,restore:restore&&!!seed?.available,seed_token:restore?seed?.token:null,completed_status:completed})}catch(err){if(err.status===409)await refresh();throw err}},onLogin)};
  return <Center className="login-page" mih="100dvh" p="md"><Paper className="login-paper" withBorder p={{base:'lg',sm:'xl'}} w="100%" maw={460}><form onSubmit={submit}><Stack gap="md">
  <Group wrap="nowrap"><Brand brand={brand}/><Title order={2} size="h3">Первичная настройка</Title></Group>
  <Text size="sm" c="dimmed">Создайте учётную запись администратора.</Text>
  <TextInput label="Логин" aria-label="Логин" autoComplete="username" required maxLength={80} value={login} onChange={e=>L(e.currentTarget.value)}/>
  <PasswordInput label="Пароль" aria-label="Пароль" autoComplete="new-password" required minLength={12} maxLength={256} description="Не менее 12 символов" value={password} onChange={e=>P(e.currentTarget.value)}/>
  <PasswordInput label="Повторите пароль" aria-label="Повторите пароль" autoComplete="new-password" required value={confirm} error={error||undefined} onChange={e=>{C(e.currentTarget.value);E('')}}/>
- <Button size="md" type="submit" loading={busy}>Создать администратора</Button>
+ {seed?.available&&<Paper withBorder p="sm"><Stack gap="xs"><Checkbox label="Восстановить старую базу" checked={restore} onChange={e=>R(e.currentTarget.checked)}/><Text size="sm" c="dimmed">{seed.repairs} ремонтов · {seed.refills} заправок · {seed.clients} клиентских записей · {seed.staff} сотрудников</Text>{restore&&<><Select label={'Статус «Выполнен» ('+seed.completed+')'} data={[{value:'ready',label:'Готово к выдаче'},{value:'issued',label:'Выдано'}]} value={completed} onChange={CS} allowDeselect={false}/><Text size="xs" c="dimmed">Сотрудники без доступа. Исторические оплаты без даты и зарплаты не начисляются. Спорные клиенты сохраняются отдельно.</Text></>}</Stack></Paper>}
+ {seed&&!seed.available&&<Alert color="orange">{seed.error}. Можно начать с чистой базы или исправить файл на сервере.</Alert>}
+ <Button size="md" type="submit" loading={busy}>{restore&&seed?.available?'Создать администратора и восстановить':'Создать администратора'}</Button>
  </Stack></form></Paper></Center>
 }
 function Login({onLogin,brand}){

@@ -273,6 +273,8 @@ def warranty_decision(oid:int,body:s.WarrantyDecision,db:Session=Depends(db_sess
 @app.patch('/api/orders/{oid}/payment')
 def confirm_payment(oid:int,body:s.PaymentIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
     o=get(db,Order,oid); check_version(o,body.version)
+    if o.attributes.get('legacy_payment_state')=='paid' and o.paid_at is None:
+        raise HTTPException(422,'Оплата уже отмечена в старой базе, дата неизвестна. Повторная оплата запрещена.')
     if body.paid and o.status=='cancelled': raise HTTPException(422,'Заявка отменена')
     if body.issue and (not body.paid or o.status!='ready' or o.warranty_decision=='pending'):raise HTTPException(422,'Выдача доступна для готового ремонта с решённой гарантией')
     if body.issue:

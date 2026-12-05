@@ -11,12 +11,17 @@ from .schemas import Strict
 from .security import ph, COOKIE, new_session
 from .domain import event
 from .presentation import user_dict
+from .initial_seed import describe_seed, restore_seed
+from typing import Literal
 
 router=APIRouter(prefix='/api/setup')
 
 class SetupIn(Strict):
     login:str=Field(min_length=1,max_length=80)
     password:str=Field(min_length=12,max_length=256)
+    restore:bool=False
+    seed_token:str|None=Field(default=None,max_length=64)
+    completed_status:Literal['ready','issued']='ready'
 
     @field_validator('login')
     @classmethod
@@ -56,7 +61,9 @@ def create_initial_admin(db,body):
 
 @router.get('/status')
 def setup_status(db:Session=Depends(db_session)):
-    return {'required':not initialized(db)}
+    if initialized(db):return {'required':False}
+    seed=describe_seed()
+    return {'required':True, **({'seed':seed} if seed is not None else {})}
 
 @router.post('',status_code=201)
 def setup_create(body:SetupIn,response:Response,db:Session=Depends(db_session)):
@@ -67,7 +74,8 @@ def setup_create(body:SetupIn,response:Response,db:Session=Depends(db_session)):
     settings_row=org(db)
     settings_row.wage_trigger='paid'
     settings_row.wage_default_percent=50
+    restored=restore_seed(db,u,body.seed_token,body.completed_status) if body.restore else None
     token,session=new_session(db,u,settings.session_hours)
     db.commit()
     response.set_cookie(COOKIE,token,httponly=True,secure=settings.cookie_secure,samesite='strict',max_age=settings.session_hours*3600,path='/')
-    return {'user':user_dict(u),'csrf':session.csrf}
+    return {'user':user_dict(u),'csrf':session.csrf,**({'restored':restored} if restored is not None else {})}

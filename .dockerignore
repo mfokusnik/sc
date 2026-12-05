@@ -11,3 +11,6 @@ artifacts
 frontend/node_modules
 frontend/dist
 app/ui
+
+sc_seed.xlsx
+seed/

@@ -1,6 +1,6 @@
 import {confirmDialog} from './dialogs.jsx';
 import React,{useEffect,useRef,useState} from 'react';
-import {ActionIcon,Alert,Badge,Box,Button,Checkbox,Drawer,Group,NumberInput,Paper,Select,SimpleGrid,Stack,Table,Text,TextInput,Textarea,Title,UnstyledButton,Anchor} from '@mantine/core';
+import {ActionIcon,Alert,Autocomplete,Badge,Box,Button,Checkbox,Drawer,Group,NumberInput,Paper,Select,SimpleGrid,Stack,Table,Text,TextInput,Textarea,Title,UnstyledButton,Anchor} from '@mantine/core';
 import {useDebouncedValue,useMediaQuery} from '@mantine/hooks';
 import {IconPlus,IconTrash,IconPrinter,IconSearch,IconChevronLeft,IconChevronRight,IconPackage,IconCheck} from '@tabler/icons-react';
 import {api,cents,rub,number} from './api.js';
@@ -13,10 +13,12 @@ function RefillRow({row,change,remove,removable}){
  const [q]=useDebouncedValue(row.model.trim(),220);
  const tariff=useData(['refill-tariff',q],'/prices?category=cartridge&q='+encodeURIComponent(q),q.length>=2);
  const choices=q===row.model.trim()?tariff.data||[]:[];
+ const models=useData(['refill-models',q],'/intake/models?category=cartridge&q='+encodeURIComponent(q),q.length>=2);
+ const suggestions=q===row.model.trim()?(models.data||[]).map(x=>x.value):[];
  const data=choices.map(p=>({value:String(p.id),label:p.title+' · '+rub(p.price)}));
  if(row.service_id&&!data.some(x=>x.value===String(row.service_id)))data.push({value:String(row.service_id),label:row.service_title+' · '+rub(row.tariff_price)});
  return <Paper withBorder p="sm" className="refill-row"><Stack gap="xs">
-  <Group wrap="nowrap" align="end"><TextInput flex={1} label="Модель картриджа" required value={row.model} onChange={e=>change({model:e.currentTarget.value,service_id:null,service_title:null,tariff_price:null,price:''})} placeholder="HP 85A / CE285A"/><NumberInput w={82} label="Кол-во" min={1} max={20} allowDecimal={false} value={row.quantity} onChange={v=>change({quantity:v})}/>{removable&&<ActionIcon aria-label="Удалить картридж" variant="subtle" color="red" size="lg" onClick={remove}><IconTrash size={18}/></ActionIcon>}</Group>
+  <Group wrap="nowrap" align="end"><Autocomplete flex={1} label="Модель картриджа" required value={row.model} data={suggestions} onChange={v=>change({model:v,service_id:null,service_title:null,tariff_price:null,price:''})} placeholder="HP 85A / CE285A"/><NumberInput w={82} label="Кол-во" min={1} max={20} allowDecimal={false} value={row.quantity} onChange={v=>change({quantity:v})}/>{removable&&<ActionIcon aria-label="Удалить картридж" variant="subtle" color="red" size="lg" onClick={remove}><IconTrash size={18}/></ActionIcon>}</Group>
   <SimpleGrid cols={{base:1,sm:2}} spacing="xs"><Select label="Услуга из прайса" placeholder="Выбрать тариф" searchable clearable disabled={row.model.trim().length<2} data={data} value={row.service_id?String(row.service_id):null} onChange={v=>{const p=choices.find(x=>String(x.id)===v);change(p?{service_id:p.id,service_title:p.title,tariff_price:p.price,price:String(p.price/100)}:{service_id:null,service_title:null,tariff_price:null,price:''})}}/><TextInput label="Цена за шт., ₽" inputMode="decimal" placeholder="Уточняется" readOnly={!!row.service_id} value={row.price} onChange={e=>change({price:e.currentTarget.value})}/></SimpleGrid>
   <TextInput label="Примечание" placeholder="При необходимости" value={row.note} onChange={e=>change({note:e.currentTarget.value})}/>
  </Stack></Paper>
