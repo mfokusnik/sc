@@ -155,3 +155,31 @@ def test_uploaded_seed_restoration(env,tmp_path,monkeypatch):
         assert db.scalar(select(func.count(Order.id)))==2
         assert db.scalar(select(func.count(Client.id)))==2
         assert db.scalar(select(func.count(WageEntry.id)))==0
+
+
+def test_historical_starter_prices_and_exact_refill_aliases(env):
+    from app.starter_prices import seed_prices, ROWS
+    from app.models import PriceItem, Organization
+    make,factory=env
+    admin=make()
+    with factory.begin() as db:
+        assert seed_prices(db)==len(ROWS)
+        assert seed_prices(db)==0
+        assert db.scalar(select(func.count(PriceItem.id)))==len(ROWS)
+        policy=db.get(Organization,1).intake_policy
+        assert all(policy[k]['diagnosis_conditional'] for k in ('pc','phone','laptop','tablet','printer','other'))
+        assert db.get(PriceItem,policy['phone']['diagnosis_price_id']).price==50000
+    for q,model,price in [('НР 285а,','HP CE285A',65000),('12A','HP Q2612A',65000),
+                          ('TK 1170','Kyocera TK-1170',95000),('PC-212EV','Pantum PC-212EV',90000),
+                          ('PC-211','Pantum PC-211',90000),('PC-211P','Pantum PC-211P',95000)]:
+        r=admin.get('/api/prices',params={'category':'cartridge','q':q})
+        assert r.status_code==200,r.text
+        matched=[p for p in r.json() if p['model_match']]
+        assert [(p['model'],p['price']) for p in matched]==[(model,price)]
+        assert matched[0]['price_evidence']
+    assert not any(p['model_match'] for p in admin.get('/api/prices',params={'category':'cartridge','q':'PC-21'}).json())
+    with factory.begin() as db:
+        row=db.scalar(select(PriceItem).where(PriceItem.model=='HP CE285A'))
+        row.price=68000
+        assert seed_prices(db)==0
+    assert next(p for p in admin.get('/api/prices',params={'category':'cartridge','q':'CE285A'}).json() if p['model_match'])['price']==68000

@@ -34,3 +34,12 @@ def model_candidate(value):
     if code.isdigit() and len(code)>5 or re.search(r'\d{7,}',code):
         return None
     return (brand+' '+code).strip()
+
+
+def exact_model_key(value):
+    return re.sub(r'[\s-]+','',search_key(value))
+
+
+def exact_tariff_model(value, model, aliases):
+    key=exact_model_key(value)
+    return bool(key) and key in {exact_model_key(x) for x in [model,*aliases] if x}

@@ -75,8 +75,6 @@ def check(origin):
             row=drawer.locator('.refill-row').first
             row.get_by_label('Модель картриджа').fill('CE285A,')
             row.get_by_label('Кол-во').fill('2')
-            row.get_by_role('textbox',name='Услуга из прайса',exact=True).click()
-            page.get_by_role('option',name=re.compile('Заправка')).click()
             expect(row.get_by_label('Модель картриджа')).to_have_value('CE285A')
             expect(row.get_by_label('Цена за шт., ₽')).to_have_value('650')
             drawer.get_by_role('button',name='Добавить картридж').click()

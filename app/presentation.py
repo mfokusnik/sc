@@ -8,7 +8,11 @@ def user_dict(u): return fields(u,'id','login','name','roles','active','email')
 def client_dict(c): return fields(c,'id','name','phone')
 def price_dict(p,user):
     d=fields(p,'id','category','model','aliases','title','price','active','line_kind')
-    if can(user,'pricing'): d.update(cost=p.cost,wage_mode=p.wage_mode,wage_value=p.wage_value)
+    if can(user,'pricing'):
+        from .starter_prices import price_evidence
+        d.update(cost=p.cost,wage_mode=p.wage_mode,wage_value=p.wage_value)
+        evidence=price_evidence(p)
+        if evidence:d['price_evidence']=evidence
     return d
 def rule_dict(r): return fields(r,'id','name','category','message','starts','ends','min_total','priority','active','revision','item_id','discount')
 def part_dict(p): return fields(p,'id','order_id','title','qty','note','status','payment','estimated','actual','supplier','version','created_at')

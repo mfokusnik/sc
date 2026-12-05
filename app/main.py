@@ -19,7 +19,7 @@ from .domain import *
 from .presentation import *
 from .documents import render
 from .frontdesk import router as frontdesk_router
-from .cartridge_models import search_key as cartridge_search_key
+from .cartridge_models import search_key as cartridge_search_key, exact_tariff_model
 from .legacy_import import router as import_router
 from .analytics import router as analytics_router
 from .client_lookup import router as client_router, resolve_intake_client
@@ -316,9 +316,16 @@ def prices(q:str='',category:str='',all:bool=False,db:Session=Depends(db_session
         hay=' '.join([p.model,p.title,*p.aliases])
         if category=='cartridge':
             key=cartridge_search_key(hay)
-            return not any(word not in key for word in cartridge_search_key(q).split())
+            return exact_tariff_model(q,p.model,p.aliases) or not any(word not in key for word in cartridge_search_key(q).split())
         return not q or q in hay.casefold()
-    return [price_dict(p,u) for p in db.scalars(qry) if matches(p)][:500]
+    result=[]
+    for p in db.scalars(qry):
+        if not matches(p):continue
+        item=price_dict(p,u)
+        if category=='cartridge' and q:item['model_match']=exact_tariff_model(q,p.model,p.aliases)
+        result.append(item)
+    if category=='cartridge' and q:result.sort(key=lambda p:not p['model_match'])
+    return result[:500]
 @app.post('/api/prices',status_code=201)
 def price_create(body:s.PriceIn,db:Session=Depends(db_session),u=Depends(require('pricing'))):
     if body.wage_mode=='percent' and body.wage_value>100 or body.wage_mode in ('inherit','none') and body.wage_value:raise HTTPException(422,'Некорректное правило начисления')
