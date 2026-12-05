@@ -17,7 +17,7 @@ from .models import *
 from .security import *
 from .domain import *
 from .presentation import *
-from .documents import render
+from .documents import render, render_label
 from .frontdesk import router as frontdesk_router
 from .cartridge_models import search_key as cartridge_search_key, exact_tariff_model
 from .legacy_import import router as import_router
@@ -263,6 +263,9 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
         if body.status=='issued':
             if o.warranty_decision=='pending': raise HTTPException(422,'Укажите результат рассмотрения гарантии перед выдачей')
             o.issued_on=date.fromisoformat(business_date(db));release_storage(db,u,o)
+        if o.status=='issued' and body.status!='issued':
+            changes['issued_on']=[o.issued_on.isoformat() if o.issued_on else None,None]
+            o.issued_on=None
         changes['status']=[o.status,body.status]; o.status=body.status
         o.ready_since=now() if o.status=='ready' else None
         if o.status in ('issued','cancelled'):o.callback_on=None
@@ -278,9 +281,9 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
         if body.assignee_id is not None:
             assignee=get(db,User,body.assignee_id)
             if not assignee.active or 'engineer' not in assignee.roles: raise HTTPException(422,'Назначьте активного инженера')
-        changes['assignee_id']=body.assignee_id; o.assignee_id=body.assignee_id
+        changes['assignee_id']=[o.assignee_id,body.assignee_id]; o.assignee_id=body.assignee_id
     if changes:
-        if o.status in ('issued','cancelled'):
+        if 'status' in changes and o.status in ('issued','cancelled'):
             for p in db.scalars(select(PartRequest).where(PartRequest.order_id==oid)):
                 resolve_superseded(db,u,o,p,'Ремонт закрыт')
         if 'assignee_id' in changes and o.assignee_id:
@@ -496,6 +499,10 @@ def doc_create(oid:int,body:s.DocIn,db:Session=Depends(db_session),u=Depends(req
 @app.get('/api/documents/{did}')
 def doc_get(did:int,db:Session=Depends(db_session),u=Depends(require('orders'))):
     d=get(db,Document,did); return {**doc_dict(d),'snapshot':d.snapshot}
+@app.get('/print/label/{oid}',response_class=HTMLResponse)
+def print_label(oid:int,request:Request,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    return HTMLResponse(render_label(get(db,Order,oid),str(request.base_url).rstrip('/'),request.query_params.get('auto')=='1'))
+
 @app.get('/print/{did}',response_class=HTMLResponse)
 def print_doc(did:int,request:Request,db:Session=Depends(db_session),u=Depends(require('orders'))): return HTMLResponse(render(get(db,Document,did),str(request.base_url).rstrip('/'),request.query_params.get('auto')=='1'))
 MAX_IMAGE=10*1024*1024
