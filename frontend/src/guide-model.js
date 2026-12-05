@@ -21,10 +21,13 @@ const synonyms=[
  ['imei','имей','имэи','имеи','серийник','серийный'],
  ['зарплата','зарплаты','зарплату','зп','начисление','начисления','вознаграждение'],
  ['заявка','заявки','заявку','заказ','заказа','ремонт'],
- ['оплата','оплаты','оплату','оплатил','оплачено','платеж'],
+ ['оплата','оплаты','оплату','оплатил','оплачено','платеж','платежа','платежу'],
  ['этикетка','этикетку','наклейка','наклейку','стикер'],
  ['чеклист','чек лист','проверки'],
  ['qr','куар','кьюар'],
+ ['гарантия','гарантии','гарантию','гаранти','гарантийный','гарантийное'],
+ ['вернулся','вернулась','пришел','пришла','повторно'],
+ ['клиент','клиента','клиенту'],
  ['аванс','предоплата','задаток'],
  ['полка','полку','стеллаж','хранение']
 ];
@@ -37,7 +40,7 @@ function closeWord(a,b){
  if(Math.min(a.length,b.length)>=4&&(a.startsWith(b)||b.startsWith(a)))return .86;
  let prefix=0;while(prefix<Math.min(a.length,b.length)&&a[prefix]===b[prefix])prefix++;
  if(prefix>=4&&prefix>=Math.min(a.length,b.length)-2&&Math.abs(a.length-b.length)<=3)return .76;
- if(Math.min(a.length,b.length)<5||Math.abs(a.length-b.length)>1)return 0;
+ if(Math.min(a.length,b.length)<4||Math.abs(a.length-b.length)>1)return 0;
  let i=0,j=0,errors=0;
  while(i<a.length&&j<b.length){
   if(a[i]===b[j]){i++;j++;continue}
@@ -67,7 +70,7 @@ export function searchGuide(articles,query){
    const match=Math.max(title,summary,body,alias);
    if(match>=.6){hits++;score+=Math.max(title*9,summary*5,alias*7,body*2)}
   }
-  if(hits<Math.max(1,Math.ceil(terms.length*.6)))return {article,score:0};
+  if(hits<Math.max(1,Math.ceil(terms.length*.5))||score<3)return {article,score:0};
   // Reward coherent problem phrases, not unrelated matches across the article.
   const phraseScore=Math.max(0,...idx.aliases.map(a=>{
    if(a.phrase===phrase)return 90;
@@ -108,3 +111,6 @@ export const contextTopics={
  'wage-policy':['rates','missing-wage']
 };
 export const helpTopics=(page,articles)=> (contextTopics[page]||['missing-action','connection','start']).map(id=>articles.find(a=>a.id===id)).filter(Boolean);
+
+// GitHub-compatible anchors for cross references in the Markdown source.
+export const articleAnchor=title=>String(title||'').toLocaleLowerCase('ru').replace(/[^\p{L}\p{N}\s_-]/gu,'').trim().replace(/\s+/g,'-');
