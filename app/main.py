@@ -32,7 +32,7 @@ from .legacy_sd import router as legacy_sd_router
 from .access import router as access_router, email_valid, invalidate
 from .operations import router as operations_router, assign_number, archive_filters, queue_filters, WageRule
 
-from .intake_config import router as intake_config_router, public_policy, extra_details, extra_projection, validate_location, release_storage
+from .intake_config import router as intake_config_router, public_policy, extra_details, extra_projection, validate_location, release_storage, select_equipment_type, policy_for_type
 
 app=FastAPI(title='Мастерская / Service Center',version='1.0.1',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
@@ -203,7 +203,7 @@ def status_variant_filters(db,key):
     if not key:return []
     item=next((v for v in status_variants(db) if v['key']==key),None)
     if not item:raise HTTPException(422,'Неизвестный дополнительный статус')
-    return [Order.status==item['base'],Order.attributes['_status_variant']['key'].as_string()==key]
+    return [Order.status==Order.attributes['_status_variant']['base'].as_string(),Order.attributes['_status_variant']['key'].as_string()==key]
 
 def category_filters(category):
     if category=='repair': return [Order.category!='cartridge']
@@ -258,11 +258,13 @@ def intake(body:s.Intake,db:Session=Depends(db_session),u=Depends(require('intak
         evidence={'issued_on':source.issued_on.isoformat() if source.issued_on else None,
                   'lines':[{'id':x.id,'title':x.title,'months':x.warranty_months,'until':warranty_until(source.issued_on,x.warranty_months)} for x in candidates],
                   'selected_line_id':body.return_line_id}
-    policy=public_policy(db)[body.category]
+    base_policy=public_policy(db)[body.category]
+    selected_type=select_equipment_type(base_policy,body.equipment_type,source.attributes.get('_equipment_type') if source else None)
+    policy=policy_for_type(base_policy,body.equipment_type)
     validate_location(db,body.storage_key)
     details=extra_details(policy,body.extra_fields)
     c=resolve_intake_client(db,body.client_id,body.name,body.phone)
-    o=Order(client_id=c.id,created_by=u.id,category=body.category,device=body.device,issue=body.issue,kit=body.kit,condition=body.condition,attributes={**body.attributes,**extra_projection(policy,details)},diagnosis_fee=body.diagnosis_fee if body.diagnosis_fee is not None else policy['diagnosis_fee'],diagnosis_conditional=body.diagnosis_conditional if body.diagnosis_conditional is not None else policy['diagnosis_conditional'],storage_key=body.storage_key,intake_details=details,diagnosis_price_id=policy['diagnosis_price_id'],diagnosis_title=policy['diagnosis_title'])
+    o=Order(client_id=c.id,created_by=u.id,category=body.category,device=body.device,issue=body.issue,kit=body.kit,condition=body.condition,attributes={**body.attributes,**extra_projection(base_policy,details),**({'_equipment_type':{'key':selected_type['key'],'label':selected_type['label']}} if selected_type else {})},diagnosis_fee=body.diagnosis_fee if body.diagnosis_fee is not None else policy['diagnosis_fee'],diagnosis_conditional=body.diagnosis_conditional if body.diagnosis_conditional is not None else policy['diagnosis_conditional'],storage_key=body.storage_key,intake_details=details,diagnosis_price_id=policy['diagnosis_price_id'],diagnosis_title=policy['diagnosis_title'])
     if source:
         o.return_order_id=source.id; o.return_evidence=evidence; o.warranty_decision='pending'
     assign_number(db,o);db.add(o); db.flush(); event(db,u,'order.created','order',o.id)
@@ -305,10 +307,17 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
     if body.serial_number is not None and body.serial_number!=o.attributes.get('serial_number',''):
         changes['serial_number']=[o.attributes.get('serial_number',''),body.serial_number]
         o.attributes={**o.attributes,'serial_number':body.serial_number}
+    policy=public_policy(db)[o.category] if body.equipment_type is not None or body.extra_fields is not None else None
+    equipment=o.attributes.get('_equipment_type') or {}
+    if body.equipment_type is not None and body.equipment_type!=equipment.get('key',''):
+        selected=select_equipment_type(policy,body.equipment_type,equipment)
+        replacement={'key':selected['key'],'label':selected['label']} if selected else {}
+        o.attributes={**o.attributes,'_equipment_type':replacement}
+        changes['equipment_type']=[equipment.get('label'),replacement.get('label')]
+        equipment=replacement
     if body.extra_fields is not None:
         previous=o.intake_details or []
-        policy=public_policy(db)[o.category]
-        revised=extra_details(policy,body.extra_fields,previous)
+        revised=extra_details(policy_for_type(policy,equipment.get('key','')),body.extra_fields,previous)
         if revised!=previous:
             o.intake_details=revised
             o.attributes={**o.attributes,**extra_projection(policy,revised)}
