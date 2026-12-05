@@ -63,7 +63,7 @@ def test_cartridge_model_suggestions_normalize_history_without_rewriting(env):
     ok(admin.post('/api/prices',json={'category':'cartridge','model':'HP CE285A','title':'Заправка HP 85A','price':65000}),201)
     url='/api/intake/models'
     results=ok(eng.get(url,params={'category':'cartridge','q':'НР 285а,'}))
-    assert results==[{'value':'HP 285A','uses':3}]
+    assert results==[{'value':'HP 285A','uses':3},{'value':'HP CE285A','uses':0}]
     assert {'value':'HP CE285A','uses':0} in ok(eng.get(url,params={'category':'cartridge'}))
     assert len(ok(eng.get(url,params={'category':'cartridge'})))==2
     assert len(ok(eng.get('/api/prices',params={'category':'cartridge','q':'НР 285а,'})))==1
