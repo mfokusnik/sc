@@ -77,6 +77,12 @@ jobs:
           END $check$;
           SQL
           echo 'PASS: 6861 orders, 5516 client records, 2487 cartridges, no duplicate historical wages'
+      - name: New front desk API and mobile acceptance
+        run: |
+          python -m pytest -q tests/test_frontdesk.py
+          python scripts/frontdesk_smoke.py
+        env:
+          UI_SCREENSHOTS: artifacts/ui
       - name: Compact navigation and status settings
         run: |
           python -m pytest -q tests/test_status_settings.py
@@ -136,12 +142,6 @@ jobs:
           UI_SCREENSHOTS: artifacts/ui
       - name: Organization settings regression
         run: python scripts/frontdesk_smoke.py --settings
-        env:
-          UI_SCREENSHOTS: artifacts/ui
-      - name: New front desk API and mobile acceptance
-        run: |
-          python -m pytest -q tests/test_frontdesk.py
-          python scripts/frontdesk_smoke.py
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Browser acceptance against built frontend

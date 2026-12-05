@@ -315,7 +315,8 @@ def prices(q:str='',category:str='',all:bool=False,db:Session=Depends(db_session
     def matches(p):
         hay=' '.join([p.model,p.title,*p.aliases])
         if category=='cartridge':
-            return all(word in cartridge_search_key(hay) for word in cartridge_search_key(q).split())
+            key=cartridge_search_key(hay)
+            return not any(word not in key for word in cartridge_search_key(q).split())
         return not q or q in hay.casefold()
     return [price_dict(p,u) for p in db.scalars(qry) if matches(p)][:500]
 @app.post('/api/prices',status_code=201)
