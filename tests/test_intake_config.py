@@ -53,7 +53,7 @@ def test_legacy_phone_does_not_match_unrelated_client(env):
     assert [x['id'] for x in found]==[old['client']['id']]
 
 def test_typed_fields_refills_history_search_and_documents(env):
-    make,_=env;director=make('director');eng=make('engineer');buyer=make('buyer')
+    make,_=env;director=make('forms-director');eng=make('engineer');buyer=make('buyer')
     fields=[
         {'key':'drum','label':'Фотобарабан','kind':'select','options':['Новый','Изношен'],'default_value':'Изношен','print_on_documents':True,'show_in_journal':True},
         {'key':'count','label':'Счётчик','kind':'number','required':True},
@@ -64,12 +64,12 @@ def test_typed_fields_refills_history_search_and_documents(env):
     cfg={'categories':{'cartridge':{'fields':fields},'pc':{'fields':fields}},'locations':[]}
     assert buyer.put('/api/intake-settings',json=cfg).status_code==403
     ok(director.put('/api/intake-settings',json=cfg))
-    payload={'name':'Клиент','phone':'89001234567','rows':[{'model':'HP 85A','quantity':2,'extra_fields':{'count':'12345','tags':'["Срочно","Повторно"]'}}]}
+    payload={'name':'Клиент','phone':'89001234567','rows':[{'model':'HP 85A','quantity':2,'extra_fields':{'count':'78423','tags':'["Срочно","Повторно"]'}}]}
     batch=ok(eng.post('/api/cartridge-intake',json=payload),201)
     assert len(batch['orders'])==2
     row=batch['orders'][0];url='/api/orders/'+str(row['id'])
     o=ok(eng.get(url));values={x['key']:x['value'] for x in o['intake_details']}
-    assert values['drum']=='Изношен' and values['count']=='12345' and 'test' not in values
+    assert values['drum']=='Изношен' and values['count']=='78423' and 'test' not in values
     first=ok(eng.get('/api/documents/'+str(row['document_id'])))['snapshot']
     assert first['extra_fields']==[{'label':'Фотобарабан','value':'Изношен'}]
     assert eng.post('/api/cartridge-intake',json={'name':'Клиент','phone':'89001234567','rows':[{'model':'HP 85A','extra_fields':{'count':'abc'}}]}).status_code==422
@@ -79,16 +79,16 @@ def test_typed_fields_refills_history_search_and_documents(env):
     assert {x['key']:x['value'] for x in o['intake_details']}['test']=='Да'
     assert any('extra_fields' in h['detail'] for h in o['history'])
     assert ok(eng.get('/api/documents/'+str(row['document_id'])))['snapshot']==first
-    assert row['id'] in [x['id'] for x in ok(eng.get('/api/orders?q=12345'))]
+    assert row['id'] in [x['id'] for x in ok(eng.get('/api/orders?q=78423'))]
     repair=ok(eng.post('/api/orders',json={'name':'Клиент','phone':'89001234567','category':'pc','device':'ПК','issue':'Шум','extra_fields':{'count':'2'}}),201)['order']
     assert repair['intake_details']
     cfg['categories']['cartridge']['fields']=[{**x,'active':False} if x['key']=='count' else x for x in fields]
     ok(director.put('/api/intake-settings',json=cfg))
-    assert row['id'] not in [x['id'] for x in ok(eng.get('/api/orders?q=12345'))]
-    assert any(x['key']=='count' and x['value']=='12345' for x in ok(eng.get(url))['intake_details'])
+    assert row['id'] not in [x['id'] for x in ok(eng.get('/api/orders?q=78423'))]
+    assert any(x['key']=='count' and x['value']=='78423' for x in ok(eng.get(url))['intake_details'])
 
 def test_equipment_profiles_templates_and_print_settings(env):
-    make,_=env;director=make('director');eng=make('engineer')
+    make,_=env;director=make('forms-director');eng=make('engineer')
     price=ok(director.post('/api/prices',json={'category':'other','title':'Диагностика ТВ','price':50000,'line_kind':'labor'}),201)
     cfg={'categories':{'other':{'equipment_types':[{'key':'tv','label':'Телевизор','diagnosis_price_id':price['id']}],'fields':[{'key':'diagonal','label':'Диагональ','kind':'number','equipment_types':['tv'],'required':True,'print_on_documents':True}],'templates':[{'key':'noimage','label':'Нет изображения','issue':'Нет изображения, звук есть'}]}},'locations':[],'printing':{'titles':{'intake':'Приёмный акт'},'label_width_mm':65,'label_height_mm':35,'show_kit':False}}
     ok(director.put('/api/intake-settings',json=cfg))
