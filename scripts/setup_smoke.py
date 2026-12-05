@@ -35,9 +35,10 @@ def main():
             director.get_by_role('button',name='Войти').click()
             expect(director.get_by_role('heading',name='Обзор работы')).to_be_visible()
             director.get_by_role('button',name='Меню',exact=True).click()
-            for label in ('Организация','Импорт Excel','Сотрудники'):
+            for label in ('Настройки','Организация','Импорт Excel','Сотрудники'):
                 expect(director.locator('.sidebar').get_by_text(label,exact=True)).to_have_count(0)
-            expect(director.locator('.sidebar').get_by_text('Отчёты',exact=True)).to_be_visible()
+            director.locator('.sidebar').get_by_text('Управление',exact=True).click()
+            expect(director.locator('.settings-entry').get_by_text('Отчёты',exact=True)).to_be_visible()
             assert other.request.get(origin+'/api/settings').status==403
             assert not errors,errors
         finally:browser.close()

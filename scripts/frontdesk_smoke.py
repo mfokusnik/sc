@@ -14,6 +14,16 @@ def login(page,origin,username,password):
     expect(page.locator('.main-surface')).to_be_visible()
     return page.context.request.get(origin+'/api/me').json()['csrf']
 
+
+def open_section(page,label):
+    admin={'Организация','Прайс-лист','Коммерческая политика','Сотрудники','Почта','Импорт Excel','Приёмка и хранение','Статусы заявок','Правила и архив','Правила вознаграждения'}
+    manager={'Отчёты','Ежедневная отчётность','Расчёты с сотрудниками','Доступ инженеров'}
+    if label in admin or label in manager:
+        hub='Настройки' if label in admin else 'Управление'
+        page.locator('.sidebar').get_by_text(hub,exact=True).click()
+        page.locator('.settings-entry').get_by_text(label,exact=True).click()
+    else:page.locator('.sidebar').get_by_text(label,exact=True).click()
+
 def capture(page,name):
     OUTPUT.mkdir(parents=True,exist_ok=True)
     page.screenshot(path=str(OUTPUT/(name+'.png')),animations='disabled')
@@ -112,7 +122,7 @@ def check_settings(origin):
         page.on('pageerror',lambda err:errors.append(str(err)))
         try:
             login(page,origin,'admin','test-password-123')
-            page.locator('.sidebar').get_by_text('Организация',exact=True).click()
+            open_section(page,'Организация')
             expect(page.get_by_role('heading',name='Организация',exact=True)).to_be_visible()
             name=page.get_by_role('textbox',name=re.compile('Название организации'))
             expect(name).to_be_visible()
@@ -136,7 +146,7 @@ def check_settings(origin):
             page.reload()
             expect(page.locator('.main-surface')).to_be_visible()
             page.get_by_role('button',name='Меню',exact=True).click()
-            page.locator('.sidebar').get_by_text('Организация',exact=True).click()
+            open_section(page,'Организация')
             expect(page.get_by_role('textbox',name=re.compile('Название организации'))).to_have_value('Тестовый сервис приёмки')
             assert not errors,errors
         except Exception:
@@ -239,7 +249,7 @@ def check_import_analytics(origin):
             day=(today-timedelta(days=3)).isoformat();end=(today-timedelta(days=1)).isoformat()
             ws.append(['LEG-001','Тестовый клиент','89000000123','Ноутбук','Выдано',day,end,2000,end])
             b=BytesIO();book.save(b);book.close()
-            page.locator('.sidebar').get_by_text('Импорт Excel',exact=True).click()
+            open_section(page,'Импорт Excel')
             page.get_by_role('textbox',name=re.compile('Источник базы')).fill('Тестовая CRM')
             page.locator('input[type=file]').set_input_files({'name':'old.xlsx','mimeType':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','buffer':b.getvalue()})
             page.get_by_role('button',name='Продолжить',exact=True).click()
@@ -251,7 +261,7 @@ def check_import_analytics(origin):
             page.get_by_role('button',name='Импортировать 1').click()
             page.get_by_role('dialog',name='Подтвердите действие').get_by_role('button',name='Подтвердить',exact=True).click()
             expect(page.get_by_role('heading',name='Импорт завершён')).to_be_visible()
-            page.locator('.sidebar').get_by_text('Отчёты',exact=True).click()
+            open_section(page,'Отчёты')
             expect(page.get_by_role('heading',name='Приём и выдача')).to_be_visible()
             expect(page.locator('.analytics-metric').first).to_contain_text('1')
             capture(page,'analytics-desktop')
@@ -388,7 +398,7 @@ def check_wages(origin):
             assert r.ok,r.text();return r.json()
         employee=call('/api/users',{'login':'engineer','name':'Инженер испытаний','password':'test-password-123','roles':['engineer']})
         uid=employee['id']
-        admin.locator('.sidebar').get_by_text('Расчёты с сотрудниками',exact=True).click()
+        open_section(admin,'Расчёты с сотрудниками')
         admin.get_by_role('button',name='Инженер испытаний',exact=True).click()
         panel=admin.get_by_role('dialog',name='Расчёты с сотрудником')
         panel.get_by_label('Процент от работы').fill('50')
@@ -427,7 +437,7 @@ def check_wages(origin):
             capture(admin,'staff-wages-desktop')
             capture(eng,'wages-after-payout')
             panel.get_by_role('button',name='Close').click() if panel.get_by_role('button',name='Close',exact=True).count() else panel.locator('.mantine-Drawer-close').click()
-            admin.locator('.sidebar').get_by_text('Ежедневная отчётность',exact=True).click()
+            open_section(admin,'Ежедневная отчётность')
             expect(admin.get_by_role('heading',name='Ежедневная отчётность')).to_be_visible()
             capture(admin,'daily-report')
             assert not errors,errors
@@ -453,7 +463,7 @@ def check_intake_settings(origin):
         eng=mobile.new_page()
         eng.on('pageerror',lambda err:errors.append(str(err)))
         try:
-            admin.locator('.sidebar').get_by_text('Приёмка и хранение',exact=True).click()
+            open_section(admin,'Приёмка и хранение')
             expect(admin.get_by_role('heading',name='Приёмка и хранение',exact=True)).to_be_visible()
             admin.get_by_role('textbox',name='Категория',exact=True).click()
             admin.get_by_role('option',name='Телефон',exact=True).click()
@@ -570,7 +580,7 @@ def check_intake_suggestions(origin):
                 drawer.get_by_role('button',name='Не включается',exact=True).click()
                 expect(drawer.get_by_label('Неисправность со слов клиента')).to_have_value('Не включается')
                 drawer.get_by_role('button',name='Добавить фразу',exact=True).click()
-                drawer.get_by_role('button',name='Не заряжается',exact=True).click()
+                page.locator('.quick-phrase-menu').get_by_role('button',name='Не заряжается',exact=True).click()
                 expect(drawer.get_by_label('Неисправность со слов клиента')).to_have_value('Не включается; Не заряжается')
                 model.fill('Уникальная новая модель')
                 drawer.get_by_label('Неисправность со слов клиента').click()
@@ -586,6 +596,50 @@ def check_intake_suggestions(origin):
             except Exception:
                 capture(page,'intake-suggestions-failure-'+('mobile' if mobile else 'desktop'));raise
             finally:ctx.close()
+        browser.close()
+
+
+def check_navigation(origin):
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None),args=['--no-sandbox'])
+        desktop=browser.new_context(viewport={'width':1440,'height':900});page=desktop.new_page();errors=[]
+        page.on('pageerror',lambda e:errors.append(str(e)))
+        csrf=login(page,origin,'admin','test-password-123')
+        r=desktop.request.post(origin+'/api/users',headers={'X-CSRF-Token':csrf},data={'login':'director','name':'Руководитель','password':'test-password-123','roles':['director']})
+        assert r.ok,r.text()
+        for label in ('Организация','Импорт Excel','Сотрудники','Мои ремонты','Принятые мной','Прайс-лист'):
+            expect(page.locator('.sidebar').get_by_text(label,exact=True)).to_have_count(0)
+        expect(page.locator('.sidebar').get_by_text('Настройки',exact=True)).to_be_visible()
+        page.locator('.sidebar').get_by_text('Настройки',exact=True).click()
+        expect(page.get_by_role('heading',name='Настройки',exact=True)).to_be_visible()
+        capture(page,'settings-center-desktop')
+        page.get_by_label('Поиск раздела').fill('статус')
+        expect(page.locator('.settings-entry').get_by_text('Статусы заявок',exact=True)).to_be_visible()
+        page.locator('.settings-entry').get_by_text('Статусы заявок',exact=True).click()
+        page.get_by_label('Название: Принято',exact=True).fill('Новый ремонт')
+        page.get_by_role('button',name='Сохранить',exact=True).click()
+        for _ in range(50):
+            if desktop.request.get(origin+'/api/meta').json()['statuses']['received']=='Новый ремонт':break
+            page.wait_for_timeout(100)
+        else:raise AssertionError('Status label not saved')
+        page.get_by_role('button',name='Настройки',exact=True).click()
+        expect(page.get_by_role('heading',name='Настройки',exact=True)).to_be_visible()
+        page.locator('.sidebar').get_by_text('Заявки',exact=True).click()
+        expect(page.get_by_text('Новый ремонт',exact=True)).to_be_visible()
+        page.get_by_text('Мои ремонты',exact=True).click()
+        expect(page.get_by_role('heading',name='Заявки',exact=True)).to_be_visible()
+        capture(page,'journal-views-desktop')
+        mobile=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True,device_scale_factor=1);director=mobile.new_page()
+        director.on('pageerror',lambda e:errors.append(str(e)))
+        login(director,origin,'director','test-password-123')
+        director.get_by_role('button',name='Меню',exact=True).click()
+        expect(director.locator('.sidebar').get_by_text('Настройки',exact=True)).to_have_count(0)
+        director.locator('.sidebar').get_by_text('Управление',exact=True).click()
+        expect(director.locator('.settings-entry').get_by_text('Отчёты',exact=True)).to_be_visible()
+        expect(director.locator('.settings-entry').get_by_text('Прайс-лист',exact=True)).to_be_visible()
+        expect(director.locator('.settings-entry').get_by_text('Импорт Excel',exact=True)).to_have_count(0)
+        fits(director);capture(director,'management-center-mobile')
+        assert not errors,errors
         browser.close()
 
 def main():
@@ -606,7 +660,10 @@ def main():
                         break
                     except OSError:time.sleep(.1)
                 else:raise RuntimeError('Server did not start')
-                if '--intake-suggestions' in sys.argv:
+                if '--navigation' in sys.argv:
+                    check_navigation(origin)
+                    print('PASS: compact navigation, searchable settings, status labels and role separation')
+                elif '--intake-suggestions' in sys.argv:
                     check_intake_suggestions(origin)
                     print('PASS: historical models, editable quick phrases, repeated intake, mobile and desktop')
                 elif '--archive-dialog' in sys.argv:

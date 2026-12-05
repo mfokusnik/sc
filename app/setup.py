@@ -63,6 +63,10 @@ def setup_create(body:SetupIn,response:Response,db:Session=Depends(db_session)):
     u=create_initial_admin(db,body)
     from .starter_prices import seed_prices
     seed_prices(db)
+    from .domain import org
+    settings_row=org(db)
+    settings_row.wage_trigger='paid'
+    settings_row.wage_default_percent=50
     token,session=new_session(db,u,settings.session_hours)
     db.commit()
     response.set_cookie(COOKIE,token,httponly=True,secure=settings.cookie_secure,samesite='strict',max_age=settings.session_hours*3600,path='/')

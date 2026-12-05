@@ -8,6 +8,16 @@ from PIL import Image
 from review_data import seed_review_data
 ROOT=Path(__file__).resolve().parents[1]
 
+
+def open_section(page,label):
+    admin={'Организация','Прайс-лист','Коммерческая политика','Сотрудники','Почта','Импорт Excel','Приёмка и хранение','Статусы заявок','Правила и архив','Правила вознаграждения'}
+    manager={'Отчёты','Ежедневная отчётность','Расчёты с сотрудниками','Доступ инженеров'}
+    if label in admin or label in manager:
+        hub='Настройки' if label in admin else 'Управление'
+        page.locator('.sidebar').get_by_text(hub,exact=True).click()
+        page.locator('.settings-entry').get_by_text(label,exact=True).click()
+    else:page.locator('.sidebar').get_by_text(label,exact=True).click()
+
 def main():
     if not (ROOT/'app/ui/index.html').is_file():
         raise SystemExit('Build React first (see README); app/ui/index.html is absent')
@@ -151,7 +161,7 @@ def main():
                         page.get_by_role('button',name='Закрыть',exact=True).click()
                         views=[('Обзор','overview','Последние заявки'),('Клиенты','clients','Демо · Алексей'),('Закупки','parts','Разъём питания'),('Прайс-лист','pricing','Заправка картриджа'),('Коммерческая политика','rules','Комплект с бумагой'),('Отчёты','reports','Распределение заявок'),('Организация','settings','Реквизиты организации'),('Сотрудники','users','Закупщик')]
                         for label,filename,loaded in views:
-                            page.locator('.sidebar').get_by_text(label,exact=True).click()
+                            open_section(page,label)
                             if label=='Закупки':
                                 page.get_by_label('Состояние закупки').click();page.get_by_role('option',name='Все',exact=True).click()
                             expect(page.get_by_role('heading',name='Обзор работы' if label=='Обзор' else label,exact=True)).to_be_visible()

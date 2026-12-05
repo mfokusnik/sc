@@ -55,3 +55,5 @@ def test_first_setup_single_use_and_existing_accounts(env):
     r=c.post('/api/login',json={'login':login,'password':payload['password']})
     assert r.status_code==200,r.text
     assert 'settings' in c.get('/api/me').json()['permissions']
+    policy=c.get('/api/wage-policy').json()
+    assert policy['trigger']=='paid' and policy['default_percent']==50

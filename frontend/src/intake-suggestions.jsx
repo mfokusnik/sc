@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {Autocomplete,Box,Button,Group,Loader,Stack,Text,Textarea,UnstyledButton} from '@mantine/core';
+import {Autocomplete,Box,Button,Group,Loader,Popover,ScrollArea,Stack,Text,TextInput,Textarea,UnstyledButton} from '@mantine/core';
 import {useDebouncedValue} from '@mantine/hooks';
 import {useQuery} from '@tanstack/react-query';
 import {IconDeviceLaptop,IconChevronDown} from '@tabler/icons-react';
@@ -20,15 +20,17 @@ export function useIntakePhrases(category,device,defaults){
 }
 
 export function QuickText({label,value,onChange,phrases=[],required=false,error,minRows=1,maxLength=2000}){
- const [expanded,E]=useState(false);
- const filled=!!value.trim();
- const existing=new Set(value.split(';').map(x=>x.trim().toLocaleLowerCase()));
+ const [expanded,E]=useState(false),[search,S]=useState('');
+ const filled=!!value.trim(),existing=new Set(value.split(';').map(x=>x.trim().toLocaleLowerCase()));
  const shown=phrases.filter(x=>x.trim()&&!existing.has(x.trim().toLocaleLowerCase()));
- const visible=expanded?shown:shown.slice(0,3);
- const pick=x=>{const next=filled?value.trimEnd().replace(/;\s*$/,'')+'; '+x:x;if(next.length<=maxLength){onChange(next);E(false)}};
- // A second phrase appends only after an explicit click; never replace a draft.
+ const visible=shown.slice(0,3);
+ const matching=shown.filter(x=>x.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+ const pick=x=>{const next=filled?value.trimEnd().replace(/;\s*$/,'')+'; '+x:x;if(next.length<=maxLength){onChange(next);E(false);S('')}};
  return <Stack gap={5}><Textarea label={label} aria-label={label} required={required} autosize minRows={minRows} maxLength={maxLength} value={value} error={error} onChange={e=>onChange(e.currentTarget.value)}/>
- {filled&&!expanded&&shown.length>0&&<Group gap={0}><Button type="button" size="compact-xs" variant="subtle" color="gray" onClick={()=>E(true)}>Добавить фразу</Button></Group>}{(!filled||expanded)&&visible.length>0&&<Group gap={5} className="intake-quick-phrases" aria-label={'Быстрый ввод: '+label}>{visible.map(x=><Button key={x} size="compact-sm" type="button" variant="default" onClick={()=>pick(x)}>{x}</Button>)}{(shown.length>3||expanded)&&<Button type="button" size="compact-sm" variant="subtle" color="gray" rightSection={<IconChevronDown size={12}/>} onClick={()=>E(!expanded)}>{expanded?'Свернуть':'Ещё'}</Button>}</Group>}</Stack>;
+ {shown.length>0&&<Group gap={5} className="intake-quick-phrases" aria-label={'Быстрый ввод: '+label}>
+ {!filled&&visible.map(x=><Button key={x} size="compact-sm" type="button" variant="default" onClick={()=>pick(x)}>{x}</Button>)}
+ {(filled||shown.length>3)&&<Popover opened={expanded} onChange={v=>{E(v);if(!v)S('')}} position="bottom-start" width={300} withinPortal zIndex={1000} shadow="md" trapFocus><Popover.Target><Button type="button" size="compact-sm" variant="subtle" color="gray" rightSection={<IconChevronDown size={12}/>} onClick={()=>E(v=>!v)}>{filled?'Добавить фразу':'Ещё'}</Button></Popover.Target><Popover.Dropdown className="quick-phrase-menu"><Stack gap={6}><TextInput data-autofocus aria-label={'Поиск фразы: '+label} placeholder="Найти фразу" value={search} onChange={e=>S(e.currentTarget.value)}/><ScrollArea.Autosize mah={230}><Stack gap={2}>{matching.map(x=><UnstyledButton key={x} type="button" className="quick-phrase-option" onClick={()=>pick(x)}>{x}</UnstyledButton>)}{!matching.length&&<Text size="sm" c="dimmed" p="xs">Нет совпадений</Text>}</Stack></ScrollArea.Autosize></Stack></Popover.Dropdown></Popover>}
+ </Group>}</Stack>;
 }
 
 export function RecentClientDevices({clientId,meta,onSelect}){

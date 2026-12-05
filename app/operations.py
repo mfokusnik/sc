@@ -125,12 +125,20 @@ class WageRule(Strict):
         if self.mode in ('none','inherit') and self.value:raise ValueError('Для этого режима сумма не нужна')
         return self
 class WagePolicy(Strict):
+    trigger:Literal['paid_issued','paid','completed']|None=None
+    default_percent:int|None=Field(default=None,ge=0,le=100)
     rules:dict[str,WageRule]=Field(default_factory=dict,max_length=7)
 @router.get('/api/wage-policy')
 def wage_get(db:Session=Depends(db_session),u=Depends(require('wages'))):
-    return org(db).wage_rules
+    o=org(db)
+    return {'rules':o.wage_rules,'trigger':o.wage_trigger,'default_percent':o.wage_default_percent}
 @router.put('/api/wage-policy')
 def wage_put(body:WagePolicy,db:Session=Depends(db_session),u=Depends(require('wages'))):
     if set(body.rules)-set(CATEGORIES):raise HTTPException(422,'Неизвестная категория')
-    o=lock_org(db);o.wage_rules={k:v.model_dump() for k,v in body.rules.items()}
-    event(db,u,'wage.policy','wage',0);db.commit();return o.wage_rules
+    o=lock_org(db)
+    before={'rules':o.wage_rules,'trigger':o.wage_trigger,'default_percent':o.wage_default_percent}
+    o.wage_rules={k:v.model_dump() for k,v in body.rules.items()}
+    if body.trigger is not None:o.wage_trigger=body.trigger
+    if 'default_percent' in body.model_fields_set:o.wage_default_percent=body.default_percent
+    after={'rules':o.wage_rules,'trigger':o.wage_trigger,'default_percent':o.wage_default_percent}
+    event(db,u,'wage.policy','wage',0,{'before':before,'after':after});db.commit();return after

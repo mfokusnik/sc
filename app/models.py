@@ -50,6 +50,7 @@ class Order(Base):
     diagnosis_price_id: Mapped[int|None] = mapped_column(ForeignKey('price_items.id'),nullable=True)
     diagnosis_title: Mapped[str] = mapped_column(String(200),default='')
     callback_on: Mapped[date|None] = mapped_column(Date,nullable=True,index=True)
+    wage_trigger: Mapped[str|None] = mapped_column(String(20),nullable=True)
     ready_since: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
     diagnosis_fee: Mapped[int] = mapped_column(BigInteger, default=0)
     diagnosis_conditional: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -157,9 +158,12 @@ class Organization(Base):
     next_sequence: Mapped[int] = mapped_column(Integer,default=1)
     unclaimed_days: Mapped[int] = mapped_column(Integer,default=180)
     callback_days: Mapped[int] = mapped_column(Integer,default=1)
+    status_labels: Mapped[dict] = mapped_column(JSON,default=dict)
     intake_policy: Mapped[dict] = mapped_column(JSON,default=dict)
     storage_locations: Mapped[list] = mapped_column(JSON,default=list)
     review_rules: Mapped[list] = mapped_column(JSON,default=list)
+    wage_trigger: Mapped[str] = mapped_column(String(20),default='paid_issued',server_default='paid_issued')
+    wage_default_percent: Mapped[int|None] = mapped_column(Integer,nullable=True)
     wage_rules: Mapped[dict] = mapped_column(JSON,default=dict)
 
 class Document(Base):
@@ -287,6 +291,7 @@ class WageEntry(Base):
     percent: Mapped[int|None] = mapped_column(Integer,nullable=True)
     note: Mapped[str] = mapped_column(Text,default='')
     breakdown: Mapped[list|None] = mapped_column(JSON,nullable=True)
+    trigger: Mapped[str|None] = mapped_column(String(20),nullable=True)
     reverses_id: Mapped[int|None] = mapped_column(ForeignKey('wage_entries.id'),nullable=True,unique=True)
     request_key: Mapped[str|None] = mapped_column(String(36),nullable=True,unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime,default=now,index=True)

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .db import db_session
 from .models import User,Client,Order,OrderLine,LegacyImport,now
 from .security import require
-from .domain import phone_key,org,event,STATUSES
+from .domain import phone_key,org,event,STATUSES,status_labels
 from .legacy_import import digest,norm,money
 from .schemas import Strict
 router=APIRouter(prefix='/api/import/service-desk')
@@ -106,7 +106,7 @@ def describe(db,rows):
         ids=[u.id for u in existing if person_key(u.name)==k and 'engineer' in u.roles]
         matches[k]=str(ids[0]) if len(ids)==1 else 'new'
     raw_counts=Counter(v for r in rows for v in r[9:11] if v)
-    return {'count':len(rows),'statuses':dict(Counter(r[8] for r in rows)),'defaults':DEFAULT,'status_options':STATUSES,
+    return {'count':len(rows),'statuses':dict(Counter(r[8] for r in rows)),'defaults':DEFAULT,'status_options':status_labels(db),
         'staff_values':[{'raw':v,'count':n,'suggested':suggest(v)} for v,n in sorted(raw_counts.items())],
         'people':options,'accounts':matches,'existing':[{'value':str(u.id),'label':u.name+' · '+u.login} for u in existing if 'engineer' in u.roles]}
 @router.post('/inspect')

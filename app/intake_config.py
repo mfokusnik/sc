@@ -10,7 +10,7 @@ from .domain import CATEGORIES,org,get,event,touch,check_version,lines
 from .security import require
 from .schemas import Strict,Version
 from .operations import lock_org
-from .intake_suggestions import phrases_for
+from .intake_suggestions import phrases_for,DEFAULTS
 
 router=APIRouter()
 class ExtraField(Strict):
@@ -74,7 +74,7 @@ def extra_details(policy,values):
 @router.get('/api/intake-settings')
 def settings_get(db:Session=Depends(db_session),u=Depends(require('settings'))):
     o=org(db)
-    return {'categories':o.intake_policy,'locations':o.storage_locations}
+    return {'categories':o.intake_policy,'locations':o.storage_locations,'phrase_defaults':{k:phrases_for(k,{}) for k in CATEGORIES}}
 @router.put('/api/intake-settings')
 def settings_put(body:IntakePolicy,db:Session=Depends(db_session),u=Depends(require('settings'))):
     if set(body.categories)-set(CATEGORIES):raise HTTPException(422,'Неизвестная категория')

@@ -39,6 +39,9 @@ def check_version(obj,version):
 def touch(order): order.updated_at=now(); order.version+=1
 
 def org(db): return get(db,Organization,1)
+def status_labels(db):
+    custom=org(db).status_labels or {}
+    return {k:custom.get(k,v) for k,v in STATUSES.items()}
 def business_date(db): return datetime.now(timezone.utc).astimezone(ZoneInfo(org(db).timezone)).date().isoformat()
 def order_number(o):return f'{o.series}-{o.sequence:06d}' if o.series and o.sequence else f'{o.id:06d}'
 def lines(db,oid): return list(db.scalars(select(OrderLine).where(OrderLine.order_id==oid).order_by(OrderLine.id)))

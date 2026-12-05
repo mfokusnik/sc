@@ -30,17 +30,32 @@ def active_accrual(db,oid):
     return db.scalar(select(WageEntry).where(WageEntry.order_id==oid,WageEntry.kind=='accrual',WageEntry.id.not_in(reversed_ids)).order_by(WageEntry.id.desc()).limit(1))
 
 def accrue_on_close(db,actor,o):
-    if o.status!='issued' or not o.paid_at or not o.assignee_id or active_accrual(db,o.id) or o.attributes.get('legacy_no_accrual'):return
+    if o.status not in ('ready','issued') or o.attributes.get('legacy_no_accrual'):return
+    settings=org(db)
+    if not o.wage_trigger:o.wage_trigger=settings.wage_trigger
+    trigger=o.wage_trigger
+    if trigger=='paid_issued' and (o.status!='issued' or not o.paid_at):return
+    if trigger=='paid' and not o.paid_at:return
+    if active_accrual(db,o.id):return
+    # A corrected payment may restore the original award, not use today's rate.
+    previous=db.scalar(select(WageEntry).where(WageEntry.order_id==o.id,WageEntry.kind=='accrual').order_by(WageEntry.id.desc()).limit(1))
+    if previous:
+        lock_user(db,previous.user_id)
+        if active_accrual(db,o.id):return
+        db.add(WageEntry(user_id=previous.user_id,actor_id=actor.id,order_id=o.id,kind='accrual',amount=previous.amount,basis=previous.basis,percent=previous.percent,breakdown=previous.breakdown,trigger=previous.trigger or 'paid_issued',note='Восстановление первоначального начисления'))
+        event(db,actor,'wage.accrued','wage',previous.user_id,{'order_id':o.id});return
+    if not o.assignee_id:return
     employee=lock_user(db,o.assignee_id)
     if not employee:return
-    policy=org(db).wage_rules.get(o.category,{})
+    if active_accrual(db,o.id):return
+    policy=settings.wage_rules.get(o.category,{})
     basis=0;amount=0;breakdown=[];rates=set()
     for x in lines(db,o.id):
         if x.line_kind!='labor':continue
         net=x.qty*x.unit_price-x.discount
         p=db.get(PriceItem,x.price_item_id) if x.price_item_id else None
         mode,value=(p.wage_mode,p.wage_value) if p and p.wage_mode!='inherit' else (policy.get('mode','inherit'),policy.get('value',0))
-        if mode=='inherit':mode,value='percent',employee.commission_percent
+        if mode=='inherit':mode,value='percent',employee.commission_percent if employee.commission_percent is not None else settings.wage_default_percent
         if value is None or mode=='none' or net<=0:continue
         accrued=(net*value+50)//100 if mode=='percent' else x.qty*value
         basis+=net;amount+=accrued;rates.add((mode,value))
@@ -51,25 +66,25 @@ def accrue_on_close(db,actor,o):
     if rate is not None:
         amount=(basis*rate+50)//100
         breakdown[-1]['amount']+=amount-sum(r['amount'] for r in breakdown)
-    db.add(WageEntry(user_id=employee.id,actor_id=actor.id,order_id=o.id,kind='accrual',amount=amount,basis=basis,percent=rate,breakdown=breakdown))
+    db.add(WageEntry(user_id=employee.id,actor_id=actor.id,order_id=o.id,kind='accrual',amount=amount,basis=basis,percent=rate,breakdown=breakdown,trigger=trigger))
     # Audit events visible to order staff must not expose wage details.
     event(db,actor,'wage.accrued','wage',employee.id,{'order_id':o.id})
 
 def reverse_accrual(db,actor,o):
     a=active_accrual(db,o.id)
-    if not a:return
+    if not a or (a.trigger or 'paid_issued')=='completed':return
     lock_user(db,a.user_id)
-    db.add(WageEntry(user_id=a.user_id,actor_id=actor.id,order_id=o.id,kind='reversal',amount=-a.amount,basis=a.basis,percent=a.percent,breakdown=a.breakdown,reverses_id=a.id,note='Исправление отметки оплаты'))
+    db.add(WageEntry(user_id=a.user_id,actor_id=actor.id,order_id=o.id,kind='reversal',amount=-a.amount,basis=a.basis,percent=a.percent,breakdown=a.breakdown,trigger=a.trigger or 'paid_issued',reverses_id=a.id,note='Исправление отметки оплаты'))
     event(db,actor,'wage.reversed','wage',a.user_id,{'order_id':o.id})
 
 def entry_dict(e):
-    return fields(e,'id','user_id','order_id','kind','amount','basis','percent','note','created_at','reverses_id','breakdown')
+    return fields(e,'id','user_id','order_id','kind','amount','basis','percent','note','created_at','reverses_id','breakdown','trigger')
 def request_dict(r):
     return fields(r,'id','user_id','amount','note','state','created_at','decided_at','entry_id')
 def account(db,u):
     counts=dict(db.execute(select(Order.status,func.count(Order.id)).where(Order.assignee_id==u.id).group_by(Order.status)).all())
     accepted=db.scalar(select(func.count(Order.id)).where(Order.created_by==u.id))
-    return {**fields(u,'id','name','active','commission_percent'),'balance':balance(db,u.id),'assigned':counts,'accepted':accepted}
+    return {**fields(u,'id','name','active','commission_percent'),'default_percent':org(db).wage_default_percent,'effective_percent':u.commission_percent if u.commission_percent is not None else org(db).wage_default_percent,'balance':balance(db,u.id),'assigned':counts,'accepted':accepted}
 
 @router.get('/api/wages/mine')
 def mine(offset:int=0,db:Session=Depends(db_session),u=Depends(require('own_wages'))):

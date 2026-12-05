@@ -33,7 +33,7 @@ from .operations import router as operations_router, assign_number, archive_filt
 
 from .intake_config import router as intake_config_router, public_policy, extra_details, validate_location, release_storage
 
-app=FastAPI(title='Мастерская / Service Center',version='0.4.18',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Мастерская / Service Center',version='0.4.19',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
 app.include_router(import_router)
 app.include_router(analytics_router)
@@ -49,6 +49,8 @@ app.include_router(operations_router)
 app.include_router(intake_config_router)
 from .intake_suggestions import router as intake_suggestions_router
 app.include_router(intake_suggestions_router)
+from .status_settings import router as status_settings_router
+app.include_router(status_settings_router)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'
@@ -114,7 +116,7 @@ def logout(request:Request,response:Response,db:Session=Depends(db_session),u=De
     db.execute(delete(LoginSession).where(LoginSession.token_hash==sha(request.cookies[COOKIE]))); db.commit(); response.delete_cookie(COOKIE,path='/'); return {'ok':True}
 @app.get('/api/meta')
 def meta(db:Session=Depends(db_session),u=Depends(current)):
-    o=org(db); return {'categories':CATEGORIES,'statuses':STATUSES,'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name,'timezone':o.timezone,'today':business_date(db),'intake_policy':public_policy(db),'storage_locations':o.storage_locations}
+    o=org(db); return {'categories':CATEGORIES,'statuses':status_labels(db),'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name,'timezone':o.timezone,'today':business_date(db),'intake_policy':public_policy(db),'storage_locations':o.storage_locations}
 def text_matches(column, q):
     return func.lower(column).contains(q.lower(), autoescape=True)
 
@@ -256,7 +258,7 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
                 resolve_superseded(db,u,o,p,'Ремонт закрыт')
         if 'assignee_id' in changes and o.assignee_id:
             notify_staff(db,u,{o.assignee_id},o,'order_assigned','Назначен ремонт: '+o.device)
-        if 'status' in changes and o.status=='issued':accrue_on_close(db,u,o)
+        if ('status' in changes or 'assignee_id' in changes and o.status=='ready' and o.wage_trigger) and o.status in ('ready','issued'):accrue_on_close(db,u,o)
         touch(o); event(db,u,'order.updated','order',oid,changes); db.commit()
     return order_dict(db,o,u,True)
 @app.patch('/api/orders/{oid}/warranty-decision')
@@ -285,7 +287,7 @@ def confirm_payment(oid:int,body:s.PaymentIn,db:Session=Depends(db_session),u=De
         amount=total_for(lines(db,oid))
         if amount<=0: raise HTTPException(422,'Нет суммы к оплате')
         o.paid_at=now(); o.paid_by=u.id; o.paid_total=amount
-        if o.status=='issued':accrue_on_close(db,u,o)
+        if o.status in ('ready','issued'):accrue_on_close(db,u,o)
     else:
         reverse_accrual(db,u,o);o.paid_at=None; o.paid_by=None; o.paid_total=None
     touch(o); event(db,u,'payment.confirmed' if body.paid else 'payment.corrected','order',oid,{'previous_total':previous,'paid_total':o.paid_total}); db.commit()
