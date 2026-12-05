@@ -6,7 +6,7 @@ import {api} from './api.js';
 import {useAction} from './shared.jsx';
 
 export const routeNames={overview:'Обзор',orders:'Заявки',clients:'Клиенты',showcase:'Витрина',sales:'Продажи',parts:'Закупки','my-wages':'Мои начисления'};
-const tabs={work:'Работа',lines:'Смета',parts:'Запчасти',docs:'Документы',history:'История'};
+const tabs={work:'Работа',lines:'Смета',parts:'Запчасти',docs:'Документы',history:'История',discussion:'Обсуждение'};
 const columns={id:'Номер',device:'Оборудование / неисправность','client.name':'Клиент',status:'Статус',total:'Сумма',created_at:'Принято'};
 const assignments={all:'Все заявки',mine:'Мои ремонты',accepted:'Принятые мной',unassigned:'Без исполнителя'};
 const categories={all:'Все работы',repair:'Ремонт техники',cartridge:'Картриджи'};
