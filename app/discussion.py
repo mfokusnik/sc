@@ -53,7 +53,8 @@ def allowed_staff(u,p):
 def subscribed(db,o,p,u):
     item=db.get(DiscussionSubscription,(u.id,scope_key(o.id,p.id if p else None)))
     if item:return item.enabled
-    return u.id in {o.created_by,o.assignee_id,*([p.created_by] if p else [])}
+    if u.id in {o.created_by,o.assignee_id,*([p.created_by] if p else [])}:return True
+    return db.scalar(select(OrderComment.id).where(OrderComment.order_id==o.id,OrderComment.part_id==(p.id if p else None),OrderComment.author_id==u.id).limit(1)) is not None
 
 def order_comment(db,oid,cid,pid=None):
     row=db.get(OrderComment,cid)
@@ -90,7 +91,8 @@ def send_notifications(db,o,u,row,previous=(),parent=None,p=None,new=False):
     if new:
         key=scope_key(o.id,row.part_id)
         subs={x.user_id:x.enabled for x in db.scalars(select(DiscussionSubscription).where(DiscussionSubscription.scope==key))}
-        for uid in {o.created_by,o.assignee_id,*([p.created_by] if p else []),*subs} - {None}:
+        authors=set(db.scalars(select(OrderComment.author_id).where(OrderComment.order_id==o.id,OrderComment.part_id==row.part_id).distinct()))
+        for uid in {o.created_by,o.assignee_id,*([p.created_by] if p else []),*subs,*authors} - {None}:
             if subs.get(uid,True):recipients.setdefault(uid,'comment_new')
     for uid,kind in recipients.items():
         target=db.get(User,uid)
@@ -105,10 +107,13 @@ def serialize(db,rows,u):
     authors={r.author_id for r in rows}|{r.author_id for r in parents.values()}
     names={x.id:x.name for x in db.scalars(select(User).where(User.id.in_(authors)))}
     reactions={}
-    for reaction in db.scalars(select(CommentReaction).where(CommentReaction.comment_id.in_([r.id for r in rows]))):
+    reaction_rows=list(db.scalars(select(CommentReaction).where(CommentReaction.comment_id.in_([r.id for r in rows]))))
+    missing={r.user_id for r in reaction_rows}-set(names)
+    if missing:names.update({x.id:x.name for x in db.scalars(select(User).where(User.id.in_(missing)))})
+    for reaction in reaction_rows:
         values=reactions.setdefault(reaction.comment_id,{})
-        item=values.setdefault(reaction.reaction,{'kind':reaction.reaction,'count':0,'mine':False})
-        item['count']+=1;item['mine']=item['mine'] or reaction.user_id==u.id
+        item=values.setdefault(reaction.reaction,{'kind':reaction.reaction,'count':0,'mine':False,'staff':[]})
+        item['count']+=1;item['mine']=item['mine'] or reaction.user_id==u.id;item['staff'].append(names.get(reaction.user_id,'Сотрудник'))
     result=[]
     for r in rows:
         parent=parents.get(r.reply_to_id)
@@ -159,7 +164,7 @@ def discussion(oid:int,before:int=0,focus:int=0,limit:int=50,part_id:int|None=No
     more=len(rows)>limit;rows=rows[:limit]
     cursor=rows[-1].id if more else None
     pinned=[] if before else list(db.scalars(select(OrderComment).where(OrderComment.order_id==oid,OrderComment.part_id==part_id,OrderComment.pinned==True,OrderComment.deleted_at.is_(None)).order_by(OrderComment.id.desc()).limit(50)))
-    if focus and not before and not any(x.id==focus for x in rows):
+    if focus and not before and not q.strip() and not any(x.id==focus for x in rows):
         item=db.get(OrderComment,focus)
         if item and item.order_id==oid and item.part_id==part_id:rows.append(item)
     return {'items':serialize(db,sorted(rows,key=lambda r:r.id,reverse=True),u),'pinned':serialize(db,pinned,u),'next_before':cursor,'subscribed':subscribed(db,o,p,u),'unread':db.scalar(select(func.count()).select_from(StaffNotification).where(StaffNotification.recipient_id==u.id,StaffNotification.order_id==oid,StaffNotification.part_id==part_id,StaffNotification.comment_id.is_not(None),StaffNotification.read_at.is_(None))) or 0}
