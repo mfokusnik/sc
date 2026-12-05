@@ -50,6 +50,8 @@ app.include_router(operations_router)
 app.include_router(intake_config_router)
 from .intake_suggestions import router as intake_suggestions_router
 app.include_router(intake_suggestions_router)
+from .label_reader import router as label_reader_router
+app.include_router(label_reader_router)
 from .status_settings import router as status_settings_router
 app.include_router(status_settings_router)
 from .personal_workspace import router as personal_workspace_router

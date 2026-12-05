@@ -14,7 +14,10 @@ services:
       timeout: 5s
       retries: 15
   web:
-    build: .
+    build:
+      context: .
+      args:
+        SC_WITH_OCR: ${SC_WITH_OCR:-1}
     restart: unless-stopped
     ports:
       - "${BIND_HOST:-0.0.0.0}:${APP_PORT:-9232}:9232"
