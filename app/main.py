@@ -32,7 +32,7 @@ from .legacy_sd import router as legacy_sd_router
 from .access import router as access_router, email_valid, invalidate
 from .operations import router as operations_router, assign_number, archive_filters, queue_filters, WageRule
 
-from .intake_config import router as intake_config_router, public_policy, extra_details, validate_location, release_storage
+from .intake_config import router as intake_config_router, public_policy, extra_details, extra_search, validate_location, release_storage
 
 app=FastAPI(title='Мастерская / Service Center',version='1.0.1',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
@@ -172,7 +172,7 @@ def client_history(cid:int,limit:int=50,offset:int=0,db:Session=Depends(db_sessi
 def order_search_filters(q: str):
     q=q.strip()[:100]
     if not q: return []
-    conditions=[text_matches(Order.device,q),text_matches(Order.issue,q),text_matches(Client.name,q),serial_matches(q),text_matches(Order.attributes['legacy_number'].as_string(),q.lstrip('#'))]
+    conditions=[text_matches(Order.device,q),text_matches(Order.issue,q),text_matches(Client.name,q),serial_matches(q),text_matches(Order.attributes['custom_search'].as_string(),q),text_matches(Order.attributes['legacy_number'].as_string(),q.lstrip('#'))]
     key=search_phone(q)
     if key: conditions.extend([Client.phone_key.contains(key,autoescape=True),Client.id.in_(select(Order.client_id).where(text_matches(Order.attributes['legacy_phones'].as_string(),key)))])
     if re.fullmatch(r'[A-Za-z0-9]+-\d{1,9}',q.lstrip('#')):
@@ -247,7 +247,7 @@ def intake(body:s.Intake,db:Session=Depends(db_session),u=Depends(require('intak
     validate_location(db,body.storage_key)
     details=extra_details(policy,body.extra_fields)
     c=resolve_intake_client(db,body.client_id,body.name,body.phone)
-    o=Order(client_id=c.id,created_by=u.id,category=body.category,device=body.device,issue=body.issue,kit=body.kit,condition=body.condition,attributes=body.attributes,diagnosis_fee=body.diagnosis_fee if body.diagnosis_fee is not None else policy['diagnosis_fee'],diagnosis_conditional=body.diagnosis_conditional if body.diagnosis_conditional is not None else policy['diagnosis_conditional'],storage_key=body.storage_key,intake_details=details,diagnosis_price_id=policy['diagnosis_price_id'],diagnosis_title=policy['diagnosis_title'])
+    o=Order(client_id=c.id,created_by=u.id,category=body.category,device=body.device,issue=body.issue,kit=body.kit,condition=body.condition,attributes={**body.attributes,'custom_search':extra_search(policy,details)},diagnosis_fee=body.diagnosis_fee if body.diagnosis_fee is not None else policy['diagnosis_fee'],diagnosis_conditional=body.diagnosis_conditional if body.diagnosis_conditional is not None else policy['diagnosis_conditional'],storage_key=body.storage_key,intake_details=details,diagnosis_price_id=policy['diagnosis_price_id'],diagnosis_title=policy['diagnosis_title'])
     if source:
         o.return_order_id=source.id; o.return_evidence=evidence; o.warranty_decision='pending'
     assign_number(db,o);db.add(o); db.flush(); event(db,u,'order.created','order',o.id)
