@@ -6,11 +6,11 @@ RUN if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm inst
 COPY frontend/ .
 RUN npm run build
 
-FROM python:3.13-slim
+FROM python:3.13-slim-trixie
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 ARG SC_WITH_OCR=1
-RUN if [ "$SC_WITH_OCR" = 1 ]; then apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus fonts-dejavu-core && rm -rf /var/lib/apt/lists/*; fi
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client-17 && if [ "$SC_WITH_OCR" = 1 ]; then apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus fonts-dejavu-core; fi && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && if [ "$SC_WITH_OCR" = 1 ]; then pip install --no-cache-dir --only-binary=:all: zxing-cpp==3.0.0; fi && useradd --create-home --uid 10001 appuser
 COPY app app
