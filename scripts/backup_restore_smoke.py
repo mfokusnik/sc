@@ -29,6 +29,7 @@ def main():
     created=False
     with TemporaryDirectory(prefix='sc-backup-ci-') as directory:
         baseline=fingerprint('service')
+        source_revision=compose('psql','-U','service','-d','service','-X','-At','-v','ON_ERROR_STOP=1','-c','SELECT version_num FROM alembic_version',capture_output=True,text=True).stdout.strip()
         if not baseline or 'orders|0|' in baseline:
             raise RuntimeError('Expected seeded source database')
         # The host CLI remains supported. Also exercise the administrator download
@@ -58,7 +59,7 @@ def main():
                 raise RuntimeError('Restored core table fingerprints differ')
             revision=compose('psql','-U','service','-d',target,'-X','-At','-v','ON_ERROR_STOP=1',
                              '-c','SELECT version_num FROM alembic_version',capture_output=True,text=True).stdout.strip()
-            if revision!='0016':
+            if not source_revision or revision!=source_revision:
                 raise RuntimeError('Unexpected restored schema revision')
             print('PASS: database backup and isolated restore; core table fingerprints match')
         finally:
