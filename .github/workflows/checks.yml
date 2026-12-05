@@ -34,6 +34,7 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - name: Fresh database and backend regression
         run: |
+          python -m compileall -q app migrations scripts tests
           export DATABASE_URL=sqlite:///./ci-test.db
           alembic upgrade head
           python -m app.bootstrap

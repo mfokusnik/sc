@@ -74,7 +74,8 @@ def phrases(category:str,device:str=Query(default='',max_length=240),db:Session=
     counts={k:Counter() for k in FIELDS}
     rows=db.execute(select(Order.issue,Order.kit,Order.condition).where(Order.category==category,func.lower(func.trim(Order.device))==device.strip().lower()).order_by(Order.id.desc()).limit(250)).all()
     for row in rows:
-        for k,text in zip(FIELDS,row):for part in (text or '').split(';'):
+        for k,text in zip(FIELDS,row):
+            for part in (text or '').split(';'):
                 counts[k][normalized(part)]+=1
     return {k:sorted(v,key=lambda x:-counts[k][normalized(x)]) for k,v in values.items()}
 
