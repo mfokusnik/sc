@@ -19,7 +19,7 @@ export function BookmarkToggle({orderId,compact=false}){
  const saved=q.data?.some(r=>r.id===orderId),label=saved?'Убрать из закладок':'Добавить в закладки';
  const change=async e=>{e.stopPropagation();if(gate.current||!q.data)return;gate.current=true;B(true);try{
   const result=await api('/personal/bookmarks/'+orderId,saved?'DELETE':'PUT');
-  qc.setQueryData(q.queryKey,old=>saved?(old||[]).filter(r=>r.id!==orderId):[result,...(old||[]).filter(r=>r.id!==orderId)]);
+  qc.setQueryData(['personal-bookmarks',qc.getQueryData(['session'])?.user?.id],old=>saved?(old||[]).filter(r=>r.id!==orderId):[result,...(old||[]).filter(r=>r.id!==orderId)]);
   await qc.invalidateQueries({queryKey:['personal-bookmarks']});
  }catch(e){notify(e.message,true,e.status)}finally{gate.current=false;B(false)}};
  const Icon=saved?IconBookmarkFilled:IconBookmark;
@@ -60,7 +60,7 @@ export function PersonalDesk({initialTab='bookmarks',initialRef,has,meta,onClose
  const field=(k,v)=>E(old=>({...old,[k]:v}));
  const update=async fn=>{if(gate.current)return;gate.current=true;B(true);try{await fn()}catch(e){notify(e.message,true,e.status);if(e.status===409)await notes.refetch()}finally{gate.current=false;B(false)}};
  const save=()=>update(async()=>{const payload={title:edit.title,body:edit.body,refs:edit.refs.map(({kind,id})=>({kind,id})),pinned:edit.pinned,done:edit.done};
-  const result=await api('/personal/notes'+(edit.id?'/'+edit.id:''),edit.id?'PUT':'POST',edit.id?{...payload,version:edit.version}:payload);
+  await api('/personal/notes'+(edit.id?'/'+edit.id:''),edit.id?'PUT':'POST',edit.id?{...payload,version:edit.version}:payload);
   E(null);Original(null);P(null);await qc.invalidateQueries({queryKey:['personal-notes']});notify('Заметка сохранена');
  });
  const remove=async n=>{if(!await confirmDialog({title:'Удалить заметку?',message:n.title||'Личная заметка',confirmLabel:'Удалить',color:'red'}))return;update(async()=>{await api('/personal/notes/'+n.id+'?version='+n.version,'DELETE');if(edit?.id===n.id){E(null);Original(null);P(null)}await qc.invalidateQueries({queryKey:['personal-notes']})})};
