@@ -248,3 +248,31 @@ body{color:var(--sc-ink);background:var(--sc-canvas)}
 .guide-demo-conflict{background:var(--mantine-color-orange-light);color:var(--mantine-color-orange-light-color);border-radius:7px;padding:12px}
 .work-drawer-header{padding-right:132px}
 @media(max-width:47.99em){.work-drawer-header{padding-right:100px}.drawer-tools{gap:3px}.guide-compact .guide-searchbar input{font-size:16px}.guide-compact .guide-article{padding:14px}.guide-compact .guide-welcome{display:none}}
+
+/* Independent order discussion: readable message timeline and compact composer. */
+.discussion{max-width:900px;min-width:0;margin-inline:auto}
+.discussion-composer{background:var(--sc-surface);border-color:var(--sc-line);border-radius:10px;min-width:0}
+.discussion-toolbar{border-bottom:1px solid var(--sc-line);padding-bottom:6px;flex-wrap:wrap}
+.discussion-composer textarea{line-height:1.6;resize:vertical}
+.discussion-comment{background:var(--sc-surface);border:1px solid var(--sc-line);border-radius:10px;padding:14px;min-width:0;scroll-margin-block:80px;outline:none}
+.discussion-comment:focus-visible,.discussion-comment:focus{border-color:var(--sc-accent);box-shadow:0 0 0 2px var(--sc-active)}
+.discussion-markdown{font-size:14px;line-height:1.65;margin-top:9px;overflow-wrap:anywhere;min-width:0}
+.discussion-markdown p{margin:0 0 8px;white-space:pre-wrap}
+.discussion-markdown p:last-child{margin-bottom:0}
+.discussion-markdown blockquote,.discussion-quote,.discussion-reply-draft{border-left:3px solid var(--sc-accent);background:var(--sc-hover);border-radius:0 6px 6px 0;padding:8px 11px;margin:8px 0;min-width:0;overflow-wrap:anywhere}
+.discussion-quote{width:100%;text-align:left;display:block}
+.discussion-markdown ol,.discussion-markdown ul{padding-inline-start:21px;margin:6px 0}
+.discussion-markdown pre{overflow-x:auto;padding:8px;background:var(--sc-canvas);border:1px solid var(--sc-line);border-radius:6px}
+.discussion-markdown code{font-size:12px;background:var(--sc-canvas);padding:1px 3px;border-radius:3px}
+.discussion-markdown h1,.discussion-markdown h2,.discussion-markdown h3,.discussion-markdown h4{font-size:16px;margin:10px 0 6px}
+.discussion-markdown hr{border:0;border-top:1px solid var(--sc-line)}
+.discussion-ref{max-width:100%;height:auto;min-height:24px;padding-block:3px}
+.discussion-ref .mantine-Badge-label{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.discussion-photos{max-width:100%;overflow:hidden}
+.discussion-preview{position:relative;width:96px;flex:none}
+.discussion-remove-photo{position:absolute;top:4px;right:4px}
+.discussion-suggestions{max-height:250px;overflow:auto;overscroll-behavior:contain;background:var(--sc-surface);border-color:var(--sc-line)}
+.discussion-choice{display:block;width:100%;text-align:left;padding:9px 10px;border-radius:6px;overflow-wrap:anywhere}
+.discussion-choice[data-active],.discussion-choice:hover,.discussion-choice:focus-visible{background:var(--sc-active)}
+.discussion-pinned{border-color:var(--sc-line);background:var(--sc-hover)}
+@media(max-width:48em){.discussion-toolbar{gap:2px}.discussion-toolbar .mantine-ActionIcon-root{min-width:36px;min-height:36px}.discussion-composer textarea{font-size:16px}.discussion-comment{padding:10px}.discussion-comment>.mantine-Group-root{gap:8px}.discussion-comment .mantine-Avatar-root{width:32px;height:32px;min-width:32px}.discussion-photos img{max-width:100%;object-fit:cover}.discussion-photos a{max-width:calc(50% - 5px)}}
