@@ -148,11 +148,11 @@ def patch_extra(oid:int,body:ExtraPatch,db:Session=Depends(db_session),u=Depends
     return order_dict(db,o,u,True)
 
 @router.get('/api/intake-settings')
-def settings_get(db:Session=Depends(db_session),u=Depends(require('settings'))):
+def settings_get(db:Session=Depends(db_session),u=Depends(require('forms'))):
     o=org(db)
     return {'categories':o.intake_policy,'locations':o.storage_locations,'phrase_defaults':{k:phrases_for(k,{}) for k in CATEGORIES}}
 @router.put('/api/intake-settings')
-def settings_put(body:IntakePolicy,db:Session=Depends(db_session),u=Depends(require('settings'))):
+def settings_put(body:IntakePolicy,db:Session=Depends(db_session),u=Depends(require('forms'))):
     if set(body.categories)-set(CATEGORIES):raise HTTPException(422,'Неизвестная категория')
     if len({x.key for x in body.locations})!=len(body.locations) or len({x.label.casefold() for x in body.locations})!=len(body.locations):
         raise HTTPException(422,'Места хранения должны быть уникальными')
@@ -164,9 +164,22 @@ def settings_put(body:IntakePolicy,db:Session=Depends(db_session),u=Depends(requ
         if r.diagnosis_price_id:
             p=get(db,PriceItem,r.diagnosis_price_id)
             if not p.active or p.category!=k or p.line_kind!='labor':raise HTTPException(422,'Выберите активную работу той же категории')
-    o.intake_policy={k:v.model_dump() for k,v in body.categories.items()}
+    before=o.intake_policy
+    revised={k:v.model_dump() for k,v in body.categories.items()}
+    # Rebuild the search projection only for categories with changed search visibility.
+    def searchable_keys(policy):
+        return {f['key'] for f in policy.get('fields',[]) if f.get('active',True) and f.get('searchable',True)}
+    for category in CATEGORIES:
+        old=before.get(category,{})
+        new=revised.get(category,{})
+        if searchable_keys(old)==searchable_keys(new):continue
+        for order in db.scalars(select(Order).where(Order.category==category).execution_options(yield_per=200)):
+            value=extra_search(new,order.intake_details or [])
+            if value!=order.attributes.get('custom_search',''):
+                order.attributes={**order.attributes,'custom_search':value}
+    o.intake_policy=revised
     o.storage_locations=[x.model_dump() for x in body.locations]
-    event(db,u,'intake.settings','organization',1);db.commit()
+    event(db,u,'intake.settings','organization',1,{'before':before,'after':revised});db.commit()
     return {'ok':True}
 class MoveIn(Version):
     storage_key:str=Field(default='',max_length=36)
