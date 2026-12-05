@@ -39,7 +39,7 @@ def test_reference_search_issued_cases_no_client_projection(env):
     assert 'Секретный клиент' not in r.text and '89001234567' not in r.text and 'Личная заметка' not in r.text
     assert ok(eng.get('/api/knowledge',params={'category':'laptop','device':'ThinkPad T480','exclude':done['id']}))['cases']==[]
     assert buyer.get('/api/knowledge?category=laptop&symptom=шум').status_code==403
-    assert 'Работа в сервисном центре' in ok(buyer.get('/api/guide'))['markdown']
+    assert 'Документация SC' in ok(buyer.get('/api/guide'))['markdown']
 
 
 def test_knowledge_history_summary_only_exact_completed_cases(env):
