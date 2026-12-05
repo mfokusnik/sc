@@ -56,9 +56,21 @@ class Location(Strict):
     key:str=Field(pattern=r'^[a-z0-9-]{1,36}$')
     label:str=Field(min_length=1,max_length=120)
     active:bool=True
+class PrintingPolicy(Strict):
+    titles:dict[Literal['intake','estimate','completion'],str]=Field(default_factory=dict,max_length=3)
+    label_width_mm:int=Field(default=58,ge=40,le=105)
+    label_height_mm:int=Field(default=40,ge=25,le=100)
+    show_serial:bool=True
+    show_kit:bool=True
+    show_condition:bool=True
+    @model_validator(mode='after')
+    def validate_titles(self):
+        if any(not v or len(v)>100 for v in self.titles.values()):raise ValueError('Название документа должно содержать от 1 до 100 символов')
+        return self
 class IntakePolicy(Strict):
     categories:dict[str,CategoryPolicy]=Field(default_factory=dict,max_length=7)
     locations:list[Location]=Field(default_factory=list,max_length=150)
+    printing:PrintingPolicy|None=None
 def public_policy(db):
     o=org(db);result={}
     for k in CATEGORIES:
@@ -151,7 +163,7 @@ def patch_extra(oid:int,body:ExtraPatch,db:Session=Depends(db_session),u=Depends
 @router.get('/api/intake-settings')
 def settings_get(db:Session=Depends(db_session),u=Depends(require('forms'))):
     o=org(db)
-    return {'categories':o.intake_policy,'locations':o.storage_locations,'phrase_defaults':{k:phrases_for(k,{}) for k in CATEGORIES}}
+    return {'categories':{k:v for k,v in o.intake_policy.items() if k in CATEGORIES},'printing':o.intake_policy.get('_printing',PrintingPolicy().model_dump()),'locations':o.storage_locations,'phrase_defaults':{k:phrases_for(k,{}) for k in CATEGORIES}}
 @router.put('/api/intake-settings')
 def settings_put(body:IntakePolicy,db:Session=Depends(db_session),u=Depends(require('forms'))):
     if set(body.categories)-set(CATEGORIES):raise HTTPException(422,'Неизвестная категория')
@@ -178,6 +190,7 @@ def settings_put(body:IntakePolicy,db:Session=Depends(db_session),u=Depends(requ
             projection=extra_projection(new,order.intake_details or [])
             if any(order.attributes.get(k)!=v for k,v in projection.items()):
                 order.attributes={**order.attributes,**projection}
+    revised['_printing']=body.printing.model_dump() if body.printing is not None else before.get('_printing',PrintingPolicy().model_dump())
     o.intake_policy=revised
     o.storage_locations=[x.model_dump() for x in body.locations]
     event(db,u,'intake.settings','organization',1,{'before':before,'after':revised});db.commit()
