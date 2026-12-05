@@ -90,14 +90,14 @@ export function guideExcerpt(article,query){
  return ranked[0]?.score>0?ranked[0].line.slice(0,240):article.summary;
 }
 export const contextTopics={
- order:['save-error','correct-facts','undo-payment','locked-estimate','warranty','callback-storage','documents','repair','duplicate'],
+ order:['discussion','save-error','correct-facts','undo-payment','locked-estimate','warranty','callback-storage','documents','repair','duplicate'],
  intake:['save-error','missing-order','connection','intake','print-error','duplicate'],
  cartridges:['refill','save-error','connection','print-error'],
  parts:['purchases','missing-action','connection'],
  'purchase-context':['purchases','missing-action'],
  client:['intake','missing-order','warranty'],
  orders:['missing-order','callback-storage','repair','connection'],
- mine:['missing-order','repair','missing-wage','save-error'],
+ mine:['discussion','missing-order','repair','missing-wage','save-error'],
  accepted:['missing-order','repair','save-error'],
  'my-wages':['missing-wage','earnings'],
  wages:['missing-wage','rates'],
