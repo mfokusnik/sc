@@ -4,10 +4,10 @@ from typing import Literal
 import re
 from fastapi import APIRouter,Depends,HTTPException
 from pydantic import Field,model_validator
-from sqlalchemy import select,func,update,or_
+from sqlalchemy import select,func,update,or_,insert
 from sqlalchemy.orm import Session
 from .db import db_session
-from .models import Order,Organization,PriceItem,now
+from .models import Order,Organization,PriceItem,AuditEvent,now
 from .domain import org,get,event,touch,check_version,business_date,CATEGORIES,STATUSES
 from .security import require,current,can
 from .schemas import Strict,Version
@@ -86,18 +86,22 @@ def rollover(body:Rollover,db:Session=Depends(db_session),u=Depends(require('set
         raise HTTPException(409,'Серия уже использовалась')
     conditions=[Order.archived==False]
     if body.keep_open:conditions.append(Order.status.in_(['issued','cancelled']))
-    n=db.execute(update(Order).where(*conditions).values(archived=True,version=Order.version+1)).rowcount
+    ids=db.execute(update(Order).where(*conditions).values(archived=True,version=Order.version+1).returning(Order.id)).scalars().all()
+    n=len(ids)
+    reason='Начата новая серия '+label
+    for offset in range(0,n,500):
+        db.execute(insert(AuditEvent),[{'user_id':u.id,'kind':'order.archived','entity':'order','entity_id':oid,'detail':{'reason':reason,'actor_name':u.name,'series':label}} for oid in ids[offset:offset+500]])
     old=o.order_series;o.order_series=label;o.next_sequence=1
     event(db,u,'orders.rollover','organization',1,{'previous':old,'series':label,'archived':n,'keep_open':body.keep_open})
     db.commit();return {'archived':n,'series':label,'next_sequence':1}
 class ArchiveIn(Version):
     archived:bool
+    reason:str=Field(min_length=1,max_length=1000)
 @router.patch('/api/orders/{oid}/archive')
-def archive(oid:int,body:ArchiveIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
-    if body.archived and not can(u,'settings'):raise HTTPException(403,'Архивирование доступно администратору')
+def archive(oid:int,body:ArchiveIn,db:Session=Depends(db_session),u=Depends(require('archive'))):
     o=get(db,Order,oid);check_version(o,body.version)
     if o.archived!=body.archived:
-        o.archived=body.archived;touch(o);event(db,u,'order.archived' if body.archived else 'order.restored','order',oid);db.commit()
+        o.archived=body.archived;touch(o);event(db,u,'order.archived' if body.archived else 'order.restored','order',oid,{'reason':body.reason,'actor_name':u.name});db.commit()
     return {'ok':True}
 class ContactIn(Version):
     result:Literal['no_answer','contacted','retry','clear']

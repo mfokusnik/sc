@@ -33,7 +33,7 @@ from .operations import router as operations_router, assign_number, archive_filt
 
 from .intake_config import router as intake_config_router, public_policy, extra_details, validate_location, release_storage
 
-app=FastAPI(title='Мастерская / Service Center',version='0.4.16',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Мастерская / Service Center',version='0.4.17',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
 app.include_router(import_router)
 app.include_router(analytics_router)

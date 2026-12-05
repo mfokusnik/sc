@@ -248,8 +248,8 @@ def check_import_analytics(origin):
             page.get_by_role('button',name='Проверить данные').click()
             expect(page.get_by_role('button',name='Импортировать 1')).to_be_enabled()
             capture(page,'import-preview')
-            page.once('dialog',lambda d:d.accept())
             page.get_by_role('button',name='Импортировать 1').click()
+            page.get_by_role('dialog',name='Подтвердите действие').get_by_role('button',name='Подтвердить',exact=True).click()
             expect(page.get_by_role('heading',name='Импорт завершён')).to_be_visible()
             page.locator('.sidebar').get_by_text('Отчёты',exact=True).click()
             expect(page.get_by_role('heading',name='Приём и выдача')).to_be_visible()
@@ -295,8 +295,8 @@ def check_client_knowledge(origin):
             expect(modal.get_by_text('Нет питания / нет запуска',exact=True)).to_be_visible()
             capture(page,'diagnostic-reference')
             modal.get_by_role('button',name='Закрыть справочник',exact=True).click()
-            page.once('dialog',lambda d:d.accept())
             page.locator('.drawer-tools').get_by_role('button',name='Закрыть').click()
+            page.get_by_role('dialog',name='Несохранённые изменения').get_by_role('button',name='Не сохранять',exact=True).click()
             page.get_by_role('button',name='Профиль').click()
             page.get_by_role('menuitem',name='Руководство сотрудника').click()
             expect(page.get_by_role('heading',name='Руководство сотрудника',exact=True)).to_be_visible()
@@ -498,6 +498,50 @@ def check_intake_settings(origin):
             capture(admin,'intake-policy-failure');capture(eng,'intake-mobile-failure');raise
         finally:browser.close()
 
+
+def check_archive_dialog(origin):
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None),args=['--no-sandbox'])
+        ctx=browser.new_context(viewport={'width':1440,'height':900});page=ctx.new_page()
+        csrf=login(page,origin,'admin','test-password-123')
+        def call(path,data):
+            r=ctx.request.post(origin+path,headers={'X-CSRF-Token':csrf},data=data);assert r.ok,r.text();return r.json()
+        call('/api/users',{'login':'engineer','name':'Инженер','password':'test-engineer-123','roles':['engineer']})
+        oid=call('/api/orders',{'name':'Клиент','phone':'89001234567','category':'pc','device':'Архивный ПК','issue':'Не работает'})['order']['id']
+        page.locator('.sidebar').get_by_text('Заявки',exact=True).click()
+        page.locator('.ag-root').get_by_text('Архивный ПК',exact=True).click()
+        drawer=page.locator('.drawer-workspace')
+        drawer.get_by_role('button',name='В архив',exact=True).click()
+        modal=page.get_by_role('dialog',name='Перенести в архив')
+        expect(modal.get_by_role('button',name='В архив',exact=True)).to_be_disabled()
+        modal.get_by_label('Основание').fill('Тестовое основание')
+        capture(page,'archive-confirm-desktop')
+        modal.get_by_role('button',name='Отмена',exact=True).click()
+        expect(modal).to_have_count(0)
+        assert not ctx.request.get(origin+'/api/orders/'+str(oid)).json()['archived']
+        drawer.get_by_role('button',name='В архив',exact=True).click()
+        modal.get_by_label('Основание').fill('Дубликат заявки')
+        modal.get_by_role('button',name='В архив',exact=True).click()
+        expect(drawer.get_by_role('button',name='Вернуть из архива',exact=True)).to_be_visible()
+        expect(drawer.get_by_text('Дубликат заявки',exact=True)).to_be_visible()
+        drawer.get_by_role('tab',name='История',exact=True).click()
+        expect(drawer.get_by_text('Основание: Дубликат заявки',exact=True)).to_be_visible()
+        drawer.get_by_role('button',name='Вернуть из архива',exact=True).click()
+        modal=page.get_by_role('dialog',name='Вернуть из архива')
+        modal.get_by_label('Основание').fill('Техника находится в сервисе')
+        modal.get_by_role('button',name='Вернуть заявку',exact=True).click()
+        expect(drawer.get_by_role('button',name='В архив',exact=True)).to_be_visible()
+        expect(drawer.get_by_text('Основание: Техника находится в сервисе',exact=True)).to_be_visible()
+        mobile=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True,device_scale_factor=1)
+        eng=mobile.new_page()
+        login(eng,origin,'engineer','test-engineer-123')
+        eng.get_by_role('button',name='Меню',exact=True).click()
+        eng.locator('.sidebar').get_by_text('Заявки',exact=True).click()
+        eng.get_by_text('Архивный ПК',exact=True).first.click()
+        expect(eng.locator('.drawer-workspace').get_by_role('button',name='В архив',exact=True)).to_have_count(0)
+        fits(eng)
+        browser.close()
+
 def main():
     if not (ROOT/'app/ui/index.html').is_file(): raise SystemExit('React build absent')
     with tempfile.TemporaryDirectory(prefix='sc-frontdesk-') as tmp:
@@ -516,7 +560,10 @@ def main():
                         break
                     except OSError:time.sleep(.1)
                 else:raise RuntimeError('Server did not start')
-                if '--intake-settings' in sys.argv:
+                if '--archive-dialog' in sys.argv:
+                    check_archive_dialog(origin)
+                    print('PASS: archive reason, restore and in-app confirmation')
+                elif '--intake-settings' in sys.argv:
                     check_intake_settings(origin)
                     print('PASS: intake policy, location and diagnosis on mobile')
                 elif '--wages' in sys.argv:

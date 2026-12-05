@@ -45,7 +45,11 @@ jobs:
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: Archive, workflow rules and service commissions
-        run: python -m pytest -q tests/test_operations.py
+        run: |
+          python -m pytest -q tests/test_operations.py
+          python scripts/frontdesk_smoke.py --archive-dialog
+        env:
+          UI_SCREENSHOTS: artifacts/ui
       - name: Legacy Service Desk import and access recovery
         run: python -m pytest -q tests/test_service_desk_import.py tests/test_access.py
       - name: Wage ledger and outsource regression

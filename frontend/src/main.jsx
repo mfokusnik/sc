@@ -9,6 +9,7 @@ import '@mantine/notifications/styles.css';
 import '@mantine/charts/styles.css';
 import './styles.css';
 import {App} from './workspace.jsx';
+import {ConfirmHost} from './dialogs.jsx';
 import {ApiError,api,setBusinessTimezone} from './api.js';
 ModuleRegistry.registerModules([AllCommunityModule]);
 const queryClient=new QueryClient({queryCache:new QueryCache({onError:(error,query)=>{if(error.status===401&&query.queryKey[0]!=='session'){queryClient.removeQueries({predicate:q=>q.queryKey[0]!=='session'});queryClient.setQueryData(['session'],null)}}}),defaultOptions:{queries:{retry:(n,e)=>!(e instanceof ApiError&&e.status<500)&&n<1,staleTime:10000,refetchOnWindowFocus:true},mutations:{retry:false}}});
@@ -19,6 +20,6 @@ function BrandedApp(){
  setBusinessTimezone(brand?.timezone);
  useEffect(()=>{document.title=brand?.name||'Сервисный центр';document.documentElement.dataset.brandColor=color;document.querySelector('link[rel="icon"]').href='/favicon.ico?v='+(brand?.icon||'default')},[brand,color]);
  const theme=React.useMemo(()=>makeTheme(color),[color]);
- return <MantineProvider theme={theme} defaultColorScheme="auto"><Notifications position="bottom-right"/><App brand={brand}/></MantineProvider>;
+ return <MantineProvider theme={theme} defaultColorScheme="auto"><Notifications position="bottom-right" limit={3} zIndex={2600}/><App brand={brand}/><ConfirmHost/></MantineProvider>;
 }
 createRoot(document.getElementById('root')).render(<QueryClientProvider client={queryClient}><BrandedApp/></QueryClientProvider>);

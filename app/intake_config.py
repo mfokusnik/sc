@@ -98,7 +98,7 @@ def move(oid:int,body:MoveIn,db:Session=Depends(db_session),u=Depends(require('o
     return {'ok':True}
 @router.get('/api/storage')
 def storage(db:Session=Depends(db_session),u=Depends(require('orders'))):
-    counts=dict(db.execute(select(Order.storage_key,func.count(Order.id)).where(Order.storage_key!='').group_by(Order.storage_key)))
+    counts=dict(db.execute(select(Order.storage_key,func.count(Order.id)).where(Order.storage_key!='').group_by(Order.storage_key)).all())
     return [{'key':x['key'],'label':x['label'],'active':x['active'],'count':counts.get(x['key'],0)} for x in org(db).storage_locations]
 @router.post('/api/orders/{oid}/diagnosis-line',status_code=201)
 def diagnosis_line(oid:int,body:Version,db:Session=Depends(db_session),u=Depends(require('orders'))):

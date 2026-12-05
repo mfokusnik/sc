@@ -38,5 +38,7 @@ def order_dict(db,o,u,full=False):
         used={x.rule_id for x in ll}; date=business_date(db)
         d['suggestions']=[rule_dict(r) for r in db.scalars(select(CommercialRule).order_by(CommercialRule.priority.desc(),CommercialRule.id)) if r.id not in used and applicable(r,o.category,d['total'],date) and (r.item_id is None or (db.get(PriceItem,r.item_id) and db.get(PriceItem,r.item_id).active))]
         d['next_statuses']=order_transitions(o)
+        latest_archive=db.scalar(select(AuditEvent).where(AuditEvent.entity=='order',AuditEvent.entity_id==o.id,AuditEvent.kind.in_(['order.archived','order.restored'])).order_by(AuditEvent.id.desc()).limit(1))
+        d['archive_event']=fields(latest_archive,'kind','detail','created_at','user_id') if latest_archive else None
         d['history']=[fields(a,'id','kind','detail','created_at','user_id') for a in db.scalars(select(AuditEvent).where(AuditEvent.entity=='order',AuditEvent.entity_id==o.id).order_by(AuditEvent.id.desc()).limit(100))]
     return d

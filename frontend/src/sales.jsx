@@ -1,3 +1,4 @@
+import {confirmDialog} from './dialogs.jsx';
 import React,{useState,useRef} from 'react';
 import {ActionIcon,Anchor,Badge,Box,Button,Checkbox,Drawer,Group,NumberInput,Paper,Select,SimpleGrid,Stack,Text,TextInput,Title,UnstyledButton} from '@mantine/core';
 import {useDebouncedValue,useMediaQuery} from '@mantine/hooks';
@@ -15,7 +16,7 @@ export function SaleEditor({product,close}){
  const [phone,P]=useState(''),[name,N]=useState(''),[selected,S]=useState(null),[qty,Q]=useState(1),[price,V]=useState(String(product.price/100)),[serial,SR]=useState(''),[warranty,W]=useState(''),[custom,C]=useState(1),[paid,PA]=useState(false),[result,R]=useState(null);
  const [requestKey]=useState(uuid);const action=useAction(),mobile=useMediaQuery('(max-width:47.99em)');
  const dirty=!!(phone||name||serial||qty!==1||price!==String(product.price/100)||warranty||paid);
- const dismiss=()=>{if(result||!dirty||window.confirm('Закрыть без оформления продажи?'))close()};
+ const dismiss=async()=>{if(result||!dirty||await confirmDialog('Закрыть без оформления продажи?'))close()};
  let total=null;try{total=cents(price)*qty}catch{}
  const term=warranty==='custom'?custom:warranty?Number(warranty):null;
  const submit=e=>{e.preventDefault();if(!paid)return;action.run(()=>api('/showcase/'+product.id+'/sales','POST',{version:product.version,request_key:requestKey,client_id:selected?.id??null,name,phone,quantity:qty,unit_price:cents(price),serial,warranty_months:term}),R)};

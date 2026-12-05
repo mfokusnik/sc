@@ -1,3 +1,4 @@
+import {confirmDialog} from './dialogs.jsx';
 import React,{useEffect,useRef,useState} from 'react';
 import {ActionIcon,Alert,Badge,Box,Button,Checkbox,Drawer,Group,NumberInput,Paper,Select,SimpleGrid,Stack,Table,Text,TextInput,Textarea,Title,UnstyledButton,Anchor} from '@mantine/core';
 import {useDebouncedValue,useMediaQuery} from '@mantine/hooks';
@@ -48,7 +49,7 @@ function ProductEditor({item,close}){
  const [dirty,D]=useState(false),action=useAction(),mobile=useMediaQuery('(max-width:47.99em)');
  const set=(k,v)=>{D(true);F(old=>({...old,[k]:v}))};
  const save=e=>{e.preventDefault();action.run(()=>{const {id,...v}=form;return api(id?'/showcase/'+id:'/showcase',id?'PUT':'POST',{...v,price:cents(v.price)})},close)};
- return <Drawer opened position="right" size={mobile?'100%':520} title={item.id?'Товар':'Новый товар'} closeOnClickOutside={false} onClose={()=>{if(!dirty||window.confirm('Закрыть без сохранения?'))close()}}><form onSubmit={save}><Stack>
+ return <Drawer opened position="right" size={mobile?'100%':520} title={item.id?'Товар':'Новый товар'} closeOnClickOutside={false} onClose={async()=>{if(!dirty||await confirmDialog('Закрыть без сохранения?'))close()}}><form onSubmit={save}><Stack>
  <TextInput label="Название" required value={form.title} onChange={e=>set('title',e.currentTarget.value)}/><SimpleGrid cols={{base:1,sm:2}}><TextInput label="Категория" value={form.category} onChange={e=>set('category',e.currentTarget.value)}/><TextInput label="Артикул" value={form.sku} onChange={e=>set('sku',e.currentTarget.value)}/></SimpleGrid>
  <Select label="Состояние" data={Object.entries(conditionNames).map(([value,label])=>({value,label}))} allowDeselect={false} value={form.condition} onChange={v=>set('condition',v)}/><Textarea label="Характеристики и состояние" minRows={3} autosize value={form.description} onChange={e=>set('description',e.currentTarget.value)}/>
  <SimpleGrid cols={2}><TextInput label="Розничная цена, ₽" required inputMode="decimal" value={form.price} onChange={e=>set('price',e.currentTarget.value)}/><NumberInput label="В наличии, шт." min={0} max={100000} allowDecimal={false} required value={form.quantity} onChange={v=>set('quantity',v)}/></SimpleGrid>

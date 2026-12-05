@@ -19,8 +19,22 @@ def test_series_archive_restore_and_document(env):
     assert '2027-000001' in admin.get('/print/'+str(new['document_id'])).text
     assert ok(admin.get('/api/documents/'+str(old['document_id'])))['snapshot']['order_number']==o['number']
     old=ok(eng.get('/api/orders/'+str(oid)))
-    ok(eng.patch('/api/orders/'+str(oid)+'/archive',json={'archived':False,'version':old['version']}))
+    assert old['archive_event']['detail']['reason']=='Начата новая серия 2027'
+    path='/api/orders/'+str(oid)+'/archive'
+    assert eng.patch(path,json={'archived':False,'version':old['version'],'reason':'Техника в сервисе'}).status_code==403
+    assert admin.patch(path,json={'archived':False,'version':old['version'],'reason':'   '}).status_code==422
+    ok(admin.patch(path,json={'archived':False,'version':old['version'],'reason':'Техника в сервисе'}))
+    restored=ok(admin.get('/api/orders/'+str(oid)))
+    assert restored['archive_event']['detail']['reason']=='Техника в сервисе'
+    assert restored['archive_event']['kind']=='order.restored'
+    assert eng.patch(path,json={'archived':True,'version':restored['version'],'reason':'Тест'}).status_code==403
     assert len(ok(admin.get('/api/orders')))==2
+    assert admin.patch(path,json={'archived':True,'version':restored['version']}).status_code==422
+    ok(admin.patch(path,json={'archived':True,'version':restored['version'],'reason':'Ошибка оформления'}))
+    archived=ok(eng.get('/api/orders/'+str(oid)))
+    assert archived['archived'] and archived['archive_event']['detail']['reason']=='Ошибка оформления'
+    assert archived['archive_event']['detail']['actor_name']=='admin'
+    assert admin.patch(path,json={'archived':False,'version':restored['version'],'reason':'Старая версия'}).status_code==409
     assert admin.post('/api/operations/rollover',json={'series':'2027','confirm':True}).status_code==409
 
 def test_callbacks_and_custom_rule(env):
