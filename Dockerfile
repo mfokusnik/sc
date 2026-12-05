@@ -4,6 +4,7 @@ COPY frontend/package*.json ./
 # Registry access is required at build time only. Use npm ci once a lockfile exists.
 RUN if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
 COPY frontend/ .
+COPY app/static/staff-guide.md /app/static/staff-guide.md
 RUN npm run build
 
 FROM python:3.13-slim-trixie
