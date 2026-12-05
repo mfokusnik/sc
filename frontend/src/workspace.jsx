@@ -5,14 +5,14 @@ import {useDisclosure,useHotkeys,useDebouncedValue,useReducedMotion,useMediaQuer
 import {IconListDetails,IconPlus,IconTruck,IconReceipt,IconAdjustments,IconChartBar,IconBuilding,IconUsers,IconLogout,IconSunMoon,IconTool,IconSearch,IconChevronDown,IconArrowUpRight,IconMaximize,IconMinimize,IconX,IconArrowRight,IconLayoutDashboard,IconArrowLeft,IconDeviceDesktop,IconPackage,IconPrinter,IconFileImport,IconBook,IconHelpCircle} from '@tabler/icons-react';
 import {useQueryClient} from '@tanstack/react-query';
 import {api,setCsrf,roleNames,number} from './api.js';
-import {useData,useAction,Load,Status,notify} from './shared.jsx';
+import {useData,useAction,Load,Status,notify,openErrorHelp} from './shared.jsx';
 import {Orders,Intake,Order,Scan} from './orders.jsx';
 import {Parts,Prices,Rules,Settings,Users,PurchaseOrderContext} from './management.jsx';
 import {Clients,ClientDetail} from './clients.jsx';
 import {Overview} from './overview.jsx';
 import {ImportPage} from './import.jsx';
 import {Analytics} from './analytics.jsx';
-import {GuidePage,ContextHelp} from './knowledge.jsx';
+import {GuidePage,ContextHelp,LoginHelp} from './knowledge.jsx';
 import {Inbox} from './collaboration.jsx';
 import {SalesList} from './sales.jsx';
 import {MyWages,StaffWages,DailyReport} from './wages.jsx';
@@ -37,17 +37,22 @@ const groups=[
 const routeItems=Object.fromEntries(groups.flatMap(g=>g[1]).map(x=>[x[0],x]));
 const hubItems={administration:['administration','Настройки','settings',IconAdjustments],management:['management','Управление',null,IconChartBar]};
 export function App({brand}){
- const qc=useQueryClient();const session=useData(['session'],'/me');
- if(session.isPending)return <Center h="100dvh"><Loader/></Center>;
- if(session.isError&&session.error.status!==401)return <Center h="100dvh"><Alert color="red">{session.error.message}<Button onClick={()=>session.refetch()}>Повторить</Button></Alert></Center>;
- if(!session.data||session.isError)return <SetupGate brand={brand} onLogin={async()=>{qc.removeQueries({predicate:q=>q.queryKey[0]!=='session'});const fresh=await api('/me');setCsrf(fresh.csrf);qc.setQueryData(['session'],fresh)}}/>;
- setCsrf(session.data.csrf);return <WorkspaceLoader key={session.data.user.id} session={session.data} brand={brand}/>;
+ const qc=useQueryClient();const session=useData(['session'],'/me');const [errorHelp,EH]=useState(null);
+ useEffect(()=>{const listener=e=>{if(typeof e.detail==='string')EH(e.detail)};window.addEventListener('sc:error-help',listener);return()=>window.removeEventListener('sc:error-help',listener)},[]);
+ const signedIn=!!session.data&&!session.isError;
+ const has=useCallback(p=>!!session.data?.permissions.includes(p),[session.data]);
+ let content;
+ if(session.isPending)content=<Center h="100dvh"><Loader/></Center>;
+ else if(session.isError&&session.error.status!==401)content=<Center h="100dvh"><Alert color="red">{session.error.message}<Group mt="sm"><Button onClick={()=>session.refetch()}>Повторить</Button><Button variant="subtle" onClick={()=>EH('connection')}>Как исправить?</Button></Group></Alert></Center>;
+ else if(!signedIn)content=<SetupGate brand={brand} onLogin={async()=>{qc.removeQueries({predicate:q=>q.queryKey[0]!=='session'});const fresh=await api('/me');setCsrf(fresh.csrf);qc.setQueryData(['session'],fresh)}}/>;
+ else {setCsrf(session.data.csrf);content=<WorkspaceLoader key={session.data.user.id} session={session.data} brand={brand}/>;}
+ return <>{content}{errorHelp&&(signedIn?<ContextHelp key={errorHelp} opened onClose={()=>EH(null)} has={has} initialArticle={errorHelp}/>:<LoginHelp key={errorHelp} article={errorHelp} onClose={()=>EH(null)}/>)}</>;
 }
 function Brand({brand}){return <Box className="brand-mark">{brand?.icon?<img src={'/favicon.ico?v='+brand.icon} alt=""/>:<IconTool size={20} stroke={2}/>}</Box>}
 function SetupGate({onLogin,brand}){
  const q=useData(['setup-status'],'/setup/status');
  if(q.isPending)return <Center h="100dvh"><Loader/></Center>;
- if(q.isError)return <Center h="100dvh"><Alert color="red">Не удалось проверить состояние установки.<Button ml="sm" onClick={()=>q.refetch()}>Повторить</Button></Alert></Center>;
+ if(q.isError)return <Center h="100dvh"><Alert color="red">Не удалось проверить состояние установки.<Group mt="sm"><Button onClick={()=>q.refetch()}>Повторить</Button><Button variant="subtle" onClick={()=>openErrorHelp('connection')}>Как исправить?</Button></Group></Alert></Center>;
  return q.data.required?<FirstSetup brand={brand} seed={q.data.seed} onLogin={onLogin} refresh={()=>q.refetch()}/>:<Login brand={brand} onLogin={onLogin}/>;
 }
 function FirstSetup({brand,seed:serverSeed,onLogin,refresh}){
@@ -75,7 +80,7 @@ function FirstSetup({brand,seed:serverSeed,onLogin,refresh}){
 }
 function Login({onLogin,brand}){
  const [login,L]=useState(''),[password,P]=useState(''),[recover,RC]=useState(false);const {busy,run}=useAction();const mail=useData(['recovery-status'],'/recovery/status');
- return <Center className="login-page" mih="100dvh" p="md"><Paper className="login-paper" withBorder p={{base:'lg',sm:'xl'}} w="100%" maw={400}><form onSubmit={e=>{e.preventDefault();run(()=>api('/login','POST',{login,password}),onLogin)}}><Stack gap="lg"><Group wrap="nowrap"><Brand brand={brand}/><Title order={2} size="h3" style={{overflowWrap:'anywhere'}}>{brand?.name||'Сервисный центр'}</Title></Group><TextInput label="Логин" aria-label="Логин" autoComplete="username" required value={login} onChange={e=>L(e.currentTarget.value)}/><PasswordInput label="Пароль" aria-label="Пароль" autoComplete="current-password" required value={password} onChange={e=>P(e.currentTarget.value)}/><Button size="md" type="submit" loading={busy}>Войти</Button>{mail.data?.enabled&&<Button type="button" variant="subtle" onClick={()=>RC(true)}>Забыли пароль?</Button>}</Stack></form>{recover&&<Recovery initialLogin={login} close={()=>RC(false)}/>}</Paper></Center>;
+ return <Center className="login-page" mih="100dvh" p="md"><Paper className="login-paper" withBorder p={{base:'lg',sm:'xl'}} w="100%" maw={400}><form onSubmit={e=>{e.preventDefault();run(()=>api('/login','POST',{login,password}),onLogin)}}><Stack gap="lg"><Group wrap="nowrap"><Brand brand={brand}/><Title order={2} size="h3" style={{overflowWrap:'anywhere'}}>{brand?.name||'Сервисный центр'}</Title></Group><TextInput label="Логин" aria-label="Логин" autoComplete="username" required value={login} onChange={e=>L(e.currentTarget.value)}/><PasswordInput label="Пароль" aria-label="Пароль" autoComplete="current-password" required value={password} onChange={e=>P(e.currentTarget.value)}/><Button size="md" type="submit" loading={busy}>Войти</Button>{mail.data?.enabled&&<Button type="button" variant="subtle" onClick={()=>RC(true)}>Забыли пароль?</Button>}<Button type="button" variant="subtle" color="gray" leftSection={<IconHelpCircle size={16}/>} onClick={()=>openErrorHelp('login-help')}>Не получается войти?</Button></Stack></form>{recover&&<Recovery initialLogin={login} close={()=>RC(false)}/>}</Paper></Center>;
 }
 function WorkspaceLoader({session,brand}){
  const q=useData(['personal-workspace',session.user.id],'/workspace');
