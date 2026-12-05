@@ -769,7 +769,7 @@ def check_navigation(origin):
         page.get_by_role('button',name='Настройки',exact=True).click()
         expect(page.get_by_role('heading',name='Настройки',exact=True)).to_be_visible()
         page.locator('.sidebar').get_by_text('Заявки',exact=True).click()
-        expect(page.locator('.queue-sheet').get_by_role('button',name=re.compile(r'^Новый ремонт\b'))).to_be_visible()
+        expect(page.locator('.queue-sheet').get_by_role('button',name=re.compile(r'^Новый ремонт(?:\s|$)'))).to_be_visible()
         page.get_by_text('Мои ремонты',exact=True).click()
         expect(page.get_by_role('heading',name='Заявки',exact=True)).to_be_visible()
         capture(page,'journal-views-desktop')
