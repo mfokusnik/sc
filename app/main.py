@@ -333,6 +333,8 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
         if 'status' in changes and o.status in ('issued','cancelled'):
             for p in db.scalars(select(PartRequest).where(PartRequest.order_id==oid)):
                 resolve_superseded(db,u,o,p,'Ремонт закрыт')
+        if 'status' in changes and o.status in ('ready','approval'):
+            notify_staff(db,u,{o.created_by},o,'order_ready' if o.status=='ready' else 'order_approval','Ремонт готов: '+o.device if o.status=='ready' else 'Требуется согласование: '+o.device)
         if 'assignee_id' in changes and o.assignee_id:
             notify_staff(db,u,{o.assignee_id},o,'order_assigned','Назначен ремонт: '+o.device)
         if ('status' in changes or 'assignee_id' in changes and o.status=='ready' and o.wage_trigger) and o.status in ('ready','issued'):accrue_on_close(db,u,o)
