@@ -35,7 +35,7 @@ class Intake(Strict):
     diagnosis_fee:int|None=Field(default=None,ge=0,le=100000000)
     diagnosis_conditional:bool|None=None
     storage_key:str=Field(default='',max_length=36)
-    extra_fields:dict[str,str]=Field(default_factory=dict,max_length=12)
+    extra_fields:dict[str,str]=Field(default_factory=dict,max_length=40)
     @field_validator('extra_fields')
     @classmethod
     def extra_size(cls,v):
@@ -45,7 +45,7 @@ class Intake(Strict):
     @classmethod
     def attr_size(cls,v):
         if any(len(k)>100 or len(x)>1000 for k,x in v.items()): raise ValueError('Характеристика слишком длинная')
-        if any(k.startswith('legacy_') or k in ('intake_kind','cartridge_batch') for k in v): raise ValueError('Служебные характеристики недоступны для записи')
+        if any(k.startswith('legacy_') or k in ('intake_kind','cartridge_batch','custom_search') for k in v): raise ValueError('Служебные характеристики недоступны для записи')
         if len(v.get('serial_number',''))>160: raise ValueError('Серийный номер слишком длинный')
         if 'serial_number' in v: v={**v,'serial_number':v['serial_number'].strip()}
         return v
