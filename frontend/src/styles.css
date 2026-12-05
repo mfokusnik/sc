@@ -276,3 +276,20 @@ body{color:var(--sc-ink);background:var(--sc-canvas)}
 .discussion-choice[data-active],.discussion-choice:hover,.discussion-choice:focus-visible{background:var(--sc-active)}
 .discussion-pinned{border-color:var(--sc-line);background:var(--sc-hover)}
 @media(max-width:48em){.discussion-toolbar{gap:2px}.discussion-toolbar .mantine-ActionIcon-root{min-width:36px;min-height:36px}.discussion-composer textarea{font-size:16px}.discussion-comment{padding:10px}.discussion-comment>.mantine-Group-root{gap:8px}.discussion-comment .mantine-Avatar-root{width:32px;height:32px;min-width:32px}.discussion-photos img{max-width:100%;object-fit:cover}.discussion-photos a{max-width:calc(50% - 5px)}}
+
+/* Personal desk: no horizontal overflow in compact work windows. */
+.personal-desk-modal .mantine-Modal-body{min-width:0}
+.personal-wrap{overflow-wrap:anywhere;white-space:pre-wrap}
+.personal-bookmark-link,.personal-ref-link{display:block;min-width:0;flex:1;text-align:left;color:var(--sc-ink)}
+.personal-ref-link:hover,.personal-bookmark-link:hover{color:var(--sc-accent)}
+.personal-reference{background:var(--sc-hover);border-color:var(--sc-line);min-width:0}
+.personal-note{border-color:var(--sc-line);min-width:0}
+.personal-note[data-done] .personal-wrap{color:var(--sc-muted)}
+.personal-results{max-height:240px;overflow:auto;overscroll-behavior:contain}
+.personal-picker{border-color:var(--sc-line)}
+.personal-desk-modal .mantine-SegmentedControl-root{max-width:100%;flex-wrap:wrap}
+.personal-desk-modal .mantine-SegmentedControl-label{white-space:normal}
+.detail-tabs>.mantine-Tabs-list{display:flex;flex-wrap:wrap;overflow:visible;max-width:100%;min-width:0}
+.detail-tabs>.mantine-Tabs-list>.mantine-Tabs-tab{flex:0 0 auto;max-width:100%;min-height:42px;padding-inline:12px}
+.work-drawer-header{padding-right:176px}
+@media(max-width:47.99em){.work-drawer-header{padding-right:146px}.detail-tabs>.mantine-Tabs-list>.mantine-Tabs-tab{min-height:42px;padding-inline:10px}.personal-desk-modal .mantine-Input-input{font-size:16px}.personal-desk-modal .mantine-ActionIcon-root{min-width:36px;min-height:36px}}
