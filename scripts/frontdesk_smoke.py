@@ -100,6 +100,51 @@ def check(origin):
         finally:
             browser.close()
 
+
+def check_settings(origin):
+    """Independent regression: page must render, save, upload and delete logo."""
+    from io import BytesIO
+    from PIL import Image
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None),args=['--no-sandbox'])
+        ctx=browser.new_context(viewport={'width':1440,'height':900})
+        page=ctx.new_page();errors=[]
+        page.on('pageerror',lambda err:errors.append(str(err)))
+        try:
+            login(page,origin,'admin','test-password-123')
+            page.locator('.sidebar').get_by_text('Организация',exact=True).click()
+            expect(page.get_by_role('heading',name='Организация',exact=True)).to_be_visible()
+            name=page.get_by_role('textbox',name=re.compile('Название организации'))
+            expect(name).to_be_visible()
+            name.fill('Тестовый сервис приёмки')
+            page.get_by_role('button',name='Сохранить',exact=True).click()
+            expect(page.get_by_role('button',name='Сохранить',exact=True)).to_be_disabled()
+            assert ctx.request.get(origin+'/api/branding').json()['name']=='Тестовый сервис приёмки'
+            buf=BytesIO();Image.new('RGB',(32,32),'#236c55').save(buf,format='PNG')
+            with page.expect_file_chooser() as chooser:
+                page.get_by_role('button',name='Логотип / фавикон').click()
+            chooser.value.set_files({'name':'logo.png','mimeType':'image/png','buffer':buf.getvalue()})
+            expect(page.get_by_role('button',name='Удалить',exact=True)).to_be_visible()
+            assert ctx.request.get(origin+'/api/branding').json()['icon']
+            expect(page.locator('img[alt="Логотип"]')).to_be_visible()
+            capture(page,'organization-desktop')
+            page.get_by_role('button',name='Удалить',exact=True).click()
+            expect(page.get_by_role('button',name='Удалить',exact=True)).to_have_count(0)
+            assert ctx.request.get(origin+'/api/branding').json()['icon'] is None
+            page.set_viewport_size({'width':390,'height':844})
+            fits(page);capture(page,'organization-mobile')
+            page.reload()
+            expect(page.locator('.main-surface')).to_be_visible()
+            page.get_by_role('button',name='Меню',exact=True).click()
+            page.locator('.sidebar').get_by_text('Организация',exact=True).click()
+            expect(page.get_by_role('textbox',name=re.compile('Название организации'))).to_have_value('Тестовый сервис приёмки')
+            assert not errors,errors
+        except Exception:
+            capture(page,'organization-failure')
+            raise
+        finally:
+            browser.close()
+
 def main():
     if not (ROOT/'app/ui/index.html').is_file(): raise SystemExit('React build absent')
     with tempfile.TemporaryDirectory(prefix='sc-frontdesk-') as tmp:
@@ -118,8 +163,12 @@ def main():
                         break
                     except OSError:time.sleep(.1)
                 else:raise RuntimeError('Server did not start')
-                check(origin)
-                print('PASS: mobile repair intake, cartridge batch and showcase')
+                if '--settings' in sys.argv:
+                    check_settings(origin)
+                    print('PASS: organization settings, branding upload/delete and mobile layout')
+                else:
+                    check(origin)
+                    print('PASS: mobile repair intake, cartridge batch and showcase')
             except Exception:
                 log.flush();log.seek(0);print(log.read());raise
             finally:
