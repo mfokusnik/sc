@@ -14,7 +14,7 @@ PERMISSIONS={
  'intake':{'director','reception','engineer','admin'},
  'pricing':{'director','admin'},
  'buy':{'director','buyer','admin'},
- 'settings':{'director','admin'},
+ 'settings':{'admin'},
  'users':{'admin'},
  'reports':{'director','admin'},
 }

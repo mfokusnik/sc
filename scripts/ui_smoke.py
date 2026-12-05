@@ -12,8 +12,8 @@ def main():
     if not (ROOT/'app/ui/index.html').is_file():
         raise SystemExit('Build React first (see README); app/ui/index.html is absent')
     with tempfile.TemporaryDirectory(prefix='sc-ui-') as tmp:
-        env={**os.environ,'DATABASE_URL':'sqlite:///'+str(Path(tmp)/'test.db'),'BOOTSTRAP_PASSWORD':'test-password-123','BOOTSTRAP_LOGIN':'admin','COOKIE_SECURE':'0'}
-        for cmd in [['-m','alembic','upgrade','head'],['-m','app.bootstrap']]:
+        env={**os.environ,'DATABASE_URL':'sqlite:///'+str(Path(tmp)/'test.db'),'COOKIE_SECURE':'0'}
+        for cmd in [['-m','alembic','upgrade','head'],['-m','scripts.seed_test_admin']]:
             subprocess.run([sys.executable,*cmd],cwd=ROOT,env=env,check=True)
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0)); port=sock.getsockname()[1]

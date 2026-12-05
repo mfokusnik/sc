@@ -23,13 +23,15 @@ from .legacy_import import router as import_router
 from .analytics import router as analytics_router
 from .client_lookup import router as client_router, resolve_intake_client
 from .knowledge import router as knowledge_router
+from .setup import router as setup_router
 
-app=FastAPI(title='Мастерская / Service Center',version='0.4.10',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Мастерская / Service Center',version='0.4.11',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
 app.include_router(import_router)
 app.include_router(analytics_router)
 app.include_router(client_router)
 app.include_router(knowledge_router)
+app.include_router(setup_router)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'

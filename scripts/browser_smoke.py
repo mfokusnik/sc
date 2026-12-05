@@ -7,9 +7,9 @@ ROOT=Path(__file__).resolve().parents[1]
 
 def run():
     with tempfile.TemporaryDirectory(prefix='sc-browser-') as tmp:
-        env={**os.environ,'DATABASE_URL':'sqlite:///'+str(Path(tmp)/'test.db'),'BOOTSTRAP_PASSWORD':'test-password-123','BOOTSTRAP_LOGIN':'admin','COOKIE_SECURE':'0'}
+        env={**os.environ,'DATABASE_URL':'sqlite:///'+str(Path(tmp)/'test.db'),'COOKIE_SECURE':'0'}
         subprocess.run([sys.executable,'-m','alembic','upgrade','head'],cwd=ROOT,env=env,check=True)
-        subprocess.run([sys.executable,'-m','app.bootstrap'],cwd=ROOT,env=env,check=True)
+        subprocess.run([sys.executable,'-m','scripts.seed_test_admin'],cwd=ROOT,env=env,check=True)
         with socket.socket() as s: s.bind(('127.0.0.1',0));port=s.getsockname()[1]
         origin=f'http://127.0.0.1:{port}'
         with open(Path(tmp)/'server.log','w+') as log:

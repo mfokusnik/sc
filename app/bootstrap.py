@@ -1,16 +1,30 @@
-import re
-from sqlalchemy import select
-from .config import settings
+"""Initialize storage, optionally issue a short-lived first-run setup code."""
+import argparse
+import sys
+from fastapi import HTTPException
 from .db import SessionLocal
-from .models import User, Organization
-from .security import ph
+from .models import Organization, SetupState
+from .setup import initialized, issue_setup_code
 
 def bootstrap():
     with SessionLocal.begin() as db:
         if not db.get(Organization,1): db.add(Organization(id=1))
-        if not db.scalar(select(User.id).limit(1)):
-            pw=settings.bootstrap_password
-            if len(pw)<12 or pw in ('change-this-password','REPLACE_WITH_UNIQUE_PASSWORD'): raise RuntimeError('Для первого запуска задайте BOOTSTRAP_PASSWORD (от 12 символов).')
-            if not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',settings.bootstrap_login): raise RuntimeError('Некорректный BOOTSTRAP_LOGIN')
-            db.add(User(login=settings.bootstrap_login.lower(),name='Администратор',password_hash=ph.hash(pw),roles=['admin','director'],active=True))
-if __name__=='__main__': bootstrap()
+        if not db.get(SetupState,1): db.add(SetupState(id=1))
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--setup-code',action='store_true',help='Issue a one-time initial administrator setup code')
+    args=parser.parse_args()
+    bootstrap()
+    if args.setup_code:
+        try:
+            with SessionLocal.begin() as db:
+                code=issue_setup_code(db)
+        except HTTPException as e:
+            print(e.detail,file=sys.stderr)
+            return 2
+        # Only an explicit local operator command prints the secret, never normal startup.
+        print(code)
+    return 0
+
+if __name__=='__main__':raise SystemExit(main())

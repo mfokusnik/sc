@@ -12,9 +12,9 @@ def main():
     output=Path(sys.argv[1] if len(sys.argv)>1 else 'artifacts/print').resolve()
     output.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='sc-print-') as tmp:
-        env={**os.environ,'DATABASE_URL':'sqlite:///'+str(Path(tmp)/'sample.db'),'BOOTSTRAP_PASSWORD':'test-password-123','BOOTSTRAP_LOGIN':'admin','COOKIE_SECURE':'0'}
+        env={**os.environ,'DATABASE_URL':'sqlite:///'+str(Path(tmp)/'sample.db'),'COOKIE_SECURE':'0'}
         subprocess.run([sys.executable,'-m','alembic','upgrade','head'],cwd=ROOT,env=env,check=True)
-        subprocess.run([sys.executable,'-m','app.bootstrap'],cwd=ROOT,env=env,check=True)
+        subprocess.run([sys.executable,'-m','scripts.seed_test_admin'],cwd=ROOT,env=env,check=True)
         subprocess.run([sys.executable,__file__,'--render',str(output)],cwd=ROOT,env=env,check=True)
 
 def render_output(output):

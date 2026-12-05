@@ -194,3 +194,10 @@ class LegacyImport(Base):
     imported_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     __table_args__=(UniqueConstraint('source','kind','external_id'),)
+
+class SetupState(Base):
+    """Singleton row, also used as a database lock for first-run setup."""
+    __tablename__='setup_state'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_hash: Mapped[str|None] = mapped_column(String(64), nullable=True)
+    expires_at: Mapped[datetime|None] = mapped_column(DateTime, nullable=True)

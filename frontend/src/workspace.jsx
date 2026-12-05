@@ -27,10 +27,32 @@ export function App({brand}){
  const qc=useQueryClient();const session=useData(['session'],'/me');
  if(session.isPending)return <Center h="100dvh"><Loader/></Center>;
  if(session.isError&&session.error.status!==401)return <Center h="100dvh"><Alert color="red">{session.error.message}<Button onClick={()=>session.refetch()}>Повторить</Button></Alert></Center>;
- if(!session.data||session.isError)return <Login brand={brand} onLogin={async()=>{qc.removeQueries({predicate:q=>q.queryKey[0]!=='session'});const fresh=await api('/me');setCsrf(fresh.csrf);qc.setQueryData(['session'],fresh)}}/>;
+ if(!session.data||session.isError)return <SetupGate brand={brand} onLogin={async()=>{qc.removeQueries({predicate:q=>q.queryKey[0]!=='session'});const fresh=await api('/me');setCsrf(fresh.csrf);qc.setQueryData(['session'],fresh)}}/>;
  setCsrf(session.data.csrf);return <Workspace key={session.data.user.id} session={session.data} brand={brand}/>;
 }
 function Brand({brand}){return <Box className="brand-mark">{brand?.icon?<img src={'/favicon.ico?v='+brand.icon} alt=""/>:<IconTool size={20} stroke={2}/>}</Box>}
+function SetupGate({onLogin,brand}){
+ const q=useData(['setup-status'],'/setup/status');
+ if(q.isPending)return <Center h="100dvh"><Loader/></Center>;
+ if(q.isError)return <Center h="100dvh"><Alert color="red">Не удалось проверить состояние установки.<Button ml="sm" onClick={()=>q.refetch()}>Повторить</Button></Alert></Center>;
+ return q.data.required?<FirstSetup brand={brand} onLogin={onLogin} refresh={()=>q.refetch()}/>:<Login brand={brand} onLogin={onLogin}/>;
+}
+function FirstSetup({brand,onLogin,refresh}){
+ const [login,L]=useState(''),[password,P]=useState(''),[confirm,C]=useState(''),[code,S]=useState(''),[error,E]=useState('');
+ const {busy,run}=useAction();
+ const submit=e=>{e.preventDefault();E('');if(password!==confirm){E('Пароли не совпадают');return}
+  run(async()=>{try{return await api('/setup','POST',{login,password,code:code.trim()})}catch(err){if(err.status===409)await refresh();throw err}},onLogin)};
+ return <Center className="login-page" mih="100dvh" p="md"><Paper className="login-paper" withBorder p={{base:'lg',sm:'xl'}} w="100%" maw={460}><form onSubmit={submit}><Stack gap="md">
+ <Group wrap="nowrap"><Brand brand={brand}/><Title order={2} size="h3">Первичная настройка</Title></Group>
+ <Text size="sm" c="dimmed">Создайте учётную запись администратора.</Text>
+ <TextInput label="Логин" autoComplete="username" required maxLength={80} value={login} onChange={e=>L(e.currentTarget.value)}/>
+ <PasswordInput label="Пароль" aria-label="Пароль" autoComplete="new-password" required minLength={12} maxLength={256} description="Не менее 12 символов" value={password} onChange={e=>P(e.currentTarget.value)}/>
+ <PasswordInput label="Повторите пароль" aria-label="Повторите пароль" autoComplete="new-password" required value={confirm} error={error||undefined} onChange={e=>{C(e.currentTarget.value);E('')}}/>
+ <PasswordInput label="Код установки" aria-label="Код установки" autoComplete="off" required maxLength={100} value={code} onChange={e=>S(e.currentTarget.value)}/>
+ <Text size="xs" c="dimmed">Код выдаётся в консоли сервера при установке и действует 30 минут.</Text>
+ <Button size="md" type="submit" loading={busy}>Создать администратора</Button>
+ </Stack></form></Paper></Center>
+}
 function Login({onLogin,brand}){
  const [login,L]=useState(''),[password,P]=useState('');const {busy,run}=useAction();
  return <Center className="login-page" mih="100dvh" p="md"><Paper className="login-paper" withBorder p={{base:'lg',sm:'xl'}} w="100%" maw={400}><form onSubmit={e=>{e.preventDefault();run(()=>api('/login','POST',{login,password}),onLogin)}}><Stack gap="lg"><Group wrap="nowrap"><Brand brand={brand}/><Title order={2} size="h3" style={{overflowWrap:'anywhere'}}>{brand?.name||'Сервисный центр'}</Title></Group><TextInput label="Логин" autoComplete="username" required value={login} onChange={e=>L(e.currentTarget.value)}/><PasswordInput label="Пароль" aria-label="Пароль" autoComplete="current-password" required value={password} onChange={e=>P(e.currentTarget.value)}/><Button size="md" type="submit" loading={busy}>Войти</Button></Stack></form></Paper></Center>;

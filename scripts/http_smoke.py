@@ -7,8 +7,8 @@ ROOT=Path(__file__).resolve().parents[1]
 
 def main():
     with tempfile.TemporaryDirectory(prefix='sc-http-') as tmp:
-        env={**os.environ,'DATABASE_URL':'sqlite:///'+str(Path(tmp)/'test.db'),'BOOTSTRAP_PASSWORD':'test-password-123','BOOTSTRAP_LOGIN':'admin','COOKIE_SECURE':'0'}
-        for args in [['-m','alembic','upgrade','head'],['-m','app.bootstrap']]: subprocess.run([sys.executable,*args],cwd=ROOT,env=env,check=True)
+        env={**os.environ,'DATABASE_URL':'sqlite:///'+str(Path(tmp)/'test.db'),'COOKIE_SECURE':'0'}
+        for args in [['-m','alembic','upgrade','head'],['-m','scripts.seed_test_admin']]: subprocess.run([sys.executable,*args],cwd=ROOT,env=env,check=True)
         port=int(os.environ.get('SMOKE_PORT','9232'));url=f'http://127.0.0.1:{port}'
         proc=subprocess.Popen([sys.executable,'-m','uvicorn','app.main:app','--host','127.0.0.1','--port',str(port),'--no-proxy-headers'],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         try:

@@ -20,8 +20,6 @@ services:
       - "${BIND_HOST:-0.0.0.0}:${APP_PORT:-9232}:9232"
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      BOOTSTRAP_LOGIN: ${BOOTSTRAP_LOGIN:-admin}
-      BOOTSTRAP_PASSWORD: ${BOOTSTRAP_PASSWORD:?Set BOOTSTRAP_PASSWORD in .env}
       COOKIE_SECURE: ${COOKIE_SECURE:-0}
     depends_on:
       db:

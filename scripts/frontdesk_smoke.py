@@ -294,7 +294,7 @@ def check_client_knowledge(origin):
             modal=page.get_by_role('dialog',name='Диагностика и похожие ремонты')
             expect(modal.get_by_text('Нет питания / нет запуска',exact=True)).to_be_visible()
             capture(page,'diagnostic-reference')
-            modal.get_by_role('button',name='Close',exact=True).click()
+            modal.get_by_role('button',name='Закрыть справочник',exact=True).click()
             page.once('dialog',lambda d:d.accept())
             page.locator('.drawer-tools').get_by_role('button',name='Закрыть').click()
             page.get_by_role('button',name='Профиль').click()
@@ -317,8 +317,8 @@ def check_client_knowledge(origin):
 def main():
     if not (ROOT/'app/ui/index.html').is_file(): raise SystemExit('React build absent')
     with tempfile.TemporaryDirectory(prefix='sc-frontdesk-') as tmp:
-        env={**os.environ,'DATABASE_URL':'sqlite:///'+str(Path(tmp)/'db.sqlite'),'BOOTSTRAP_PASSWORD':'test-password-123','BOOTSTRAP_LOGIN':'admin','COOKIE_SECURE':'0'}
-        for cmd in [['-m','alembic','upgrade','head'],['-m','app.bootstrap']]:
+        env={**os.environ,'DATABASE_URL':'sqlite:///'+str(Path(tmp)/'db.sqlite'),'COOKIE_SECURE':'0'}
+        for cmd in [['-m','alembic','upgrade','head'],['-m','scripts.seed_test_admin']]:
             subprocess.run([sys.executable,*cmd],cwd=ROOT,env=env,check=True)
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
