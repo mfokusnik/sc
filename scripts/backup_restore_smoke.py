@@ -18,6 +18,7 @@ def fingerprint(database):
         f"SELECT '{table}', count(*), coalesce(md5(string_agg(md5(to_jsonb(t)::text),'' ORDER BY id)),'') FROM {table} AS t"
         for table in TABLES
     ]
+    parts.extend(f"SELECT '{table}', count(*), coalesce(md5(string_agg(md5(to_jsonb(t)::text),'' ORDER BY {keys})), '') FROM {table} AS t" for table,keys in [('discussion_subscriptions','user_id,scope'),('comment_reactions','comment_id,user_id,reaction')])
     query=' UNION ALL '.join(parts)+" ORDER BY 1"
     return compose('psql','-U','service','-d',database,'-X','-At','-v','ON_ERROR_STOP=1','-c',query,
                    capture_output=True,text=True).stdout
