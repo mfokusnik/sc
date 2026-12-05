@@ -98,6 +98,7 @@ class PartIn(Version):
     estimated:int=Field(default=0,ge=0,le=100000000)
 class PartPatch(Version):
     status:str|None=None
+    purchased_title:str|None=Field(default=None,min_length=1,max_length=240)
     estimated:int|None=Field(default=None,ge=0,le=100000000)
     payment:Literal['unpaid','paid']|None=None
     actual:int|None=Field(default=None,ge=0,le=100000000)

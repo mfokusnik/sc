@@ -113,3 +113,5 @@ body{color:var(--sc-ink);background:var(--sc-canvas)}
 .staff-guide-section h1{font-size:22px;margin:0 0 12px}.staff-guide-section h2{font-size:18px;margin:0 0 10px}
 .staff-guide-section p,.staff-guide-section ul{margin:8px 0}.staff-guide-section li+li{margin-top:5px}
 .staff-guide-section a{color:var(--sc-accent)}
+
+.inbox-item{display:block;width:100%;padding:12px;border-radius:8px;text-align:left;border:1px solid var(--sc-line);min-height:56px}.inbox-item[data-unread]{background:var(--sc-active);border-left:3px solid var(--sc-accent)}.inbox-item:hover{background:var(--sc-hover)}.alternative-card{overflow-wrap:anywhere}.alternative-card .mantine-Button-root{min-height:38px}@media(max-width:47.99em){.alternative-card .mantine-Button-root{min-height:44px}}

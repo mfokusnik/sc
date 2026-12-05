@@ -201,3 +201,46 @@ class SetupState(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     token_hash: Mapped[str|None] = mapped_column(String(64), nullable=True)
     expires_at: Mapped[datetime|None] = mapped_column(DateTime, nullable=True)
+
+class PartAlternative(Base):
+    __tablename__='part_alternatives'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    part_id: Mapped[int] = mapped_column(ForeignKey('part_requests.id'),index=True)
+    proposed_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    original: Mapped[dict] = mapped_column(JSON)
+    title: Mapped[str] = mapped_column(String(240))
+    estimated: Mapped[int] = mapped_column(BigInteger)
+    supplier: Mapped[str] = mapped_column(String(200),default='')
+    note: Mapped[str] = mapped_column(Text,default='')
+    state: Mapped[str] = mapped_column(String(20),default='pending')
+    decision_note: Mapped[str] = mapped_column(Text,default='')
+    decided_by: Mapped[int|None] = mapped_column(ForeignKey('users.id'),nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
+    decided_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
+
+class StaffNotification(Base):
+    __tablename__='staff_notifications'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    recipient_id: Mapped[int] = mapped_column(ForeignKey('users.id'),index=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id'))
+    part_id: Mapped[int|None] = mapped_column(ForeignKey('part_requests.id'),nullable=True)
+    kind: Mapped[str] = mapped_column(String(40))
+    message: Mapped[str] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
+    read_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
+
+class RetailSale(Base):
+    __tablename__='retail_sales'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey('catalog_products.id'),index=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey('clients.id'),index=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
+    sold_on: Mapped[date] = mapped_column(Date)
+    serial: Mapped[str] = mapped_column(String(160),default='',index=True)
+    quantity: Mapped[int] = mapped_column(Integer)
+    unit_price: Mapped[int] = mapped_column(BigInteger)
+    warranty_months: Mapped[int|None] = mapped_column(Integer,nullable=True)
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    request_key: Mapped[str] = mapped_column(String(36),unique=True)

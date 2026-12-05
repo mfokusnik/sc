@@ -24,14 +24,18 @@ from .analytics import router as analytics_router
 from .client_lookup import router as client_router, resolve_intake_client
 from .knowledge import router as knowledge_router
 from .setup import router as setup_router
+from .collaboration import router as collaboration_router, pending, notify_staff, reviewers, buyers, inbox_state, resolve_superseded
+from .sales import router as sales_router
 
-app=FastAPI(title='Мастерская / Service Center',version='0.4.11',docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Мастерская / Service Center',version='0.4.12',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
 app.include_router(import_router)
 app.include_router(analytics_router)
 app.include_router(client_router)
 app.include_router(knowledge_router)
 app.include_router(setup_router)
+app.include_router(collaboration_router)
+app.include_router(sales_router)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'
@@ -225,7 +229,13 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
             assignee=get(db,User,body.assignee_id)
             if not assignee.active or 'engineer' not in assignee.roles: raise HTTPException(422,'Назначьте активного инженера')
         if o.assignee_id!=body.assignee_id: changes['assignee_id']=body.assignee_id; o.assignee_id=body.assignee_id
-    if changes: touch(o); event(db,u,'order.updated','order',oid,changes); db.commit()
+    if changes:
+        if o.status in ('issued','cancelled'):
+            for p in db.scalars(select(PartRequest).where(PartRequest.order_id==oid)):
+                resolve_superseded(db,u,o,p,'Ремонт закрыт')
+        if 'assignee_id' in changes and o.assignee_id:
+            notify_staff(db,u,{o.assignee_id},o,'order_assigned','Назначен ремонт: '+o.device)
+        touch(o); event(db,u,'order.updated','order',oid,changes); db.commit()
     return order_dict(db,o,u,True)
 @app.patch('/api/orders/{oid}/warranty-decision')
 def warranty_decision(oid:int,body:s.WarrantyDecision,db:Session=Depends(db_session),u=Depends(require('orders'))):
@@ -347,14 +357,15 @@ def parts(db:Session=Depends(db_session),u=Depends(current)):
     query=select(PartRequest,Order.device,Order.status,User.name).join(Order,Order.id==PartRequest.order_id).join(User,User.id==PartRequest.created_by)
     if not can(u,'orders'): query=query.where(PartRequest.status!='recommended')
     # Active requests must never disappear behind a historical record limit.
-    return [{**part_dict(p),'device':device,'order_status':status,'requested_by':name} for p,device,status,name in db.execute(query.order_by(PartRequest.id.desc()))]
+    waiting=set(db.scalars(select(PartAlternative.part_id).where(PartAlternative.state=='pending')))
+    return [{**part_dict(p),'alternative_pending':p.id in waiting,'device':device,'order_status':status,'requested_by':name} for p,device,status,name in db.execute(query.order_by(PartRequest.id.desc()))]
 @app.get('/api/parts/order-context/{oid}')
 def procurement_order_context(oid:int,db:Session=Depends(db_session),u=Depends(require('buy'))):
     o=get(db,Order,oid)
     requests=list(db.scalars(select(PartRequest).where(PartRequest.order_id==oid,PartRequest.status!='recommended').order_by(PartRequest.id)))
     if not requests: raise HTTPException(404,'Закупки для заявки не найдены')
     # Restricted projection: no client, retail prices, diagnosis, or private notes.
-    return {'id':o.id,'device':o.device,'status':o.status,'category':o.category,'parts':[part_dict(p) for p in requests]}
+    return {'id':o.id,'device':o.device,'status':o.status,'category':o.category,'parts':[{**part_dict(p),'alternative_pending':bool(pending(db,p.id))} for p in requests]}
 
 @app.post('/api/orders/{oid}/parts',status_code=201)
 def request_part(oid:int,body:s.PartIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
@@ -383,10 +394,19 @@ def part_patch(pid:int,body:s.PartPatch,db:Session=Depends(db_session),u=Depends
     if body.estimated is not None and body.estimated!=p.estimated:
         if target not in ('requested','approved','ordered') or p.actual is not None or p.payment=='paid': raise HTTPException(422,'Плановую стоимость можно уточнить до покупки и оплаты')
         changes['estimated']=[p.estimated,body.estimated]; p.estimated=body.estimated
+    if body.purchased_title is not None and body.purchased_title!=p.title:
+        if target not in ('ordered','purchased'): raise HTTPException(422,'Укажите фактическую деталь при заказе или покупке')
+        changes['title']=[p.title,body.purchased_title];p.title=body.purchased_title
     for k in ('payment','actual','supplier'):
         v=getattr(body,k)
         if v is not None and v!=getattr(p,k): changes[k]=v; setattr(p,k,v)
-    if changes: event(db,u,'part.updated','order',p.order_id,{'part_id':p.id,**changes}); db.commit()
+    if changes:
+        o=get(db,Order,p.order_id)
+        if p.status in ('ordered','purchased','delivered','cancelled') or p.actual is not None or p.payment=='paid':
+            resolve_superseded(db,u,o,p,'Закупка выполнена или изменена без ожидания ответа')
+        if 'status' in changes and p.status=='delivered': notify_staff(db,u,reviewers(db,o,p),o,'part_delivered','Запчасть доставлена: '+p.title,p.id)
+        if 'status' in changes and p.status=='approved': notify_staff(db,u,buyers(db),o,'part_approved','Закупка согласована: '+p.title,p.id)
+        event(db,u,'part.updated','order',p.order_id,{'part_id':p.id,**changes}); db.commit()
     return part_dict(p)
 @app.post('/api/orders/{oid}/documents',status_code=201)
 def doc_create(oid:int,body:s.DocIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
@@ -496,7 +516,7 @@ async def ws(socket:WebSocket):
             u,_=resolve(db,token)
             if not u: return None
             # Generic invalidation only, no client IDs or data in socket payload.
-            return db.scalar(select(func.max(AuditEvent.id))) or 0
+            return (db.scalar(select(func.max(AuditEvent.id))) or 0, inbox_state(db,u.id))
     last=await asyncio.to_thread(poll)
     if last is None: await socket.close(code=1008); return
     await socket.accept(); await socket.send_json({'type':'connected'})
@@ -506,5 +526,7 @@ async def ws(socket:WebSocket):
             except asyncio.TimeoutError: pass
             latest=await asyncio.to_thread(poll)
             if latest is None: await socket.close(code=1008); return
-            if latest!=last: last=latest; await socket.send_json({'type':'changed'})
+            if latest[0]!=last[0]: await socket.send_json({'type':'changed'})
+            if latest[1]!=last[1]: await socket.send_json({'type':'inbox'})
+            last=latest
     except (WebSocketDisconnect,RuntimeError): pass

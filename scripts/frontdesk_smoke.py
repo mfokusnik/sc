@@ -314,6 +314,69 @@ def check_client_knowledge(origin):
             capture(page,'client-knowledge-failure');raise
         finally:browser.close()
 
+
+def check_collaboration_sales(origin):
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None),args=['--no-sandbox'])
+        admin_ctx=browser.new_context(viewport={'width':1440,'height':900})
+        admin=admin_ctx.new_page();csrf=login(admin,origin,'admin','test-password-123')
+        def call(path,data,method='POST'):
+            r=admin_ctx.request.fetch(origin+path,method=method,headers={'X-CSRF-Token':csrf},data=data)
+            assert r.ok,r.text();return r.json()
+        for role in ('engineer','buyer'):
+            call('/api/users',{'login':role,'name':role,'password':'test-password-123','roles':[role]})
+        o=call('/api/orders',{'name':'Покупатель','phone':'89001234567','category':'laptop','device':'ThinkPad','issue':'HDD'})
+        o=o['order'];path='/api/orders/'+str(o['id'])
+        eng_id=next(x['id'] for x in admin_ctx.request.get(origin+'/api/assignees').json() if x['name']=='engineer')
+        o=call(path,{'version':o['version'],'assignee_id':eng_id},'PATCH')
+        o=call(path+'/parts',{'version':o['version'],'title':'HDD 500 GB','estimated':100000,'status':'requested'})
+        part=o['parts'][0];call('/api/parts/'+str(part['id']),{'version':part['version'],'status':'approved'},'PATCH')
+        call('/api/showcase',{'title':'Ноутбук T480','condition':'used','price':2500000,'quantity':1})
+        ectx=browser.new_context(viewport={'width':1440,'height':900});eng=ectx.new_page()
+        bctx=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True,device_scale_factor=1);buyer=bctx.new_page()
+        errors=[]
+        for page in (eng,buyer):page.on('pageerror',lambda err:errors.append(str(err)))
+        try:
+            login(eng,origin,'engineer','test-password-123')
+            login(buyer,origin,'buyer','test-password-123')
+            buyer.get_by_role('button',name='Открыть закупку',exact=True).click()
+            buyer.get_by_role('button',name='Предложить аналог',exact=True).click()
+            buyer.get_by_label('Название аналога').fill('SSD 500 GB')
+            buyer.get_by_label('Цена закупки, ₽').fill('1500')
+            buyer.get_by_label('Отличия, совместимость, срок').fill('SATA, в наличии')
+            buyer.get_by_role('button',name='Отправить инженеру').click()
+            expect(buyer.get_by_text('Ожидает решения по аналогу',exact=True).last).to_be_visible()
+            capture(buyer,'alternative-buyer-mobile')
+            eng.get_by_role('button',name=re.compile('^Уведомления')).click()
+            eng.get_by_role('button',name=re.compile('Согласовать аналог: SSD')).click()
+            drawer=eng.locator('.drawer-workspace')
+            expect(drawer.get_by_text('Аналог: SSD 500 GB',exact=True)).to_be_visible()
+            drawer.get_by_label('Комментарий к решению').fill('Согласовано с клиентом')
+            drawer.get_by_role('button',name='Согласовать аналог',exact=True).click()
+            expect(buyer.get_by_text('Согласован',exact=True).last).to_be_visible(timeout=10000)
+            capture(eng,'alternative-engineer')
+            eng.locator('.drawer-tools').get_by_role('button',name='Закрыть').click()
+            eng.locator('.sidebar').get_by_text('Витрина',exact=True).click()
+            eng.get_by_role('button',name='Ноутбук T480').click()
+            eng.get_by_role('button',name='Продать',exact=True).click()
+            sale=eng.get_by_role('dialog',name='Продажа товара')
+            sale.get_by_label('Телефон',exact=True).fill('89001234567')
+            expect(sale.get_by_label('Клиент',exact=True)).to_have_value('Покупатель')
+            sale.get_by_label('Серийный номер / IMEI').fill('SN-123')
+            sale.get_by_label('Гарантия',exact=True).click()
+            eng.get_by_role('option',name='6 мес.',exact=True).click()
+            sale.get_by_label('Клиент оплатил товар').check()
+            capture(eng,'sale-editor')
+            sale.get_by_role('button',name='Оформить продажу').click()
+            expect(eng.get_by_role('dialog',name='Продажа оформлена')).to_be_visible()
+            href=eng.get_by_role('link',name='Печать документа').get_attribute('href')
+            response=ectx.request.get(origin+href);assert response.ok and 'SN-123' in response.text()
+            capture(eng,'sale-document')
+            assert not errors,errors
+        except Exception:
+            capture(eng,'collaboration-failure-engineer');capture(buyer,'collaboration-failure-buyer');raise
+        finally:browser.close()
+
 def main():
     if not (ROOT/'app/ui/index.html').is_file(): raise SystemExit('React build absent')
     with tempfile.TemporaryDirectory(prefix='sc-frontdesk-') as tmp:
@@ -332,7 +395,10 @@ def main():
                         break
                     except OSError:time.sleep(.1)
                 else:raise RuntimeError('Server did not start')
-                if '--client-knowledge' in sys.argv:
+                if '--collaboration-sales' in sys.argv:
+                    check_collaboration_sales(origin)
+                    print('PASS: two live sessions, alternative and retail sale')
+                elif '--client-knowledge' in sys.argv:
                     check_client_knowledge(origin)
                     print('PASS: exact client autofill, diagnostic reference, in-app guide')
                 elif '--import-analytics' in sys.argv:

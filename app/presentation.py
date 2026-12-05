@@ -30,7 +30,8 @@ def order_dict(db,o,u,full=False):
         d['paid_by_name']=db.get(User,o.paid_by).name if o.paid_by else ('Импорт из прежней базы' if o.paid_at and o.attributes.get('legacy_source') else None)
         d['documents']=[doc_dict(x) for x in db.scalars(select(Document).where(Document.order_id==o.id).order_by(Document.id.desc()))]
         d['attachments']=[attachment_dict(x) for x in db.scalars(select(Attachment).where(Attachment.order_id==o.id).order_by(Attachment.id.desc()))]
-        d['parts']=[part_dict(x) for x in db.scalars(select(PartRequest).where(PartRequest.order_id==o.id).order_by(PartRequest.id.desc()))]
+        waiting=set(db.scalars(select(PartAlternative.part_id).join(PartRequest).where(PartRequest.order_id==o.id,PartAlternative.state=='pending')))
+        d['parts']=[{**part_dict(x),'alternative_pending':x.id in waiting} for x in db.scalars(select(PartRequest).where(PartRequest.order_id==o.id).order_by(PartRequest.id.desc()))]
         used={x.rule_id for x in ll}; date=business_date(db)
         d['suggestions']=[rule_dict(r) for r in db.scalars(select(CommercialRule).order_by(CommercialRule.priority.desc(),CommercialRule.id)) if r.id not in used and applicable(r,o.category,d['total'],date) and (r.item_id is None or (db.get(PriceItem,r.item_id) and db.get(PriceItem,r.item_id).active))]
         d['next_statuses']=order_transitions(o)
