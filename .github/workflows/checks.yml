@@ -77,6 +77,10 @@ jobs:
           END $check$;
           SQL
           echo 'PASS: 6861 orders, 5516 client records, 2487 cartridges, no duplicate historical wages'
+      - name: Personal workspace and local recommendations
+        run: python scripts/frontdesk_smoke.py --personal-workspace
+        env:
+          UI_SCREENSHOTS: artifacts/ui
       - name: New front desk API and mobile acceptance
         run: |
           python -m pytest -q tests/test_frontdesk.py

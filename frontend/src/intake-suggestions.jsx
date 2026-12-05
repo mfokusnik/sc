@@ -5,13 +5,13 @@ import {useQuery} from '@tanstack/react-query';
 import {IconDeviceLaptop,IconChevronDown} from '@tabler/icons-react';
 import {api} from './api.js';
 
-export function ModelInput({category,value,onChange,error,readOnly,onModelCommit}){
+export function ModelInput({category,value,onChange,error,readOnly,onModelCommit,autofocus=false}){
  const [focused,F]=useState(false),[term]=useDebouncedValue(value.trim(),180);
  const current=value.trim(),stable=term===current;
  const q=useQuery({queryKey:['intake-models',category,term],queryFn:({signal})=>api('/intake/models?'+new URLSearchParams({category,q:term}),'GET',undefined,signal),enabled:!readOnly&&focused&&stable&&term.length!==1,staleTime:30000});
  const data=focused&&stable?(q.data||[]):[];
  const counts=new Map(data.map(x=>[x.value,x.uses]));
- return <Autocomplete label="Модель / описание" aria-label="Модель / описание" required maxLength={240} autoComplete="off" readOnly={readOnly} value={value} error={error} data={data.map(x=>x.value)} filter={({options})=>options} limit={8} maxDropdownHeight={300} comboboxProps={{withinPortal:true,zIndex:1000}} onFocus={()=>F(true)} onBlur={()=>{F(false);onModelCommit?.(value)}} onChange={onChange} onOptionSubmit={v=>onModelCommit?.(v)} rightSection={focused&&(!stable||q.isFetching)?<Loader size="xs"/>:null} renderOption={({option})=><Group justify="space-between" wrap="nowrap" w="100%"><Text size="sm" style={{overflowWrap:'anywhere'}}>{option.value}</Text><Text size="xs" c="dimmed" style={{whiteSpace:'nowrap'}}>{counts.get(option.value)} заяв.</Text></Group>}/>;
+ return <Autocomplete label="Модель / описание" aria-label="Модель / описание" required maxLength={240} data-autofocus={autofocus&&!readOnly?true:undefined} autoComplete="off" readOnly={readOnly} value={value} error={error} data={data.map(x=>x.value)} filter={({options})=>options} limit={8} maxDropdownHeight={300} comboboxProps={{withinPortal:true,zIndex:1000}} onFocus={()=>F(true)} onBlur={()=>{F(false);onModelCommit?.(value)}} onChange={onChange} onOptionSubmit={v=>onModelCommit?.(v)} rightSection={focused&&(!stable||q.isFetching)?<Loader size="xs"/>:null} renderOption={({option})=><Group justify="space-between" wrap="nowrap" w="100%"><Text size="sm" style={{overflowWrap:'anywhere'}}>{option.value}</Text><Text size="xs" c="dimmed" style={{whiteSpace:'nowrap'}}>{counts.get(option.value)} заяв.</Text></Group>}/>;
 }
 
 export function useIntakePhrases(category,device,defaults){

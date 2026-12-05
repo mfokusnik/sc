@@ -645,6 +645,75 @@ def check_navigation(origin):
         assert not errors,errors
         browser.close()
 
+
+def check_personal_workspace(origin):
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None),args=['--no-sandbox'])
+        ctx=browser.new_context(viewport={'width':1440,'height':900})
+        page=ctx.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+        csrf=login(page,origin,'admin','test-password-123')
+        headers={'X-CSRF-Token':csrf}
+        r=ctx.request.post(origin+'/api/users',headers=headers,data={'login':'engineer','name':'Инженер','password':'test-engineer-123','roles':['engineer']})
+        assert r.ok,r.text()
+        r=ctx.request.post(origin+'/api/orders',headers=headers,data={'name':'Тест','phone':'89001234567','category':'pc','device':'Персональный ПК','issue':'Диагностика'})
+        assert r.ok,r.text()
+        def settings():
+            page.get_by_role('button',name='Профиль',exact=True).click()
+            page.get_by_role('menuitem',name='Моё рабочее пространство',exact=True).click()
+            return page.get_by_role('dialog',name='Моё рабочее пространство')
+        modal=settings()
+        modal.get_by_role('button',name='AI · Подобрать').click()
+        expect(modal.get_by_text('Рекомендация по роли',exact=True)).to_be_visible()
+        assert ctx.request.get(origin+'/api/workspace').json()['preferences']['pinned']==['overview','orders','clients','showcase','sales','parts','my-wages']
+        modal.get_by_role('button',name='Использовать как черновик').click()
+        modal.get_by_role('button',name='Заявки: выше',exact=True).click()
+        modal.get_by_role('checkbox',name='Учитывать мои действия').check()
+        modal.get_by_role('textbox',name='Стартовая страница',exact=True).click()
+        page.get_by_role('option',name='Заявки',exact=True).click()
+        modal.get_by_role('button',name='Смета: выше',exact=True).click()
+        modal.get_by_role('button',name='Приём картриджей: выше',exact=True).click()
+        modal.get_by_role('textbox',name='Порядок заполнения приёмки',exact=True).click()
+        page.get_by_role('option',name='Сначала оборудование',exact=True).click()
+        capture(page,'personal-workspace')
+        modal.get_by_role('button',name='Сохранить',exact=True).click()
+        expect(modal).to_have_count(0)
+        prefs=ctx.request.get(origin+'/api/workspace').json()['preferences']
+        assert prefs['pinned'][0]=='orders' and prefs['tabs'][0]=='lines' and prefs['quick_actions'][0]=='cartridges' and prefs['intake_first']=='device'
+        page.reload()
+        expect(page.get_by_role('heading',name='Заявки',exact=True)).to_be_visible()
+        page.locator('.ag-root').get_by_text('Персональный ПК',exact=True).click()
+        drawer=page.locator('.drawer-workspace')
+        expect(drawer.get_by_role('tab',name=re.compile('^Смета'))).to_have_attribute('aria-selected','true')
+        drawer.get_by_role('tab',name='История',exact=True).click()
+        page.locator('.drawer-tools').get_by_role('button',name='Закрыть').click()
+        sidebar=page.locator('.sidebar')
+        sidebar.get_by_role('button',name='Приём техники',exact=True).click()
+        expect(drawer.get_by_label('Модель / описание')).to_be_focused()
+        drawer.get_by_label('Модель / описание').fill('Тестовая модель')
+        expect(drawer.locator('.intake-section').first.get_by_role('heading',name='Оборудование',exact=True)).to_be_visible()
+        fits(page);capture(page,'personal-intake')
+        page.locator('.drawer-tools').get_by_role('button',name='Закрыть').click()
+        page.get_by_role('button',name='Не сохранять',exact=True).click()
+        sidebar.get_by_role('button',name='Ещё',exact=True).click()
+        expect(page.get_by_role('menuitem',name='Витрина',exact=True)).to_be_visible()
+        page.get_by_role('menuitem',name='Витрина',exact=True).click()
+        expect(page.get_by_role('heading',name='Витрина',exact=True)).to_be_visible()
+        # Independent login/browser inherits only this user's server-side preferences.
+        other=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True,device_scale_factor=1)
+        mobile=other.new_page();mobile.on('pageerror',lambda e:errors.append(str(e)))
+        login(mobile,origin,'admin','test-password-123')
+        expect(mobile.get_by_role('heading',name='Заявки',exact=True)).to_be_visible()
+        dock=mobile.locator('.mobile-dock')
+        assert dock.get_by_role('button').nth(1).get_attribute('aria-label')=='Приём картриджей'
+        dock.get_by_role('button',name='Приём картриджей').click()
+        expect(mobile.locator('.drawer-workspace').get_by_label('Модель картриджа')).to_be_focused()
+        fits(mobile);capture(mobile,'personal-refill-mobile')
+        engineer=browser.new_context(viewport={'width':1440,'height':900})
+        ep=engineer.new_page();login(ep,origin,'engineer','test-engineer-123')
+        assert engineer.request.get(origin+'/api/workspace').json()['preferences']['intake_first']=='client'
+        assert not errors,errors
+        browser.close()
+
 def main():
     if not (ROOT/'app/ui/index.html').is_file(): raise SystemExit('React build absent')
     with tempfile.TemporaryDirectory(prefix='sc-frontdesk-') as tmp:
@@ -663,7 +732,10 @@ def main():
                         break
                     except OSError:time.sleep(.1)
                 else:raise RuntimeError('Server did not start')
-                if '--navigation' in sys.argv:
+                if '--personal-workspace' in sys.argv:
+                    check_personal_workspace(origin)
+                    print('PASS: account preferences, manual correction, recommended layout, desktop and mobile')
+                elif '--navigation' in sys.argv:
                     check_navigation(origin)
                     print('PASS: compact navigation, searchable settings, status labels and role separation')
                 elif '--intake-suggestions' in sys.argv:

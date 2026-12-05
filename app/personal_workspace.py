@@ -22,6 +22,7 @@ STATUSES=('all','received','diagnostics','approval','repair','waiting_parts','ou
 COLUMNS=('id','device','client.name','status','total','created_at')
 REQUIRED_COLUMNS=('id','device','status')
 INTAKE=('client','device')
+ACTIONS=('intake','cartridges')
 
 
 class Preferences(Strict):
@@ -33,13 +34,14 @@ class Preferences(Strict):
     tabs:list[str]=Field(default_factory=lambda:list(TABS),min_length=len(TABS),max_length=len(TABS))
     columns:list[str]=Field(default_factory=lambda:list(COLUMNS),min_length=3,max_length=len(COLUMNS))
     intake_first:Literal['client','device']='client'
+    quick_actions:list[str]=Field(default_factory=lambda:list(ACTIONS),min_length=2,max_length=2)
     learning:bool=False
 
-    @field_validator('pinned','tabs','columns')
+    @field_validator('pinned','tabs','columns','quick_actions')
     @classmethod
     def valid_list(cls,v,info):
         if v is None:return v
-        allowed={'pinned':ROUTES,'tabs':TABS,'columns':COLUMNS}[info.field_name]
+        allowed={'pinned':ROUTES,'tabs':TABS,'columns':COLUMNS,'quick_actions':ACTIONS}[info.field_name]
         if len(set(v))!=len(v) or any(x not in allowed for x in v):raise ValueError('Недопустимые или повторяющиеся разделы')
         if info.field_name=='columns' and not set(REQUIRED_COLUMNS)<=set(v):raise ValueError('Номер, оборудование и статус обязательны')
         return v
@@ -52,7 +54,7 @@ class Preferences(Strict):
 
 
 class Activity(Strict):
-    kind:Literal['nav','tab','assignment','category','status','intake']
+    kind:Literal['nav','tab','assignment','category','status','intake','action']
     value:str=Field(max_length=32)
 
 
@@ -114,12 +116,15 @@ def activity(body:Activity,db:Session=Depends(db_session),u=Depends(current)):
              'assignment':ASSIGNMENTS if can(u,'orders') else (),
              'category':CATEGORIES if can(u,'orders') else (),
              'status':STATUSES if can(u,'orders') else (),
-             'intake':INTAKE if can(u,'intake') else ()}
+             'intake':INTAKE if can(u,'intake') else (),
+             'action':ACTIONS if can(u,'intake') else ()}
     if body.value not in allowed[body.kind]:raise HTTPException(422,'Недопустимое действие')
     row=locked(db,u)
     if preferences(u,row).learning:
         a=days(row.activity);today=now().date().isoformat()
-        bucket=a.setdefault(today,{})
+        # Copy the inner mapping too; mutating the existing JSON in place
+        # would suppress SQLAlchemy change detection on subsequent clicks.
+        bucket=dict(a.get(today,{}));a[today]=bucket
         k=body.kind+':'+body.value
         bucket[k]=min(200,bucket.get(k,0)+1)
         row.activity=a
@@ -171,7 +176,13 @@ def recommend(db:Session=Depends(db_session),u=Depends(current)):
         if n>=5 and counts['tab:'+top]>=3 and weighted['tab:'+top]*5>=w*3:
             p.tabs=[top,*[x for x in p.tabs if x!=top]]
             reasons.append({'kind':'tab','value':top,'count':counts['tab:'+top],'total':n})
-    if can(u,'intake'):choose('intake',INTAKE,'intake_first')
+    if can(u,'intake'):
+        choose('intake',INTAKE,'intake_first')
+        top=ranked('action',p.quick_actions)[0]
+        n=sum(counts['action:'+x] for x in ACTIONS);w=sum(weighted['action:'+x] for x in ACTIONS)
+        if n>=5 and counts['action:'+top]>=3 and weighted['action:'+top]*5>=w*3:
+            p.quick_actions=[top,*[x for x in p.quick_actions if x!=top]]
+            reasons.append({'kind':'action','value':top,'count':counts['action:'+top],'total':n})
     if not reasons:
         # A role-based starting point is explicitly distinguished from measured use.
         if 'engineer' in u.roles and not can(u,'reports'):
