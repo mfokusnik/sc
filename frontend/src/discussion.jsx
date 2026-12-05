@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import ReactMarkdown from 'react-markdown';
-import {ActionIcon,Alert,Anchor,Avatar,Badge,Box,Button,Group,Image,Loader,Menu,Paper,Stack,Text,Textarea,Title,Tooltip,UnstyledButton} from '@mantine/core';
+import {ActionIcon,Alert,Anchor,Avatar,Badge,Box,Button,Group,Image,Loader,Menu,Paper,Popover,Stack,Text,Textarea,Title,Tooltip,UnstyledButton} from '@mantine/core';
 import {IconAt,IconHash,IconBold,IconItalic,IconStrikethrough,IconQuote,IconList,IconPhoto,IconCamera,IconSend,IconX,IconArrowBackUp,IconPin,IconDots,IconPencil,IconTrash} from '@tabler/icons-react';
 import {useDebouncedValue} from '@mantine/hooks';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
@@ -38,6 +38,7 @@ function PhotoPreview({file,remove}){
 }
 function ReferenceChip({r,remove}){
  const label=labelRef(r);
+ if(r.kind==='service'&&!remove)return <Popover withinPortal zIndex={450} position="bottom" width={260} withArrow><Popover.Target><UnstyledButton className="discussion-service-link" aria-label={'Услуга: '+r.label}><Badge variant="light" color="teal" tt="none" size="lg" className="discussion-ref">{label}</Badge></UnstyledButton></Popover.Target><Popover.Dropdown><Stack gap={5}><Text size="xs" c="dimmed">Ссылка на позицию прайса</Text><Text fw={650} size="sm">{r.label}</Text>{r.model&&<Text size="xs" c="dimmed">Модель: {r.model}</Text>}<Text fw={650}>{rub(r.price)}</Text><Text size="xs" c="dimmed">Цена на момент добавления ссылки. Смета не изменена.</Text></Stack></Popover.Dropdown></Popover>;
  return <Badge variant="light" color={r.kind==='staff'?'blue':'teal'} tt="none" size="lg" className="discussion-ref" title={r.kind==='service'&&r.price!=null?label+' · '+rub(r.price)+' (на момент ссылки)':label} rightSection={remove&&<ActionIcon size="xs" variant="transparent" aria-label={'Убрать '+label} onClick={remove}><IconX size={12}/></ActionIcon>}>{label}{r.kind==='service'&&r.price!=null?' · '+rub(r.price):''}</Badge>;
 }
 function CommentCard({row,onReply,onEdit,onPin,onDelete,onJump,busy}){
@@ -70,7 +71,8 @@ export function Discussion({orderId,active,initialFocus,onDraftChange}){
  const q=useQuery({queryKey:['discussion',orderId,focus],queryFn:({signal})=>api(path+'?focus='+focus,'GET',undefined,signal),enabled:active,refetchInterval:active?15000:false});
  const [search]=useDebouncedValue(suggest?.term||'',180);
  const choices=useQuery({queryKey:['discussion-refs',orderId,suggest?.kind,search],queryFn:({signal})=>api(path+'/references?kind='+suggest.kind+'&q='+encodeURIComponent(search),'GET',undefined,signal),enabled:active&&!!suggest});
- const matches=choices.data||[];
+ const waiting=!!suggest&&search!==suggest.term;
+ const matches=waiting?[]:choices.data||[];
  const rows=useMemo(()=>Array.from(new Map([...older,...(q.data?.items||[])].map(r=>[r.id,r])).values()).sort((a,b)=>b.id-a.id),[older,q.data]);
  const next=cursor===undefined?q.data?.next_before:cursor;
  useEffect(()=>{if(active&&pendingFocus.current&&rows.some(r=>r.id===pendingFocus.current)){const id=pendingFocus.current;pendingFocus.current=0;requestAnimationFrame(()=>{const element=document.getElementById('comment-'+id);element?.scrollIntoView({block:'center'});element?.focus({preventScroll:true})})}},[rows,active]);
@@ -96,7 +98,7 @@ export function Discussion({orderId,active,initialFocus,onDraftChange}){
   B(value);S(null);requestAnimationFrame(()=>{el?.focus();el?.setSelectionRange(start+before.length,start+before.length+selected.length)});
  };
  const marker=char=>{const el=editor.current,start=el?.selectionStart??body.length,end=el?.selectionEnd??start,space=start&&!/\s/.test(body[start-1])?' ':'',value=body.slice(0,start)+space+char+body.slice(end),pos=start+space.length+1;B(value);detect(value,pos);requestAnimationFrame(()=>{el?.focus();el?.setSelectionRange(pos,pos)})};
- const pick=r=>{if(!suggest)return;if(refs.length>=20&&!refs.some(x=>refKey(x)===refKey(r))){notify('Не более 20 ссылок в комментарии',true);return}const insertion=labelRef(r)+' ',value=body.slice(0,suggest.start)+insertion+body.slice(suggest.end),pos=suggest.start+insertion.length;if(value.length>12000)return;B(value);R(old=>old.some(x=>refKey(x)===refKey(r))?old:[...old,r]);S(null);requestAnimationFrame(()=>{editor.current?.focus();editor.current?.setSelectionRange(pos,pos)})};
+ const pick=r=>{if(!suggest||waiting)return;if(refs.length>=20&&!refs.some(x=>refKey(x)===refKey(r))){notify('Не более 20 ссылок в комментарии',true);return}const insertion=labelRef(r)+' ',value=body.slice(0,suggest.start)+insertion+body.slice(suggest.end),pos=suggest.start+insertion.length;if(value.length>12000)return;B(value);R(old=>old.some(x=>refKey(x)===refKey(r))?old:[...old,r]);S(null);requestAnimationFrame(()=>{editor.current?.focus();editor.current?.setSelectionRange(pos,pos)})};
  const addPhotos=items=>{
   if(editing){notify('Добавьте новые фотографии отдельным ответом',true);return}
   const list=Array.from(items||[]);let next=[...photos];
@@ -126,7 +128,7 @@ export function Discussion({orderId,active,initialFocus,onDraftChange}){
     </Group>
     <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={e=>{addPhotos(e.currentTarget.files);e.currentTarget.value=''}}/><input ref={cameraInput} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden onChange={e=>{addPhotos(e.currentTarget.files);e.currentTarget.value=''}}/>
     <Textarea ref={editor} aria-label="Текст комментария" placeholder="Напишите сообщение… @сотрудник, #услуга" value={body} onChange={e=>change(e.currentTarget.value)} onKeyDown={keyDown} onPaste={e=>{const files=Array.from(e.clipboardData.files);if(files.length&&!busy&&!editing){e.preventDefault();addPhotos(files)}}} autosize minRows={3} maxRows={10} maxLength={12000} disabled={busy}/>
-    {suggest&&<Paper withBorder p="xs" className="discussion-suggestions"><Group justify="space-between" gap={4}><Text size="xs" c="dimmed">{suggest.kind==='staff'?'Сотрудники с доступом к заявкам':'Услуги и позиции прайса этой категории'}</Text><ActionIcon aria-label="Закрыть подсказки" variant="subtle" color="gray" onClick={()=>S(null)}><IconX size={15}/></ActionIcon></Group>{choices.isFetching?<Loader size="xs"/>:choices.isError?<Text size="xs" c="red">Не удалось загрузить варианты</Text>:matches.length?matches.map((r,i)=><UnstyledButton key={refKey(r)} className="discussion-choice" data-active={i===choice||undefined} onMouseDown={e=>e.preventDefault()} onClick={()=>pick(r)}><Text size="sm" fw={500}>{labelRef(r)}</Text>{r.price!=null&&<Text size="xs" c="dimmed">{rub(r.price)}{r.model?' · '+r.model:''}</Text>}</UnstyledButton>):<Text size="xs" c="dimmed">Совпадений нет. Уточните название.</Text>}</Paper>}
+    {suggest&&<Paper withBorder p="xs" className="discussion-suggestions"><Group justify="space-between" gap={4}><Text size="xs" c="dimmed">{suggest.kind==='staff'?'Сотрудники с доступом к заявкам':'Услуги и позиции прайса этой категории'}</Text><ActionIcon aria-label="Закрыть подсказки" variant="subtle" color="gray" onClick={()=>S(null)}><IconX size={15}/></ActionIcon></Group>{waiting||choices.isFetching?<Loader size="xs"/>:choices.isError?<Text size="xs" c="red">Не удалось загрузить варианты</Text>:matches.length?matches.map((r,i)=><UnstyledButton key={refKey(r)} className="discussion-choice" data-active={i===choice||undefined} onMouseDown={e=>e.preventDefault()} onClick={()=>pick(r)}><Text size="sm" fw={500}>{labelRef(r)}</Text>{r.price!=null&&<Text size="xs" c="dimmed">{rub(r.price)}{r.model?' · '+r.model:''}</Text>}</UnstyledButton>):<Text size="xs" c="dimmed">Совпадений нет. Уточните название.</Text>}</Paper>}
     {!!refs.length&&<Group gap={5}>{refs.filter(r=>body.includes(labelRef(r))).map(r=><ReferenceChip key={refKey(r)} r={r} remove={()=>{R(old=>old.filter(x=>refKey(x)!==refKey(r)));B(old=>old.replace(labelRef(r),r.label))}}/>)}</Group>}
     {!!photos.length&&<Group gap="xs">{photos.map((file,i)=><PhotoPreview key={i+':'+file.name+':'+file.lastModified} file={file} remove={()=>P(old=>old.filter((_,j)=>j!==i))}/>)}</Group>}
     {editing?.photo_ids.length>0&&<Text size="xs" c="dimmed">При редактировании исходные фотографии сохраняются. Новые фото можно отправить ответом.</Text>}
