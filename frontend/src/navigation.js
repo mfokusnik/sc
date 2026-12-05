@@ -1,12 +1,13 @@
 // Stable route keys, permission-driven primary and secondary navigation.
 export const workRoutes=['overview','orders','clients','showcase','sales','parts','my-wages'];
 export const adminRoutes=['settings','intake-settings','status-settings','operations','prices','rules','wage-policy','users','mail','import','backup'];
-export const managerRoutes=['reports','daily-report','wages','staff-access','prices','rules','wage-policy'];
+export const managerRoutes=['reports','daily-report','wages','staff-access','prices','rules','wage-policy','intake-settings'];
 export const routePermission={overview:'orders',orders:'orders',mine:'orders',accepted:'orders',clients:'orders',showcase:'orders',sales:'orders',parts:null,'my-wages':'own_wages',reports:'reports','daily-report':'reports',wages:'wages','staff-access':'wages',prices:'pricing',rules:'pricing','wage-policy':'wages',settings:'settings','intake-settings':'settings','status-settings':'settings',operations:'settings',users:'users',mail:'settings',import:'settings',backup:'settings',intake:'intake',cartridges:'intake',order:'orders',client:'orders',scan:'orders',guide:null};
 export function mayOpen(page,has){
  if(page==='administration')return has('settings');
  if(page==='management')return managerRoutes.some(p=>mayOpen(p,has));
  if(!Object.hasOwn(routePermission,page))return false;
+ if(page==='intake-settings')return has('settings')||has('forms');
  if(page==='parts')return has('orders')||has('buy');
  return !routePermission[page]||has(routePermission[page]);
 }
