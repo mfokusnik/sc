@@ -12,14 +12,14 @@ import {isCompactPath} from './mobile-model.js';
 import {ConfirmHost} from './dialogs.jsx';
 import {ApiError,api,setBusinessTimezone} from './api.js';
 const queryClient=new QueryClient({queryCache:new QueryCache({onError:(error,query)=>{if(error.status===401&&query.queryKey[0]!=='session'){queryClient.removeQueries({predicate:q=>q.queryKey[0]!=='session'});queryClient.setQueryData(['session'],null)}}}),defaultOptions:{queries:{retry:(n,e)=>!(e instanceof ApiError&&e.status<500)&&n<1,staleTime:10000,refetchOnWindowFocus:true},mutations:{retry:false}}});
-const makeTheme=primaryColor=>createTheme({primaryColor,primaryShade:{light:8,dark:5},defaultRadius:'sm',fontSizes:{xs:'12px',sm:'13px',md:'14px',lg:'16px',xl:'20px'},fontFamily:'system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif',components:{Button:{defaultProps:{size:'sm'}},TextInput:{defaultProps:{size:'sm'}},Select:{defaultProps:{size:'sm'}},Textarea:{defaultProps:{size:'sm'}},Paper:{defaultProps:{radius:'md'}}}});
+const makeTheme=primaryColor=>createTheme({primaryColor,primaryShade:{light:8,dark:5},defaultRadius:'sm',fontSizes:{xs:'12px',sm:'13px',md:'14px',lg:'16px',xl:'20px'},fontFamily:'system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif',components:{Tooltip:{defaultProps:{withinPortal:true,zIndex:3000,openDelay:200,closeDelay:80,events:{hover:true,focus:true,touch:false}}},Button:{defaultProps:{size:'sm'}},TextInput:{defaultProps:{size:'sm'}},Select:{defaultProps:{size:'sm'}},Textarea:{defaultProps:{size:'sm'}},Paper:{defaultProps:{radius:'md'}}}});
 function BrandedApp(){
  const {data:brand}=useQuery({queryKey:['branding'],queryFn:()=>api('/branding')});
  const color=brand?.accent||'teal';
  setBusinessTimezone(brand?.timezone);
  useEffect(()=>{document.title=isCompactPath(location.pathname)?'SC Mobile · '+(brand?.name||'Сервисный центр'):brand?.name||'Сервисный центр';document.documentElement.dataset.brandColor=color;document.querySelector('link[rel="icon"]').href='/favicon.ico?v='+(brand?.icon||'default')},[brand,color]);
  const theme=React.useMemo(()=>makeTheme(color),[color]);
- return <MantineProvider theme={theme} defaultColorScheme="auto"><Notifications position="bottom-right" limit={3} zIndex={2600}/><App brand={brand}/><ConfirmHost/></MantineProvider>;
+ return <MantineProvider theme={theme} defaultColorScheme="light"><Notifications position="bottom-right" limit={3} zIndex={2600}/><App brand={brand}/><ConfirmHost/></MantineProvider>;
 }
 // Optional network-only service worker. Unsupported or insecure LAN contexts keep working in the browser.
 if(isCompactPath(location.pathname)&&window.isSecureContext&&'serviceWorker' in navigator){
