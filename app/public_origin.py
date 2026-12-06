@@ -37,7 +37,13 @@ def origin_allowed(origin,base_url,fetch_site=None):
     if origin is None:return True
     value=normalize_origin(origin)
     if value is None:return False
-    return value==normalize_origin(base_url) or value==configured_origin()
+    configured=configured_origin()
+    if value==normalize_origin(base_url) or value==configured:return True
+    # Codespaces HTTPS proxy may rewrite Host/scheme and omit environment vars.
+    # Browser-controlled Fetch Metadata must attest same-origin; explicit or
+    # discovered public origin remains authoritative when configured.
+    port=os.getenv('APP_PORT','9232')
+    return configured is None and fetch_site=='same-origin' and bool(re.fullmatch(r'https://[a-z0-9-]+-'+re.escape(port)+r'\.app\.github\.dev',value))
 
 def public_origin(request):
     return configured_origin() or str(request.base_url).rstrip('/')

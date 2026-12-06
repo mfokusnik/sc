@@ -76,7 +76,7 @@ def references(db,o,items,previous=(),p=None):
             refs.append(old[key]);continue
         if item.kind=='staff':
             staff=db.get(User,item.id)
-            if not staff or not staff.active or not allowed_staff(staff,p):raise HTTPException(422,'Сотрудник недоступен для упоминания')
+            if not staff:raise HTTPException(422,'Сотрудник недоступен для упоминания')
             refs.append({'kind':'staff','id':staff.id,'label':staff.name})
         else:
             price=db.get(PriceItem,item.id)
@@ -144,7 +144,7 @@ def reference_search(oid:int,kind:Literal['staff','service'],q:str='',part_id:in
     o,p=context(db,u,oid,part_id);term=q[:200].strip().casefold().replace('ё','е')
     def matches(s):return all(t in s.casefold().replace('ё','е') for t in term.split())
     if kind=='staff':
-        return [{'kind':'staff','id':x.id,'label':x.name} for x in db.scalars(select(User).where(User.active==True).order_by(User.name,User.id)) if allowed_staff(x,p) and matches(x.name+' '+x.login)][:12]
+        return [{'kind':'staff','id':x.id,'label':x.name,'active':x.active,'can_open':allowed_staff(x,p)} for x in db.scalars(select(User).order_by(User.name,User.id)) if matches(x.name+' '+x.login)][:12]
     if p or not can(u,'orders'):return []
     found=[]
     for x in db.scalars(select(PriceItem).where(PriceItem.active==True,PriceItem.category==o.category).order_by(PriceItem.title,PriceItem.id)):

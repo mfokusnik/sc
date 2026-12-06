@@ -14,7 +14,7 @@ def test_discussion_replies_mentions_and_photos(env):
     service=ok(admin.post('/api/prices',json={'category':'pc','title':'Чистка от пыли','price':100000,'line_kind':'labor'}),201)
     staff=ok(reception.get(path+'/references?kind=staff&q=engineer'))
     assert staff[0]['id']==engineer['id']
-    assert not any(x['label']=='buyer' for x in ok(reception.get(path+'/references?kind=staff')))
+    assert any(x['label']=='buyer' for x in ok(reception.get(path+'/references?kind=staff')))
     assert ok(reception.get(path+'/references?kind=service&q=чистка'))[0]['id']==service['id']
     refs=[{'kind':'staff','id':engineer['id']},{'kind':'service','id':service['id']}]
     key=uuid4().hex
@@ -66,8 +66,9 @@ def test_discussion_rejects_cross_order_replies_and_invalid_uploads(env):
     assert add(eng,p1,'',photos=[img()]*6).status_code==422
     assert add(eng,p1,'').status_code==422
     uid=ok(buyer.get('/api/me'))['user']['id']
-    assert add(eng,p1,'@buyer',[{'kind':'staff','id':uid}]).status_code==422
-    assert len(ok(eng.get(p1))['items'])==1
+    assert add(eng,p1,'@buyer',[{'kind':'staff','id':uid}]).status_code==201
+    assert not ok(buyer.get('/api/notifications'))['items']
+    assert len(ok(eng.get(p1))['items'])==2
     assert ok(eng.get(p2))['items']==[]
     assert ok(add(eng,p2,photos=[img()]),201)['photo_ids']
 
@@ -135,3 +136,16 @@ def test_parallel_staff_comments_do_not_overwrite_order_or_each_other(env):
     assert {r['body'] for r in ok(reception.get(path))['items']}=={'Измерения инженера','Решение руководителя'}
     assert ok(reception.get(base))['version']==o['version']
     assert ok(reception.get(path))['unread']==2
+
+
+def test_inactive_employee_can_be_mentioned(env):
+    from app.models import User
+    from sqlalchemy import select
+    make,factory=env
+    admin=make();order=intake(admin)['order'];path=f"/api/orders/{order['id']}/discussion"
+    with factory.begin() as db:
+        staff=db.scalar(select(User).where(User.login=='engineer'));staff.active=False;uid=staff.id
+    result=ok(admin.get(path+'/references?kind=staff&q=engineer'))
+    assert result[0]['id']==uid and not result[0]['active']
+    row=ok(add(admin,path,'@engineer',[{'kind':'staff','id':uid}],photos=[img()]),201)
+    assert row['refs'][0]['id']==uid and row['photo_ids']
