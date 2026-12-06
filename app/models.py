@@ -441,3 +441,29 @@ class DirectMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
     read_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
     __table_args__=(UniqueConstraint('sender_id','request_key'),CheckConstraint('sender_id != recipient_id'),)
+
+class BackupSchedule(Base):
+    __tablename__='backup_schedule'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean,default=False)
+    frequency: Mapped[str] = mapped_column(String(16),default='daily')
+    hour: Mapped[int] = mapped_column(Integer,default=2)
+    minute: Mapped[int] = mapped_column(Integer,default=0)
+    weekday: Mapped[int] = mapped_column(Integer,default=0)
+    month_days: Mapped[list] = mapped_column(JSON,default=lambda:[1])
+    recipient: Mapped[str] = mapped_column(String(254),default='')
+    password_token: Mapped[str] = mapped_column(Text,default='')
+    retain: Mapped[int] = mapped_column(Integer,default=14)
+    last_slot: Mapped[str] = mapped_column(String(16),default='')
+    configured_at: Mapped[datetime] = mapped_column(DateTime,default=now)
+
+class BackupRun(Base):
+    __tablename__='backup_runs'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime,default=now)
+    finished_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
+    status: Mapped[str] = mapped_column(String(24),default='running')
+    filename: Mapped[str] = mapped_column(String(100),default='')
+    size: Mapped[int] = mapped_column(BigInteger,default=0)
+    mail_status: Mapped[str] = mapped_column(String(24),default='not_requested')
+    message: Mapped[str] = mapped_column(String(300),default='')

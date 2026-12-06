@@ -75,8 +75,11 @@ def mail_config(db):
     return fields(m,'host','port','sender','username') if m else MailIn().model_dump()
 def mail_ready(c):
     return bool(c['host'] and c['sender'] and (not c['username'] or os.getenv('SMTP_PASSWORD')))
-def send_mail(c,to,subject,body):
+def send_mail(c,to,subject,body,attachment=None):
     msg=EmailMessage();msg['From']=c['sender'];msg['To']=to;msg['Subject']=subject;msg.set_content(body)
+    if attachment is not None:
+        filename,data=attachment
+        msg.add_attachment(data,maintype='application',subtype='zip',filename=filename)
     context=ssl.create_default_context()
     client=smtplib.SMTP_SSL(c['host'],465,timeout=10,context=context) if c['port']==465 else smtplib.SMTP(c['host'],587,timeout=10)
     with client as smtp:

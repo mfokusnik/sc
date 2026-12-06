@@ -60,6 +60,20 @@ from .status_settings import router as status_settings_router, status_variants, 
 app.include_router(status_settings_router)
 from .system_backup import router as system_backup_router
 app.include_router(system_backup_router)
+from .backup_schedule import router as backup_schedule_router, scheduler as backup_scheduler
+app.include_router(backup_schedule_router)
+
+@app.on_event('startup')
+async def start_backup_scheduler():
+    app.state.backup_scheduler=asyncio.create_task(backup_scheduler())
+
+@app.on_event('shutdown')
+async def stop_backup_scheduler():
+    task=getattr(app.state,'backup_scheduler',None)
+    if task:
+        task.cancel()
+        try:await task
+        except asyncio.CancelledError:pass
 from .personal_workspace import router as personal_workspace_router
 app.include_router(personal_workspace_router)
 from .personal_notes import router as personal_notes_router

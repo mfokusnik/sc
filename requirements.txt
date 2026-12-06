@@ -10,3 +10,5 @@ qrcode==8.2
 Pillow==12.3.0
 openpyxl==3.1.5
 defusedxml==0.7.1
+pyzipper==0.4.0
+cryptography==51.0.1

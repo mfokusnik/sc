@@ -21,6 +21,18 @@ def available():
     return (make_url(settings.database_url).get_backend_name()=='postgresql'
             and bool(shutil.which('pg_dump')) and bool(shutil.which('pg_restore')))
 
+def create_dump(dest):
+    url=make_url(settings.database_url)
+    env={**os.environ,'PGPASSWORD':url.password or '', 'PGCONNECT_TIMEOUT':'10'}
+    args=['pg_dump','--format=custom','--no-password','--file',str(dest)]
+    if url.host:args+=['--host',url.host]
+    if url.port:args+=['--port',str(url.port)]
+    if url.username:args+=['--username',url.username]
+    args+=['--dbname',url.database]
+    subprocess.run(args,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=600)
+    if not dest.stat().st_size:raise RuntimeError('empty dump')
+    subprocess.run(['pg_restore','--list',str(dest)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=30)
+
 @router.get('/api/system/backup-status')
 def backup_status(u=Depends(require('settings'))):
     return {'available':available()}
@@ -35,16 +47,7 @@ def backup(u=Depends(require('settings'))):
     try:
         folder=tempfile.TemporaryDirectory(prefix='sc-backup-')
         dest=Path(folder.name)/'backup.dump'
-        url=make_url(settings.database_url)
-        env={**os.environ,'PGPASSWORD':url.password or '', 'PGCONNECT_TIMEOUT':'10'}
-        args=['pg_dump','--format=custom','--no-password','--file',str(dest)]
-        if url.host:args+=['--host',url.host]
-        if url.port:args+=['--port',str(url.port)]
-        if url.username:args+=['--username',url.username]
-        args+=['--dbname',url.database]
-        subprocess.run(args,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=600)
-        if not dest.stat().st_size:raise RuntimeError('empty dump')
-        subprocess.run(['pg_restore','--list',str(dest)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=30)
+        create_dump(dest)
         stamp=datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%SZ')
         response=FileResponse(dest,filename=f'sc-{stamp}.dump',media_type='application/octet-stream',
                               headers={'Cache-Control':'no-store'},background=BackgroundTask(folder.cleanup))

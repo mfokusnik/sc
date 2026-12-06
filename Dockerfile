@@ -17,6 +17,7 @@ COPY app app
 COPY --from=ui-build /frontend/dist app/ui
 COPY migrations migrations
 COPY alembic.ini .
+RUN mkdir -p /app/backups && chown appuser:appuser /app/backups && chmod 700 /app/backups
 USER appuser
 EXPOSE 9232
 CMD ["sh","-c","alembic upgrade head && python -m app.bootstrap && exec uvicorn app.main:app --host 0.0.0.0 --port 9232 --no-proxy-headers"]

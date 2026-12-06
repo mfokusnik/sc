@@ -25,9 +25,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       COOKIE_SECURE: ${COOKIE_SECURE:-0}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SC_BACKUP_KEY: ${SC_BACKUP_KEY:-}
       SC_CATEGORY_MODEL: ${SC_CATEGORY_MODEL:-}
     volumes:
       - ${SC_SEED_DIR:-./seed}:/app/seed:ro
+      - backup_data:/app/backups
     depends_on:
       db:
         condition: service_healthy
@@ -39,3 +41,4 @@ services:
       retries: 5
 volumes:
   postgres_data:
+  backup_data:

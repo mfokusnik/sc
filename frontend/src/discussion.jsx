@@ -1,3 +1,4 @@
+import {openRecordLink} from './share-links.js';
 import {HintIcon} from './ui-actions.jsx';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -53,7 +54,7 @@ function strikePlugin(){
   walk(tree);
  };
 }
-const markdownComponents={img:({alt})=><Text component="span" c="dimmed">[Изображение: {alt||'внешнее'}]</Text>,a:({href,children})=><Anchor href={href} target="_blank" rel="noopener noreferrer">{children}</Anchor>};
+const markdownComponents={img:({alt})=><Text component="span" c="dimmed">[Изображение: {alt||'внешнее'}]</Text>,a:({href,children})=><Anchor href={href} target="_blank" rel="noopener noreferrer" onClick={e=>{if(!e.ctrlKey&&!e.metaKey&&openRecordLink(href))e.preventDefault()}}>{children}</Anchor>};
 function PhotoPreview({file,remove}){
  const [url,U]=useState('');
  useEffect(()=>{const value=URL.createObjectURL(file);U(value);return()=>URL.revokeObjectURL(value)},[file]);
