@@ -17,7 +17,6 @@ const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toStr
 const labelRef=r=>(r.kind==='staff'?'@':'#')+r.label;
 const refKey=r=>r.kind+':'+r.id;
 import {MAX_PHOTOS,MAX_SIZE,MAX_TOTAL,photoInputTypes,preparePhoto} from './photo-prepare.js';
-const reactionKinds=[['like','👍','Согласен'],['seen','👀','Увидел'],['done','✅','Принято']];
 
 // ReactMarkdown never interprets raw HTML or remote images. Support inline strike
 // without a new parser dependency; regular Markdown handles lists and quotations.
@@ -50,7 +49,7 @@ class SafeCommentText extends React.Component{
  static getDerivedStateFromError(){return {failed:true}}
  render(){return this.state.failed?<Box className="discussion-plain">{this.props.body}</Box>:<ReactMarkdown remarkPlugins={[strikePlugin,remarkSCLinks]} components={markdownComponents}>{this.props.body}</ReactMarkdown>}
 }
-function CommentCard({row,onReply,onEdit,onPin,onDelete,onJump,onReact,onCopy,onGallery,photoUrl,busy,own}){
+function CommentCard({row,onReply,onEdit,onPin,onDelete,onJump,onCopy,onGallery,photoUrl,busy,own}){
  return <article id={'comment-'+row.id} className="discussion-comment" data-own={own||undefined} data-pinned={row.pinned||undefined} tabIndex={-1}>
   <Group align="start" gap="sm" wrap="nowrap">
    <StaffAvatar person={row.person||{id:row.author_id,name:row.author}} size={40}/>
@@ -64,7 +63,7 @@ function CommentCard({row,onReply,onEdit,onPin,onDelete,onJump,onReact,onCopy,on
      {row.body&&<Box className="discussion-markdown"><SafeCommentText key={row.version} body={row.body}/></Box>}
      {!!row.refs.length&&<Group gap={5} mt="xs">{row.refs.map(r=><ReferenceChip key={refKey(r)} r={r}/>)}</Group>}
      {!!row.photo_ids.length&&<Group gap="xs" mt="sm" className="discussion-photos">{row.photo_ids.map(id=><Anchor key={id} href={photoUrl(row.id,id)} onClick={e=>{e.preventDefault();onGallery(row,id)}} aria-label={'Открыть фотографию '+id}><Image src={photoUrl(row.id,id)} alt="Фото из комментария" loading="lazy" w={124} h={100} fit="cover" radius="sm"/></Anchor>)}</Group>}
-     <Group className="discussion-actions" gap={6} mt={10}><Button variant="subtle" color="gray" size="compact-sm" leftSection={<IconArrowBackUp size={15}/>} onClick={()=>onReply(row)} disabled={busy}>Ответить</Button>{reactionKinds.filter(([kind])=>row.reactions?.some(r=>r.kind===kind)).map(([kind,emoji,label])=>{const r=row.reactions?.find(x=>x.kind===kind);return <Button key={kind} size="compact-sm" color={r?.mine?'teal':'gray'} variant={r?.mine?'light':'default'} aria-label={label} aria-pressed={!!r?.mine} title={label+(r?.staff?.length?': '+r.staff.join(', '):'')} onClick={()=>onReact(row,kind,!r?.mine)} disabled={busy}>{emoji}{r?.count?' '+r.count:''}</Button>})}<Menu withinPortal zIndex={900} position="bottom-start"><Menu.Target><Button variant="subtle" color="gray" size="compact-sm" disabled={busy}>＋ Реакция</Button></Menu.Target><Menu.Dropdown>{reactionKinds.map(([kind,emoji,label])=>{const r=row.reactions?.find(x=>x.kind===kind);return <Menu.Item key={kind} onClick={()=>onReact(row,kind,!r?.mine)}>{emoji} {label}{r?.mine?' · снять':''}</Menu.Item>})}</Menu.Dropdown></Menu></Group>{row.reactions?.some(r=>r.kind==='done')&&<Text size="xs" c="dimmed" mt={4}>Принято: {row.reactions.find(r=>r.kind==='done').staff?.join(', ')}</Text>}
+     <Group className="discussion-actions" gap={6} mt={10}><Button variant="subtle" color="gray" size="compact-sm" leftSection={<IconArrowBackUp size={15}/>} onClick={()=>onReply(row)} disabled={busy}>Ответить</Button></Group>
     </>}
    </Box>
   </Group>
@@ -136,7 +135,6 @@ export function Discussion({orderId,partId,active,initialFocus,onDraftChange}){
  const pin=row=>run(async()=>refresh(await call('/'+row.id+'/pin','PATCH',{version:row.version,pinned:!row.pinned})));
  const remove=async row=>{if(!await confirmDialog({title:'Удалить комментарий',message:'В обсуждении останется отметка об удалении. История сохранится.',confirmLabel:'Удалить',color:'red'}))return;run(async()=>refresh(await call('/'+row.id+'?version='+row.version,'DELETE')))};
  const loadOlder=()=>run(async()=>{const data=await call('?before='+next+'&q='+encodeURIComponent(term));O(old=>[...old,...data.items]);C(data.next_before)});
- const react=(row,kind,enabled)=>run(async()=>refresh(await call('/'+row.id+'/reaction','PUT',{kind,enabled})));
  const subscription=()=>run(async()=>{await call('/subscription','PUT',{enabled:!q.data?.subscribed});await refresh()});
  const read=()=>run(async()=>{const through=Math.max(0,...(q.data?.items||[]).map(r=>r.id));if(through){await call('/read','POST',{through});await qc.invalidateQueries({queryKey:['inbox']});await qc.invalidateQueries({queryKey:['orders']});await refresh()}});
  const copy=async row=>{const url=new URL(location.origin+location.pathname);url.searchParams.set('order',orderId);url.searchParams.set('comment',row.id);if(partId)url.searchParams.set('part',partId);try{await navigator.clipboard.writeText(url.href);notify('Ссылка скопирована')}catch{Link(url.href)}};
@@ -167,7 +165,7 @@ export function Discussion({orderId,partId,active,initialFocus,onDraftChange}){
   </Paper>
   <Load query={q}>{data=><Stack gap="xs">
    {!term&&!!data.pinned.length&&<Paper p="sm" withBorder className="discussion-pinned"><Group gap={6}><IconPin size={16}/><Text size="sm" fw={650}>Закреплённые</Text></Group>{data.pinned.map(r=><UnstyledButton key={r.id} className="discussion-choice" onClick={()=>jump(r.id)}><Text size="xs" fw={600}>{r.author}</Text><Text size="sm" lineClamp={2}>{r.body||'Фотография / ссылка'}</Text></UnstyledButton>)}</Paper>}
-   {!rows.length?<Text size="sm" c="dimmed" ta="center" py="xl">{term?'Сообщений не найдено':'Пока нет сообщений. Начните обсуждение.'}</Text>:rows.map(row=><CommentCard key={row.id} row={row} onReply={startReply} onEdit={startEdit} onPin={pin} onDelete={remove} onJump={jump} onReact={react} onCopy={copy} photoUrl={photoUrl} onGallery={(r,id)=>G({cid:r.id,ids:r.photo_ids,index:r.photo_ids.indexOf(id)})} busy={busy} own={row.author_id===uid}/>)}
+   {!rows.length?<Text size="sm" c="dimmed" ta="center" py="xl">{term?'Сообщений не найдено':'Пока нет сообщений. Начните обсуждение.'}</Text>:rows.map(row=><CommentCard key={row.id} row={row} onReply={startReply} onEdit={startEdit} onPin={pin} onDelete={remove} onJump={jump} onCopy={copy} photoUrl={photoUrl} onGallery={(r,id)=>G({cid:r.id,ids:r.photo_ids,index:r.photo_ids.indexOf(id)})} busy={busy} own={row.author_id===uid}/>)}
    {next&&<Button variant="default" loading={busy} onClick={loadOlder}>Показать предыдущие сообщения</Button>}
   </Stack>}</Load>
   <Modal opened={!!gallery} onClose={()=>G(null)} closeOnEscape={false} classNames={{content:'discussion-gallery'}} title={gallery?'Фото '+(gallery.index+1)+' из '+gallery.ids.length:'Фото'} size="xl" centered zIndex={850}>{gallery&&<Stack><Image src={photoUrl(gallery.cid,gallery.ids[gallery.index])} fit="contain" mah="70dvh" alt="Фото из комментария"/><Group justify="space-between"><HintIcon aria-label="Предыдущее фото" onClick={()=>movePhoto(-1)} disabled={gallery.ids.length<2}><IconChevronLeft/></HintIcon><Anchor href={photoUrl(gallery.cid,gallery.ids[gallery.index])} target="_blank" rel="noopener noreferrer">Открыть оригинал</Anchor><HintIcon aria-label="Следующее фото" onClick={()=>movePhoto(1)} disabled={gallery.ids.length<2}><IconChevronRight/></HintIcon></Group></Stack>}</Modal>
