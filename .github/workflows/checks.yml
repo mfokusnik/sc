@@ -15,6 +15,7 @@ on:
           - frontend
           - navigation
           - personal-workspace
+          - mobile-pocket
           - collaboration-sales
           - frontdesk
           - intake-suggestions
@@ -120,7 +121,7 @@ jobs:
           case "$SUITE" in
             frontdesk) python scripts/frontdesk_smoke.py ;;
             ui-smoke) python scripts/ui_smoke.py ;;
-            navigation|personal-workspace|collaboration-sales|intake-suggestions|intake-settings|archive-dialog|wages|client-knowledge|import-analytics|price-navigation|settings)
+            navigation|personal-workspace|mobile-pocket|collaboration-sales|intake-suggestions|intake-settings|archive-dialog|wages|client-knowledge|import-analytics|price-navigation|settings)
               python scripts/frontdesk_smoke.py "--$SUITE" ;;
             *) echo "Unknown suite"; exit 1 ;;
           esac
@@ -183,6 +184,11 @@ jobs:
       - name: Personal workspace and local recommendations
         if: ${{ !cancelled() && inputs.suite == 'full' && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
         run: python scripts/frontdesk_smoke.py --personal-workspace
+        env:
+          UI_SCREENSHOTS: artifacts/ui
+      - name: Compact SC Mobile role and purchase acceptance
+        if: ${{ !cancelled() && inputs.suite == 'full' && steps.stack.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
+        run: python scripts/frontdesk_smoke.py --mobile-pocket
         env:
           UI_SCREENSHOTS: artifacts/ui
       - name: New front desk API and mobile acceptance
