@@ -9,6 +9,7 @@ import '@mantine/notifications/styles.css';
 import '@mantine/charts/styles.css';
 import './styles.css';
 import {App} from './workspace.jsx';
+import {isCompactPath} from './mobile-model.js';
 import {ConfirmHost} from './dialogs.jsx';
 import {ApiError,api,setBusinessTimezone} from './api.js';
 ModuleRegistry.registerModules([AllCommunityModule]);
@@ -18,8 +19,12 @@ function BrandedApp(){
  const {data:brand}=useQuery({queryKey:['branding'],queryFn:()=>api('/branding')});
  const color=brand?.accent||'teal';
  setBusinessTimezone(brand?.timezone);
- useEffect(()=>{document.title=brand?.name||'Сервисный центр';document.documentElement.dataset.brandColor=color;document.querySelector('link[rel="icon"]').href='/favicon.ico?v='+(brand?.icon||'default')},[brand,color]);
+ useEffect(()=>{document.title=isCompactPath(location.pathname)?'SC Mobile · '+(brand?.name||'Сервисный центр'):brand?.name||'Сервисный центр';document.documentElement.dataset.brandColor=color;document.querySelector('link[rel="icon"]').href='/favicon.ico?v='+(brand?.icon||'default')},[brand,color]);
  const theme=React.useMemo(()=>makeTheme(color),[color]);
  return <MantineProvider theme={theme} defaultColorScheme="auto"><Notifications position="bottom-right" limit={3} zIndex={2600}/><App brand={brand}/><ConfirmHost/></MantineProvider>;
+}
+// Optional network-only service worker. Unsupported or insecure LAN contexts keep working in the browser.
+if(isCompactPath(location.pathname)&&window.isSecureContext&&'serviceWorker' in navigator){
+ navigator.serviceWorker.register('/mobile-sw.js',{scope:'/mobile'}).catch(()=>{});
 }
 createRoot(document.getElementById('root')).render(<QueryClientProvider client={queryClient}><BrandedApp/></QueryClientProvider>);
