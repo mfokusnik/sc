@@ -92,3 +92,30 @@ def test_advance_payout_negative_balance_and_cash_report(env):
     o=ok(eng.patch(url,json={'version':o['version'],'status':'ready'}))
     o=ok(eng.patch(url+'/payment',json={'version':o['version'],'paid':True,'issue':True}))
     assert ok(eng.get('/api/wages/mine/balance'))['balance']==30000
+
+
+def test_wage_request_inbox_manager_self_and_resolution(env):
+    make,_=env
+    admin=make(); director=make('director'); eng=make('engineer'); buyer=make('buyer')
+    uid=ok(director.get('/api/me'))['user']['id']
+    req=ok(director.post('/api/wages/requests',json={'amount':50000,'note':'Аванс'}),201)
+    rid=req['id']
+    def notices(client):
+        return [n for n in ok(client.get('/api/notifications'))['items'] if n.get('wage_request_id')==rid]
+    for manager in (admin,director):
+        assert any(n['kind']=='wage_requested' and n['order_id'] is None for n in notices(manager))
+        assert any(t['wage_request_id']==rid for t in ok(manager.get('/api/attention'))['wage_requests'])
+    assert not notices(eng) and not notices(buyer)
+    assert not ok(eng.get('/api/attention'))['wage_requests']
+    ok(director.post('/api/notifications/read'))
+    assert any(t['wage_request_id']==rid for t in ok(director.get('/api/attention'))['wage_requests'])
+    assert ok(director.get('/api/wages/mine/balance'))['balance']==0
+    body={'amount':50000,'request_key':str(uuid4()),'request_id':rid}
+    entry=ok(admin.post(f'/api/wages/staff/{uid}/payout',json=body),201)
+    assert ok(admin.post(f'/api/wages/staff/{uid}/payout',json=body),201)['id']==entry['id']
+    assert sum(n['kind']=='wage_paid' for n in notices(director))==1
+    assert not ok(admin.get('/api/attention'))['wage_requests']
+    assert ok(director.get('/api/wages/mine/balance'))['balance']==-50000
+    req2=ok(eng.post('/api/wages/requests',json={'amount':10000}),201)
+    ok(admin.post(f"/api/wages/requests/{req2['id']}/dismiss"))
+    assert any(n['kind']=='wage_dismissed' and n.get('wage_request_id')==req2['id'] for n in ok(eng.get('/api/notifications'))['items'])

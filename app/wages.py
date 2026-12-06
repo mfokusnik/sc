@@ -9,7 +9,7 @@ from pydantic import Field
 from sqlalchemy import select,func,update,or_
 from sqlalchemy.orm import Session
 from .db import db_session
-from .models import User,Order,OrderLine,WageEntry,WageRequest,PartRequest,RetailSale,PriceItem,now
+from .models import User,Order,OrderLine,WageEntry,WageRequest,StaffNotification,PartRequest,RetailSale,PriceItem,now
 from .schemas import Strict,Version
 from .domain import get,check_version,lines,event,org,touch,business_date
 from .security import current,require,can
@@ -84,7 +84,12 @@ def reverse_accrual(db,actor,o):
 def entry_dict(e):
     return fields(e,'id','user_id','order_id','kind','amount','basis','percent','note','created_at','reverses_id','breakdown','trigger')
 def request_dict(r):
-    return fields(r,'id','user_id','amount','note','state','created_at','decided_at','entry_id')
+    return fields(r,'id','user_id','amount','note','state','created_at','decided_at','decided_by','entry_id')
+
+def notify_wage(db,actor,req,kind,message,recipients):
+    # Self notifications are intentional: a manager can also request their own pay.
+    for uid in set(recipients):
+        db.add(StaffNotification(recipient_id=uid,actor_id=actor.id,wage_request_id=req.id,kind=kind,message=message))
 def account(db,u):
     counts=dict(db.execute(select(Order.status,func.count(Order.id)).where(Order.assignee_id==u.id).group_by(Order.status)).all())
     accepted=db.scalar(select(func.count(Order.id)).where(Order.created_by==u.id))
@@ -135,7 +140,10 @@ def request_money(body:RequestIn,db:Session=Depends(db_session),u=Depends(requir
     existing=db.scalar(select(WageRequest).where(WageRequest.user_id==u.id,WageRequest.state=='pending').limit(1))
     if existing:raise HTTPException(409,'Уже есть запрос на выплату')
     r=WageRequest(user_id=u.id,amount=body.amount,note=body.note)
-    db.add(r);db.flush();event(db,u,'wage.requested','wage',u.id,{'request_id':r.id});db.commit();return request_dict(r)
+    db.add(r);db.flush()
+    recipients=[e.id for e in db.scalars(select(User).where(User.active==True)) if can(e,'wages')]
+    notify_wage(db,u,r,'wage_requested','Новый запрос на выплату / аванс',recipients)
+    event(db,u,'wage.requested','wage',u.id,{'request_id':r.id});db.commit();return request_dict(r)
 
 class PayoutIn(RequestIn):
     request_key:UUID
@@ -154,7 +162,9 @@ def payout(uid:int,body:PayoutIn,db:Session=Depends(db_session),u=Depends(requir
     before=balance(db,uid)
     e=WageEntry(user_id=uid,actor_id=u.id,kind='payout',amount=-body.amount,note=body.note,request_key=str(body.request_key))
     db.add(e);db.flush()
-    if req:req.state='paid' if body.amount>=req.amount else 'partial';req.decided_at=now();req.decided_by=u.id;req.entry_id=e.id
+    if req:
+        req.state='paid' if body.amount>=req.amount else 'partial';req.decided_at=now();req.decided_by=u.id;req.entry_id=e.id
+        notify_wage(db,u,req,'wage_paid' if req.state=='paid' else 'wage_partial','Выплата по вашему запросу проведена' if req.state=='paid' else 'По вашему запросу проведена частичная выплата',[uid])
     event(db,u,'wage.paid','wage',uid,{'entry_id':e.id,'amount':body.amount,'balance_before':before,'balance_after':before-body.amount});db.commit();return entry_dict(e)
 
 @router.post('/api/wages/requests/{rid}/dismiss')
@@ -162,6 +172,7 @@ def dismiss(rid:int,db:Session=Depends(db_session),u=Depends(require('wages'))):
     r=get(db,WageRequest,rid);lock_user(db,r.user_id);db.refresh(r)
     if r.state!='pending':raise HTTPException(409,'Запрос уже обработан')
     r.state='dismissed';r.decided_at=now();r.decided_by=u.id
+    notify_wage(db,u,r,'wage_dismissed','Ваш запрос на выплату закрыт без выплаты',[r.user_id])
     event(db,u,'wage.request_dismissed','wage',r.user_id,{'request_id':rid});db.commit();return request_dict(r)
 
 class AdjustmentIn(Strict):
