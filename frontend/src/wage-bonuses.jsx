@@ -1,0 +1,34 @@
+import React,{useState} from 'react';
+import {Alert,Badge,Button,Group,MultiSelect,NumberInput,Paper,Select,SimpleGrid,Stack,Switch,Text,TextInput,Title} from '@mantine/core';
+import {IconPlus} from '@tabler/icons-react';
+import {Load,Panel,useAction,useData} from './shared.jsx';
+import {api,rub} from './api.js';
+import {confirmDialog} from './dialogs.jsx';
+
+const metrics={salary:'Оклад за месяц',refill_qty:'Количество заправок',service_qty:'Количество работ',service_revenue:'Выручка от работ',retail_qty:'Количество товаров',retail_revenue:'Выручка от продаж'};
+const money=m=>m.endsWith('_revenue');
+const key=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');
+const newRule=()=>({key:key(),name:'Новая премия',enabled:false,employees:[],metric:'refill_qty',threshold:100,reward:'fixed',value:150000,service:'',effective_month:''});
+export function WageBonuses({dirty}){
+ const q=useData(['wage-bonus-settings'],'/wage-bonuses/settings');
+ return <Load query={q}>{data=><BonusEditor data={data} dirty={dirty}/>}</Load>;
+}
+function BonusEditor({data,dirty}){
+ const [rules,R]=useState(data.rules),[rev,V]=useState(data.revision),[selected,S]=useState(data.rules[0]?.key||''),[month,M]=useState(data.month),a=useAction();
+ const [changed,C]=useState(false);
+ const r=rules.find(x=>x.key===selected),patch=v=>{C(true);if(dirty)dirty.current=true;R(old=>old.map(x=>x.key===selected?{...x,...v}:x))};
+ const add=()=>{const x=newRule();R(old=>[...old,x]);S(x.key);C(true);if(dirty)dirty.current=true};
+ const valid=rules.every(x=>x.name.trim()&&Number.isSafeInteger(x.threshold)&&x.threshold>=0&&Number.isSafeInteger(x.value)&&x.value>0&&(!x.enabled||x.employees.length>0)&&(x.reward!=='percent'||x.value<=100));
+ const query=useData(['wage-bonus-preview',month],'/wage-bonuses/preview?month='+encodeURIComponent(month),/^\d{4}-\d{2}$/.test(month));
+ return <Stack gap="md"><Panel title="Оклады и премии"><Text size="sm" c="dimmed">Правила дополняют сдельные начисления. Примеры выключены. Назначьте сотрудников и проверьте условия, прежде чем включать правило.</Text>
+ <Group align="end"><Select flex={1} label="Правило" data={rules.map(x=>({value:x.key,label:x.name+(x.enabled?'':' · отключено')}))} value={selected||null} onChange={v=>S(v||'')} allowDeselect={false}/><Button leftSection={<IconPlus size={16}/>} variant="light" onClick={add} disabled={rules.length>=60}>Добавить</Button></Group>
+ {r&&<Paper withBorder p="md"><Stack><Switch label="Правило включено" checked={r.enabled} onChange={e=>patch({enabled:e.currentTarget.checked})}/><TextInput label="Название" value={r.name} maxLength={120} onChange={e=>patch({name:e.currentTarget.value})}/><MultiSelect label="Сотрудники" searchable data={data.employees.map(e=>({value:String(e.id),label:e.name+(e.active?'':' · неактивен')}))} value={r.employees.map(String)} onChange={v=>patch({employees:v.map(Number)})}/>
+ <Select label="Показатель" data={Object.entries(metrics).map(([value,label])=>({value,label}))} value={r.metric} allowDeselect={false} onChange={v=>patch({metric:v,threshold:v==='salary'?0:money(v)?10000000:100,reward:'fixed',value:r.reward==='percent'?150000:r.value,service:''})}/>
+ {['service_qty','service_revenue'].includes(r.metric)&&<TextInput label="Название работы содержит (необязательно)" value={r.service} onChange={e=>patch({service:e.currentTarget.value})}/>}
+ <SimpleGrid cols={{base:1,sm:2}}>{r.metric!=='salary'&&<NumberInput label={money(r.metric)?'Порог, ₽':'Порог, шт.'} min={0} max={money(r.metric)?100000000:10000000000} value={r.threshold/(money(r.metric)?100:1)} decimalScale={money(r.metric)?2:0} onChange={v=>patch({threshold:v===''?null:Math.round(Number(v)*(money(r.metric)?100:1))})}/>}<Select label="Расчёт" data={[{value:'fixed',label:'Фиксированная сумма'},...(money(r.metric)?[{value:'percent',label:'Процент от всей выручки'}]:r.metric!=='salary'?[{value:'per_unit',label:'За каждую единицу'}]:[])]} value={r.reward} allowDeselect={false} onChange={v=>patch({reward:v,value:v==='percent'?5:150000})}/><NumberInput label={r.reward==='percent'?'Процент':'Сумма, ₽'} min={r.reward==='percent'?1:0.01} max={r.reward==='percent'?100:1000000} decimalScale={r.reward==='percent'?0:2} value={r.value/(r.reward==='percent'?1:100)} onChange={v=>patch({value:v===''?null:Math.round(Number(v)*(r.reward==='percent'?1:100))})}/></SimpleGrid>
+ <Text size="xs" c="dimmed">{r.effective_month?'Действует с '+r.effective_month+'. ':''}Включение и изменение действующего правила применяется с текущего месяца. Проведённые начисления не меняются.</Text>
+ <Group justify="end"><Button variant="subtle" color="red" onClick={async()=>{if(await confirmDialog('Удалить правило? Проведённые начисления сохранятся.')){R(old=>old.filter(x=>x.key!==r.key));S('');C(true);if(dirty)dirty.current=true}}}>Удалить</Button></Group></Stack></Paper>}
+ <Button loading={a.busy} disabled={!valid||!changed} onClick={()=>a.run(()=>api('/wage-bonuses/settings','PUT',{revision:rev,rules}),x=>{R(x.rules);V(x.revision);C(false);if(dirty)dirty.current=false})}>Сохранить оклады и премии</Button></Panel>
+ <Panel title="Расчёт за месяц"><TextInput type="month" label="Расчётный месяц" value={month} max={data.month} onChange={e=>M(e.currentTarget.value)}/><Text size="xs" c="dimmed">В расчёт входят полностью оплаченные и выданные работы, заправки и зарегистрированные розничные продажи. Оклад — вручную подтверждаемая сумма за полный месяц, без табеля. Процент и ставка начисляются на весь достигнутый объём, не только превышение порога.</Text>
+ {changed?<Alert color="orange">Сохраните правила перед расчётом.</Alert>:month&&<Load query={query}>{x=><Stack gap="xs">{!x.closed&&<Alert color="blue">Текущий месяц: предварительный расчёт. Начисления можно провести после окончания месяца.</Alert>}{!x.rows.length&&<Text size="sm" c="dimmed">Нет включённых правил на этот месяц.</Text>}{x.rows.map(row=><Paper withBorder p="sm" key={row.key}><Group justify="space-between" align="start"><Stack gap={2}><Text fw={650}>{row.employee} · {row.name}</Text><Text size="xs" c="dimmed">Факт: {money(row.metric)?rub(row.actual):row.metric==='salary'?'месяц':row.actual+' шт.'}{row.threshold>0?' · порог '+(money(row.metric)?rub(row.threshold):row.threshold):''}</Text></Stack><Stack align="end" gap={4}><Text fw={700}>{rub(row.posted?row.posted_amount:row.amount)}</Text>{row.posted?<Badge variant="light">Начислено</Badge>:<Button size="xs" disabled={!x.closed||!row.amount||a.busy} onClick={async()=>{if(await confirmDialog({title:'Подтвердить начисление',message:row.employee+' · '+rub(row.amount)+' за '+month+'. Деньги не выдаются.',confirmLabel:'Начислить'}))a.run(()=>api('/wage-bonuses/award','POST',{month,key:row.key,amount:row.amount}))}}>Начислить</Button>}</Stack></Group></Paper>)}</Stack>}</Load>}</Panel></Stack>
+}

@@ -51,6 +51,8 @@ app.include_router(collaboration_router)
 app.include_router(discussion_router)
 app.include_router(sales_router)
 app.include_router(wages_router)
+from .wage_bonuses import router as wage_bonuses_router
+app.include_router(wage_bonuses_router)
 from .refill_economics import router as refill_economics_router, snapshot_refill
 app.include_router(refill_economics_router)
 app.include_router(legacy_sd_router)

@@ -207,6 +207,7 @@ class Organization(Base):
     wage_default_percent: Mapped[int|None] = mapped_column(Integer,nullable=True)
     wage_refill_fixed: Mapped[int|None] = mapped_column(BigInteger,nullable=True)
     wage_rules: Mapped[dict] = mapped_column(JSON,default=dict)
+    wage_bonus_rules: Mapped[list|None] = mapped_column(JSON,nullable=True)
     device_library_enabled: Mapped[bool] = mapped_column(Boolean,default=False,server_default='false')
 
 class DeviceModel(Base):

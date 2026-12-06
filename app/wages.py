@@ -218,7 +218,7 @@ def daily_report(start:date|None=None,end:date|None=None,db:Session=Depends(db_s
         else:row['parts']+=p.actual
     for o in db.scalars(select(Order).where(*within(Order.outsource_paid_at))):
         rows[day(o.outsource_paid_at)]['outsource']+=o.outsource_cost or 0
-    for e in db.scalars(select(WageEntry).where(*within(WageEntry.created_at),WageEntry.kind.in_(['accrual','reversal','payout']))):
+    for e in db.scalars(select(WageEntry).where(*within(WageEntry.created_at),WageEntry.kind.in_(['accrual','reversal','payout','salary','bonus']))):
         row=rows[day(e.created_at)]
         if e.kind=='payout':row['payouts']-=e.amount
         else:row['accrued']+=e.amount
@@ -241,6 +241,6 @@ def daily_detail(day:date,db:Session=Depends(db_session),u=Depends(require('repo
         rows.append({'kind':'Оплаченная закупка','label':p.title,'order_id':p.order_id,'amount':p.actual})
     for o in db.scalars(select(Order).where(*within(Order.outsource_paid_at))):
         rows.append({'kind':'Оплата аутсорса','label':o.outsource_vendor or o.device,'order_id':o.id,'amount':o.outsource_cost})
-    for e,name in db.execute(select(WageEntry,User.name).join(User,User.id==WageEntry.user_id).where(*within(WageEntry.created_at),WageEntry.kind.in_(['accrual','reversal','payout']))):
-        rows.append({'kind':{'accrual':'Начисление','reversal':'Сторно начисления','payout':'Выплата'}[e.kind],'label':name,'order_id':e.order_id,'amount':e.amount})
+    for e,name in db.execute(select(WageEntry,User.name).join(User,User.id==WageEntry.user_id).where(*within(WageEntry.created_at),WageEntry.kind.in_(['accrual','reversal','payout','salary','bonus']))):
+        rows.append({'kind':{'accrual':'Начисление','reversal':'Сторно начисления','payout':'Выплата','salary':'Оклад','bonus':'Премия'}[e.kind],'label':name,'order_id':e.order_id,'amount':e.amount})
     return {'items':rows}
