@@ -6,7 +6,7 @@ def sample_catalog(tmp_path):
     printers=tmp_path/'printers';printers.mkdir()
     (printers/'HP-Test.xml').write_text('<printer><make>HP</make><model>Test 123</model><mechanism><laser/><resolution><dpi><x>600</x><y>600</y></dpi></resolution></mechanism><driver>test-driver</driver></printer>')
     android=tmp_path/'devices.json'
-    android.write_text(json.dumps({'models':{'sm-test':{'b':'Samsung','m':'Test Phone','c':{'name':'Test CPU'},'y':{'ram':4096,'rom':64}},'ambiguous':{'b':'Samsung','m':'Test Phone','a':1}},'codenames':{}}))
+    android.write_text(json.dumps({'models':{'infinix-x6860':{'b':'Infinix','m':'ZERO 40'},'sm-test':{'b':'Samsung','m':'Test Phone','c':{'name':'Test CPU'},'y':{'ram':4096,'rom':64}},'ambiguous':{'b':'Samsung','m':'Test Phone','a':1}},'codenames':{}}))
     return Catalog(printers,android)
 
 def test_package_catalog_exact_and_unknown(tmp_path):
@@ -18,6 +18,10 @@ def test_package_catalog_exact_and_unknown(tmp_path):
     assert cat.find('phone','SM-TEST',exact=True)[0]['specs']['ОЗУ']=='4096 МБ'
     assert not cat.find('phone','ambiguous',exact=True)
     assert not cat.find('laptop','SM-TEST',exact=True)
+    assert cat.find('phone','X6860',exact=True)[0]['name']=='Infinix ZERO 40'
+    assert cat.find('phone','Телефонг Infinix ZERO 40 чёрный',exact=True)[0]['match_kind']=='description'
+    assert cat.find('phone','Infinix ZERO 40 5G',exact=True)[0]['match_kind']=='possible'
+    assert cat.find('printer','HP Test 123 без коробки',exact=True)[0]['match_kind']=='description'
 
 def test_optional_library_and_permissions(env,tmp_path,monkeypatch):
     import app.device_library as module
@@ -28,12 +32,12 @@ def test_optional_library_and_permissions(env,tmp_path,monkeypatch):
     assert ok(e.get(url+'/lookup',params={'category':'printer','q':'HP Test 123'}))=={'enabled':False,'items':[]}
     assert e.put(url+'/settings',json={'enabled':True}).status_code==403
     result=ok(a.put(url+'/settings',json={'enabled':True}))
-    assert result['enabled'] and result['count']==2
+    assert result['enabled'] and result['count']==3
     assert len(ok(e.get(url+'/lookup',params={'category':'printer','q':'HP Test 123'}))['items'])==1
     assert any(x['value']=='HP Test 123' for x in ok(e.get('/api/intake/models',params={'category':'printer','q':'Test 123'})))
     assert a.post(url+'/models',json={}).status_code==404
     assert a.post(url+'/import',json={}).status_code==404
-    assert ok(a.put(url+'/settings',json={'enabled':False}))['count']==2
+    assert ok(a.put(url+'/settings',json={'enabled':False}))['count']==3
     assert not ok(e.get(url+'/lookup',params={'category':'printer','q':'HP Test 123'}))['items']
 
 def test_missing_packages_are_safe(tmp_path):

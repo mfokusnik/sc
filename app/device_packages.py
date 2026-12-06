@@ -1,12 +1,12 @@
 """Read-only local package adapters. Only data, never execute upstream drivers/code."""
 import json
 import re
-import unicodedata
 from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
 import xml.etree.ElementTree as ET
 from urllib.parse import urlsplit
+from .device_matching import norm, query_keys, descriptive_matches
 
 FOOMATIC=Path('/usr/share/foomatic/db/source/printer')
 ANDROID=Path('/opt/sc-device-data/devices.json')
@@ -14,13 +14,6 @@ SOURCES={
     'foomatic':{'name':'OpenPrinting Foomatic','url':'https://github.com/OpenPrinting/foomatic-db','license':'Лицензии пакета Debian: /usr/share/doc/foomatic-db/copyright'},
     'android':{'name':'DeviceFarmer STF Device DB 2.0.2','url':'https://github.com/DeviceFarmer/stf-device-db','license':'CC BY-SA 4.0; DeviceFarmer and contributors, LineageOS Wiki, Wikidata'},
 }
-def norm(value):
-    return ''.join(c for c in unicodedata.normalize('NFKC',str(value or '')).casefold() if c.isalnum())
-
-def query_keys(q):
-    bare=re.sub(r'^(?:смартфон|телефон|ноутбук|принтер|мфу|картридж|планшет|компьютер)\s+', '',q.strip(),flags=re.I)
-    return {norm(q),norm(bare)}-{''}
-
 def printer_rows(path):
     for file in sorted(path.glob('*.xml')):
         try:root=ET.parse(file).getroot()
@@ -72,7 +65,12 @@ def android_rows(path):
             if e.get('d'):specs['Дата выпуска']=str(e['d'])
             key=(norm(name),tuple(sorted(specs.items())))
             if key not in groups:groups[key]={'id':'android:'+section+':'+code,'category':'phone','name':name,'aliases':[market], 'specs':specs,'consumables':[],'source':SOURCES['android']['name'],'source_url':SOURCES['android']['url'],'license':SOURCES['android']['license']}
-            if code not in groups[key]['aliases']:groups[key]['aliases'].append(code)
+            aliases=groups[key]['aliases']
+            if code not in aliases:aliases.append(code)
+            # Some STF identifiers include the manufacturer (infinix-x6860).
+            # A bare factory code is useful, but never strip arbitrary words.
+            short=re.sub(r'^'+re.escape(brand)+r'[\s_-]+','',code,flags=re.I)
+            if short!=code and re.fullmatch(r'[a-z]{1,8}[-_]?\d[a-z0-9_-]{1,20}',short,re.I) and short not in aliases:aliases.append(short)
     yield from groups.values()
 
 class Catalog:
@@ -94,11 +92,8 @@ class Catalog:
     def find(self,category,q,exact=False,limit=8):
         tokens=query_keys(q)
         if not tokens or max(map(len,tokens))<2:return []
-        matched={}
-        for token in sorted(tokens,key=lambda t:(-len(t),t)):
-            for row in self.exact.get(token,[]):
-                if self.matches_category(row,category):matched[row['id']]=row
-        if not exact and len(matched)<limit:
+        matched={row['id']:{**row,'match_kind':kind} for row,kind in descriptive_matches(q,self.exact,lambda r:self.matches_category(r,category))}
+        if not exact and not matched:
             for row,keys in self.rows:
                 if self.matches_category(row,category) and any(t in k for t in tokens for k in keys):matched.setdefault(row['id'],row)
                 if len(matched)>=limit:break
