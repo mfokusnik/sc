@@ -4,7 +4,7 @@ import {navLayout,mayOpen,sectionFor,personalMenu} from '../src/navigation.js';
 const has=xs=>p=>xs.includes(p);
 test('administrator settings separate from work and management',()=>{
  const h=has(['orders','intake','pricing','settings','archive','users','reports','wages','staff_access','staff_profiles','own_wages','buy']);const l=navLayout(h);
- assert.equal(l.work.length,8);assert.ok(l.work.includes('messages'));assert.equal(l.admin.length,15);assert.ok(l.admin.includes('device-library'));assert.ok(l.admin.includes('print-templates'));
+ assert.equal(l.work.length,8);assert.ok(l.work.includes('messages'));assert.equal(l.admin.length,16);assert.ok(l.admin.includes('device-library'));assert.ok(l.admin.includes('print-templates'));
  assert.ok(!l.work.includes('prices'));assert.ok(!l.manager.includes('prices'));
  assert.equal(sectionFor('intake-settings',l),'administration');assert.equal(sectionFor('journal-layout',l),'administration');assert.equal(sectionFor('mine',l),'orders');
 });
@@ -28,3 +28,5 @@ test('personal order applies to pinned and overflow menus without granting right
 });
 
 test('staff responsibilities are restricted to managers',()=>{assert.ok(mayOpen('staff-profiles',has(['staff_profiles'])));assert.ok(!mayOpen('staff-profiles',has(['wages','own_wages'])));});
+
+test('equipment catalog is admin-only',()=>{assert.ok(mayOpen('equipment-catalog',has(['settings'])));assert.ok(!mayOpen('equipment-catalog',has(['forms'])));});
