@@ -104,7 +104,7 @@ def search_refs(kind:Kind,q:str='',db:Session=Depends(db_session),u=Depends(curr
     if kind=='client':
         return [client_ref(c) for c in db.scalars(select(Client).where(or_(match(Client.name),match(Client.phone),match(Client.phone_key))).order_by(Client.id.desc()).limit(15))]
     if kind=='staff':
-        return [staff_ref(x) for x in db.scalars(select(User).where(User.active==True,or_(match(User.name),match(User.login))).order_by(User.name,User.id).limit(15))]
+        return [staff_ref(x) for x in db.scalars(select(User).where(or_(match(User.name),match(User.login))).order_by(User.active.desc(),User.name,User.id).limit(15))]
     if kind=='service':
         return [service_ref(p) for p in db.scalars(select(PriceItem).where(PriceItem.active==True,or_(match(PriceItem.title),match(PriceItem.model))).order_by(PriceItem.title,PriceItem.id).limit(15))]
     query=select(PartRequest).where(match(PartRequest.title))
