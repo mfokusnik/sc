@@ -1,11 +1,11 @@
 import React,{useState} from 'react';
 import {Button,Checkbox,Group,Paper,Select,Stack,Text,TextInput} from '@mantine/core';
-import {IconDeviceDesktop,IconDeviceLaptop,IconDeviceMobile,IconDeviceTablet,IconPrinter,IconPackage,IconDeviceTv,IconMapPin,IconDeviceGamepad2,IconHeadphones,IconWifi,IconBattery,IconCamera,IconWatch,IconTools,IconPlug,IconQuestionMark,IconArrowUp,IconArrowDown,IconTrash} from '@tabler/icons-react';
+import {IconDeviceDesktop,IconDeviceLaptop,IconDeviceMobile,IconDeviceTablet,IconPrinter,IconPackage,IconDeviceTv,IconMapPin,IconDeviceGamepad2,IconHeadphones,IconWifi,IconBattery,IconCamera,IconClock,IconTools,IconPlug,IconQuestionMark,IconArrowUp,IconArrowDown,IconTrash} from '@tabler/icons-react';
 import {HintIcon} from './ui-actions.jsx';
 import {Heading,Load,useAction,useData,notify} from './shared.jsx';
 import {api} from './api.js';
 
-const icons={device:IconTools,desktop:IconDeviceDesktop,pc:IconDeviceDesktop,laptop:IconDeviceLaptop,phone:IconDeviceMobile,tablet:IconDeviceTablet,printer:IconPrinter,package:IconPackage,cartridge:IconPackage,tv:IconDeviceTv,navigation:IconMapPin,monitor:IconDeviceDesktop,console:IconDeviceGamepad2,audio:IconHeadphones,network:IconWifi,ups:IconBattery,camera:IconCamera,watch:IconWatch,tools:IconTools,power:IconPlug,other:IconQuestionMark};
+const icons={device:IconTools,desktop:IconDeviceDesktop,pc:IconDeviceDesktop,laptop:IconDeviceLaptop,phone:IconDeviceMobile,tablet:IconDeviceTablet,printer:IconPrinter,package:IconPackage,cartridge:IconPackage,tv:IconDeviceTv,navigation:IconMapPin,monitor:IconDeviceDesktop,console:IconDeviceGamepad2,audio:IconHeadphones,network:IconWifi,ups:IconBattery,camera:IconCamera,watch:IconClock,tools:IconTools,power:IconPlug,other:IconQuestionMark};
 const names={device:'Устройство',desktop:'Компьютер',laptop:'Ноутбук',phone:'Телефон',tablet:'Планшет',printer:'Принтер',package:'Картридж',tv:'Телевизор',navigation:'Навигатор',monitor:'Монитор',console:'Приставка',audio:'Аудио',network:'Сеть',ups:'Батарея / ИБП',camera:'Камера',watch:'Часы',tools:'Инструменты',power:'Питание',other:'Другое'};
 export const equipmentIcon=key=>icons[key]||IconQuestionMark;
 export function IconPicker({value,onChange}){
