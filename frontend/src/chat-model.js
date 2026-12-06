@@ -5,7 +5,7 @@ export const mergeMessages=(older,recent)=>Array.from(new Map([...older,...recen
 export const nearEnd=(height,top,viewport)=>height-top-viewport<96;
 export const canMarkRead=({visible,covered,near,mode,focus})=>visible&&!covered&&near&&mode==='chat'&&!focus;
 export const draftKey=(uid,peer)=>'dm:'+uid+':'+peer;
-export const hasDraft=d=>!!(d.body?.trim()||d.refs?.length||d.reply);
+export const hasDraft=d=>!!(d.body?.trim()||d.refs?.length||d.photos?.length||d.reply);
 export const peopleFilter=(rows,term,unread)=>rows.filter(r=>(!unread||r.unread>0)&&r.name.toLocaleLowerCase('ru').includes(term.trim().toLocaleLowerCase('ru')));
 
 // A selection is staged until confirmation. Existing attachments are not altered.

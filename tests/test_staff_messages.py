@@ -84,3 +84,30 @@ def test_attachment_picker_search_and_recipient_permissions(env):
     denied=ok(admin.get('/api/messages/'+str(bid)+'/references',params={'q':'Особый ПК','kind':'order'}))
     assert any(r['id']==o['id'] and not r['available'] for r in denied[0]['items'])
     assert not ok(buyer.get(url,params={'q':'Особый ПК','kind':'order'}))[0]['items']
+
+
+def test_private_photos_and_exact_text_matches(env):
+    import json
+    from test_workflows import img
+    from app.models import Order
+    make,factory=env;admin=make();eng=make('engineer');buyer=make('buyer')
+    uid=ok(eng.get('/api/me'))['user']['id'];aid=ok(admin.get('/api/me'))['user']['id'];bid=ok(buyer.get('/api/me'))['user']['id']
+    o=ok(admin.post('/api/orders',json={'name':'Тест','phone':'89001234567','category':'pc','device':'ПК','issue':'Тест'}),201)['order']
+    with factory.begin() as db:
+        row=db.get(Order,o['id']);row.attributes={**row.attributes,'legacy_number':'5401','serial_number':'AB5401'}
+    url='/api/messages/'+str(uid)
+    matches=ok(admin.post(url+'/detect',json={'body':'Привет глянь 5401 плиз'}))
+    assert matches[0]['matches'][0]['id']==o['id']
+    assert ok(admin.post('/api/messages/'+str(bid)+'/detect',json={'body':'5401'}))==[]
+    assert ok(admin.post(url+'/detect',json={'body':'540199'}))==[]
+    body={'body':'Глянь AB5401','request_key':str(uuid4())}
+    files=[('photos',('screen.png',img(),'image/png'))]
+    m=ok(admin.post(url+'/with-photos',data={'payload':json.dumps(body)},files=files),201)
+    assert len(m['photo_ids'])==1 and m['detected'][0]['matches'][0]['id']==o['id']
+    assert ok(admin.post(url+'/with-photos',data={'payload':json.dumps(body)},files=files),201)['id']==m['id']
+    photo='/api/messages/photo/'+str(m['photo_ids'][0])
+    assert eng.get(photo).content==img()
+    assert buyer.get(photo).status_code==404
+    assert ok(eng.get('/api/messages/'+str(aid),params={'shared':True}))['items'][0]['id']==m['id']
+    bad={'body':'','request_key':str(uuid4())}
+    assert admin.post(url+'/with-photos',data={'payload':json.dumps(bad)},files=[('photos',('fake.png',b'not an image','image/png'))]).status_code==422

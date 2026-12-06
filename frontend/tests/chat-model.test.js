@@ -33,3 +33,5 @@ test('attachment selection survives searching and respects recipient access and 
  assert.equal(toggleAttachment([],b,Array.from({length:20},(_,i)=>({kind:'order',id:i+1}))).length,0);
  assert.deepEqual(mergeRefs([a],toggleAttachment([],b,[a])),[a,b]);
 });
+
+test('photo-only draft is not empty',()=>{assert.equal(hasDraft({body:'',refs:[],photos:[{name:'photo.png'}]}),true)});

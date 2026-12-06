@@ -444,7 +444,16 @@ class DirectMessage(Base):
     read_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
     reply_to_id: Mapped[int|None] = mapped_column(ForeignKey('direct_messages.id'),nullable=True)
     accepted_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
+    detected_refs: Mapped[list] = mapped_column(JSON,default=list)
     __table_args__=(UniqueConstraint('sender_id','request_key'),CheckConstraint('sender_id != recipient_id'),)
+
+class DirectMessagePhoto(Base):
+    __tablename__='direct_message_photos'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[int] = mapped_column(ForeignKey('direct_messages.id',ondelete='CASCADE'),index=True)
+    digest: Mapped[str] = mapped_column(String(64))
+    mime: Mapped[str] = mapped_column(String(60))
+    data: Mapped[bytes] = mapped_column(LargeBinary)
 
 class BackupSchedule(Base):
     __tablename__='backup_schedule'
