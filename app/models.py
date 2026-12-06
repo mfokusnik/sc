@@ -174,6 +174,7 @@ class Organization(Base):
     name: Mapped[str] = mapped_column(String(200), default='Сервисный центр')
     accent: Mapped[str] = mapped_column(String(16), default='teal', server_default='teal')
     brand_icon: Mapped[bytes|None] = mapped_column(LargeBinary, nullable=True)
+    brand_name: Mapped[str] = mapped_column(String(200), default='', server_default='')
     inn: Mapped[str] = mapped_column(String(20), default='')
     ogrn: Mapped[str] = mapped_column(String(20), default='')
     address: Mapped[str] = mapped_column(String(300), default='')

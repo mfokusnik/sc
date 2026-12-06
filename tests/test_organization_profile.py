@@ -12,17 +12,21 @@ def test_new_database_and_restart_preserve_settings(tmp_path,monkeypatch):
     with factory.begin() as session:
         row=session.get(models.Organization,1)
         assert row.name=='ООО «Меркурий»'
+        assert row.brand_name=='Альфа-М' and row.brand_icon.startswith(b'\x89PNG')
         assert row.inn=='5404362809'
         assert row.ogrn=='1085404015729'
         assert row.timezone=='Asia/Novosibirsk'
         assert row.phone=='+7 (952) 915-56-89'
         assert '25Б' in row.address
         row.name='Другой сервис'
+        row.brand_name='Другой бренд'
+        row.brand_icon=None
         row.inn=''
     bootstrap.bootstrap()
     with factory() as session:
         row=session.get(models.Organization,1)
         assert row.name=='Другой сервис' and row.inn==''
+        assert row.brand_name=='Другой бренд' and row.brand_icon is None
     engine.dispose()
 
 def test_generic_profile(monkeypatch):

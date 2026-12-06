@@ -1,5 +1,6 @@
 """Initial organization details, applied only when creating the organization row."""
 import os
+from .brand_assets import ALFA_NAME, alfa_icon
 
 def initial_organization():
     profile=os.getenv('SC_ORGANIZATION_PROFILE','mercury').strip().lower()
@@ -13,6 +14,8 @@ def initial_organization():
     # https://asktel.ru/ob/remont_kompyuterov_noutbukov_planshetov/merkurij/
     return {
         'name':'ООО «Меркурий»',
+        'brand_name':ALFA_NAME,
+        'brand_icon':alfa_icon(),
         'inn':'5404362809',
         'ogrn':'1085404015729',
         'address':'Новосибирская область, г. Обь, ул. ЖКО Аэропорта, 25Б, 2 этаж',

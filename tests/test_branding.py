@@ -33,3 +33,23 @@ def test_icon_upload_and_reset(env):
     assert Image.open(io.BytesIO(res.content)).size == (256,256)
     assert admin.delete('/api/settings/icon').status_code == 200
     assert public.get('/api/branding').json()['icon'] is None
+
+
+def test_brand_name_is_separate_from_legal_name(env):
+    make,_=env;admin=make();public=TestClient(app)
+    settings=admin.get('/api/settings').json()
+    settings.update(name='ООО «Меркурий»',brand_name='Альфа-М')
+    assert admin.put('/api/settings',json=settings).status_code==200
+    assert public.get('/api/branding').json()['name']=='Альфа-М'
+    assert admin.get('/api/settings').json()['name']=='ООО «Меркурий»'
+    assert public.get('/mobile.webmanifest').json()['short_name']=='Альфа-М'
+    from test_workflows import intake
+    doc=intake(admin)['document_id']
+    assert admin.get('/api/documents/'+str(doc)).json()['snapshot']['organization']['name']=='ООО «Меркурий»'
+    # Older clients may omit brand_name, without erasing it.
+    settings.pop('brand_name')
+    assert admin.put('/api/settings',json=settings).status_code==200
+    assert public.get('/api/branding').json()['name']=='Альфа-М'
+    settings['brand_name']=''
+    assert admin.put('/api/settings',json=settings).status_code==200
+    assert public.get('/api/branding').json()['name']=='ООО «Меркурий»'

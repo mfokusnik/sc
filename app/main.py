@@ -18,6 +18,7 @@ from .security import *
 from .domain import *
 from .presentation import *
 from .documents import render, render_label
+from .brand_assets import display_name
 from .print_layouts import router as print_layouts_router, selected_layout
 from .frontdesk import router as frontdesk_router
 from .cartridge_models import search_key as cartridge_search_key, exact_tariff_model
@@ -658,7 +659,7 @@ def attachment(aid:int,db:Session=Depends(db_session),u=Depends(require('orders'
 @app.get('/api/branding')
 def branding(db:Session=Depends(db_session)):
     o=org(db)
-    return {'name':o.name,'accent':o.accent,'timezone':o.timezone,'icon':sha(o.brand_icon) if o.brand_icon else None}
+    return {'name':display_name(o),'accent':o.accent,'timezone':o.timezone,'icon':sha(o.brand_icon) if o.brand_icon else None}
 
 @app.get('/favicon.ico')
 def favicon(db:Session=Depends(db_session)):
@@ -690,7 +691,9 @@ def settings_get(db:Session=Depends(db_session),u=Depends(require('settings'))):
 @app.put('/api/settings')
 def settings_put(body:s.OrgIn,db:Session=Depends(db_session),u=Depends(require('settings'))):
     o=org(db)
-    for k,v in body.model_dump().items(): setattr(o,k,v)
+    for k,v in body.model_dump().items():
+        if k=='brand_name' and k not in body.model_fields_set:continue
+        setattr(o,k,v)
     event(db,u,'settings.updated','organization',1); db.commit(); return fields(o,*s.OrgIn.model_fields)
 @app.get('/api/assignees')
 def assignees(db:Session=Depends(db_session),u=Depends(require('orders'))):

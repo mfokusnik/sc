@@ -135,6 +135,7 @@ class PartPatch(Version):
     actual:int|None=Field(default=None,ge=0,le=100000000)
     supplier:str|None=Field(default=None,max_length=200)
 class OrgIn(Strict):
+    brand_name:str=Field(default='',max_length=200)
     accent: Literal['teal','blue','indigo','violet','gray','orange'] = 'teal'
     name:str=Field(min_length=1,max_length=200)
     inn:str=Field(default='',max_length=20)
