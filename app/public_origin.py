@@ -1,0 +1,43 @@
+"""Explicit external origin for reverse proxies; never trust forwarded headers."""
+import os
+import re
+from urllib.parse import urlsplit
+
+def normalize_origin(value):
+    if not value or any(c.isspace() or ord(c)<32 for c in value):
+        return None
+    try:
+        p=urlsplit(value)
+        port=p.port
+        if p.scheme not in ('http','https') or not p.hostname or p.username is not None or p.password is not None or p.path not in ('','/') or p.query or p.fragment:
+            return None
+        host=p.hostname.lower()
+        if not re.fullmatch(r'[a-z0-9.-]+|[0-9a-f:]+',host):return None
+        if ':' in host:host='['+host+']'
+        suffix=':'+str(port) if port is not None and port!=(443 if p.scheme=='https' else 80) else ''
+        return p.scheme+'://'+host+suffix
+    except ValueError:
+        return None
+
+def configured_origin():
+    explicit=os.getenv('SC_PUBLIC_ORIGIN','').strip()
+    if explicit:
+        result=normalize_origin(explicit)
+        if result is None:raise ValueError('SC_PUBLIC_ORIGIN must be an HTTP(S) origin without a path')
+        return result
+    name=os.getenv('CODESPACE_NAME','')
+    domain=os.getenv('GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN','')
+    port=os.getenv('APP_PORT','9232')
+    if (re.fullmatch(r'[a-z0-9-]+',name) and re.fullmatch(r'[a-z0-9-]+(?:\.[a-z0-9-]+)+',domain) and port.isascii() and port.isdigit() and 1<=int(port)<=65535):
+        return normalize_origin(f'https://{name}-{port}.{domain}')
+    return None
+
+def origin_allowed(origin,base_url,fetch_site=None):
+    if fetch_site=='cross-site':return False
+    if origin is None:return True
+    value=normalize_origin(origin)
+    if value is None:return False
+    return value==normalize_origin(base_url) or value==configured_origin()
+
+def public_origin(request):
+    return configured_origin() or str(request.base_url).rstrip('/')

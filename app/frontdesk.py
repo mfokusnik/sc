@@ -10,6 +10,7 @@ from .schemas import Strict
 from .db import db_session
 from .models import Client, Order, OrderLine, PriceItem, CatalogProduct, Document
 from .security import require, can
+from .public_origin import public_origin
 from .domain import get, phone_key, event, check_version, create_document
 from .presentation import fields, client_dict
 from .documents import render
@@ -92,7 +93,7 @@ def print_batch(batch_id:UUID,request:Request,db:Session=Depends(db_session),u=D
         .where(Order.attributes['cartridge_batch'].as_string()==str(batch_id),
                Document.kind=='intake',Document.revision==1).order_by(Order.id)))
     if not docs: raise HTTPException(404,'Приём не найден')
-    origin=str(request.base_url).rstrip('/')
+    origin=public_origin(request)
     layout=selected_layout(db,request.query_params.get('template'),'intake')
     pages=[render(d,origin,layout=layout) for d in docs]
     # Each original receipt remains an immutable snapshot. Print them in one browser tab.

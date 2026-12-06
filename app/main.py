@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from PIL import Image, UnidentifiedImageError
 from . import schemas as s
 from .config import settings
+from .public_origin import origin_allowed, public_origin
 from .db import db_session, SessionLocal
 from .models import *
 from .security import *
@@ -99,10 +100,8 @@ if (UI/'index.html').is_file(): app.mount('/ui',StaticFiles(directory=UI),name='
 @app.middleware('http')
 async def security_headers(request, call_next):
     if request.method not in ('GET','HEAD','OPTIONS'):
-        origin=request.headers.get('origin')
-        if origin and origin.rstrip('/')!=str(request.base_url).rstrip('/'):
+        if not origin_allowed(request.headers.get('origin'),str(request.base_url),request.headers.get('sec-fetch-site')):
             return JSONResponse({'detail':'Недопустимый источник запроса'},403)
-        if request.headers.get('sec-fetch-site')=='cross-site': return JSONResponse({'detail':'Недопустимый источник запроса'},403)
     res=await call_next(request)
     res.headers['X-Content-Type-Options']='nosniff'; res.headers['X-Frame-Options']='DENY'; res.headers['Referrer-Policy']='same-origin'
     if not request.url.path.startswith('/static/'): res.headers['Cache-Control']='no-store'
@@ -628,13 +627,13 @@ def doc_get(did:int,db:Session=Depends(db_session),u=Depends(require('orders')))
     d=get(db,Document,did); return {**doc_dict(d),'snapshot':d.snapshot}
 @app.get('/print/label/{oid}',response_class=HTMLResponse)
 def print_label(oid:int,request:Request,db:Session=Depends(db_session),u=Depends(require('orders'))):
-    return HTMLResponse(render_label(get(db,Order,oid),str(request.base_url).rstrip('/'),request.query_params.get('auto')=='1',org(db).intake_policy.get('_printing',{})))
+    return HTMLResponse(render_label(get(db,Order,oid),public_origin(request),request.query_params.get('auto')=='1',org(db).intake_policy.get('_printing',{})))
 
 @app.get('/print/{did}',response_class=HTMLResponse)
 def print_doc(did:int,request:Request,db:Session=Depends(db_session),u=Depends(require('orders'))):
     doc=get(db,Document,did)
     layout=selected_layout(db,request.query_params.get('template'),doc.kind)
-    return HTMLResponse(render(doc,str(request.base_url).rstrip('/'),request.query_params.get('auto')=='1',layout=layout))
+    return HTMLResponse(render(doc,public_origin(request),request.query_params.get('auto')=='1',layout=layout))
 MAX_IMAGE=10*1024*1024
 Image.MAX_IMAGE_PIXELS=25_000_000
 @app.post('/api/orders/{oid}/attachments',status_code=201)
@@ -737,8 +736,9 @@ def reports(db:Session=Depends(db_session),u=Depends(require('reports'))):
     return {'counts':counts,'issued_value':total_for(ll),'issued_direct_cost':sum(x.qty*x.unit_cost for x in ll),'open_parts':db.scalar(select(func.count(PartRequest.id)).where(PartRequest.status.in_(['requested','approved','purchased'])))}
 @app.websocket('/ws')
 async def ws(socket:WebSocket):
-    origin=socket.headers.get('origin',''); host=socket.headers.get('host',''); parsed=urlsplit(origin)
-    if parsed.netloc!=host or parsed.scheme not in ('http','https'): await socket.close(code=1008); return
+    origin=socket.headers.get('origin'); host=socket.headers.get('host','')
+    base=('https://' if socket.url.scheme=='wss' else 'http://')+host
+    if not origin or not origin_allowed(origin,base,socket.headers.get('sec-fetch-site')): await socket.close(code=1008); return
     token=socket.cookies.get(COOKIE)
     def poll(last=None):
         with SessionLocal() as db:
