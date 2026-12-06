@@ -13,7 +13,8 @@ from .domain import CATEGORIES,org,get,event,touch,check_version,lines
 from .security import require
 from .schemas import Strict,Version
 from .operations import lock_org
-from .intake_suggestions import phrases_for,DEFAULTS
+from .intake_suggestions import phrases_for,DEFAULTS,safe_model
+from .starter_catalog import reference_models
 
 router=APIRouter()
 class ExtraField(Strict):
@@ -60,6 +61,14 @@ class CategoryPolicy(Strict):
     equipment_types:list[EquipmentType]=Field(default_factory=list,max_length=30)
     templates:list[IntakeTemplate]=Field(default_factory=list,max_length=30)
     quick_phrases:dict[Literal['issue','kit','condition'],list[str]]=Field(default_factory=dict,max_length=3)
+    model_examples:list[str]|None=Field(default=None,max_length=300)
+    @model_validator(mode='after')
+    def valid_examples(self):
+        if self.model_examples is not None:
+            self.model_examples=[' '.join(x.split()) for x in self.model_examples]
+            if any(not safe_model(x) for x in self.model_examples) or len({x.casefold() for x in self.model_examples})!=len(self.model_examples):
+                raise ValueError('Модели должны быть уникальными, без телефонов, паролей и серийных номеров (до 160 символов)')
+        return self
     @model_validator(mode='after')
     def quick_valid(self):
         for items in self.quick_phrases.values():
@@ -205,7 +214,7 @@ def patch_extra(oid:int,body:ExtraPatch,db:Session=Depends(db_session),u=Depends
 @router.get('/api/intake-settings')
 def settings_get(db:Session=Depends(db_session),u=Depends(require('forms'))):
     o=org(db)
-    return {'categories':{k:v for k,v in o.intake_policy.items() if k in CATEGORIES},'printing':o.intake_policy.get('_printing',PrintingPolicy().model_dump()),'locations':o.storage_locations,'phrase_defaults':{k:phrases_for(k,{}) for k in CATEGORIES}}
+    return {'categories':{k:v for k,v in o.intake_policy.items() if k in CATEGORIES},'printing':o.intake_policy.get('_printing',PrintingPolicy().model_dump()),'locations':o.storage_locations,'phrase_defaults':{k:phrases_for(k,{}) for k in CATEGORIES},'model_defaults':{k:reference_models(k) for k in CATEGORIES}}
 @router.put('/api/intake-settings')
 def settings_put(body:IntakePolicy,db:Session=Depends(db_session),u=Depends(require('forms'))):
     if set(body.categories)-set(CATEGORIES):raise HTTPException(422,'Неизвестная категория')
