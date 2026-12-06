@@ -6,6 +6,7 @@ from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
 import xml.etree.ElementTree as ET
+from urllib.parse import urlsplit
 
 FOOMATIC=Path('/usr/share/foomatic/db/source/printer')
 ANDROID=Path('/opt/sc-device-data/devices.json')
@@ -40,7 +41,12 @@ def printer_rows(path):
         if driver:specs['Драйвер OpenPrinting']=driver
         langs=root.find('lang')
         if langs is not None and len(langs):specs['Языки печати']=', '.join(x.tag for x in langs)[:300]
-        yield {'id':'foomatic:'+file.stem,'category':'printer','name':name,'aliases':[model,file.stem],
+        url=(root.findtext('url') or '').strip()
+        try:
+            parsed=urlsplit(url)
+            if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username or parsed.password:url=''
+        except ValueError:url=''
+        yield {'manufacturer_url':url,'id':'foomatic:'+file.stem,'category':'printer','name':name,'aliases':[model,file.stem],
                'specs':specs,'consumables':[],'source':SOURCES['foomatic']['name'],'source_url':SOURCES['foomatic']['url'],'license':SOURCES['foomatic']['license']}
 
 def android_rows(path):
@@ -89,7 +95,7 @@ class Catalog:
         tokens=query_keys(q)
         if not tokens or max(map(len,tokens))<2:return []
         matched={}
-        for token in tokens:
+        for token in sorted(tokens,key=lambda t:(-len(t),t)):
             for row in self.exact.get(token,[]):
                 if self.matches_category(row,category):matched[row['id']]=row
         if not exact and len(matched)<limit:
