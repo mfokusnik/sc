@@ -1,0 +1,195 @@
+[
+  {
+    "category": "printer",
+    "name": "HP LaserJet Pro M1132",
+    "aliases": [
+      "M1132",
+      "HP M1132",
+      "HP LaserJet M1132",
+      "HP LaserJet Professional M1132"
+    ],
+    "specs": {
+      "Технология": "Лазерная, чёрно-белая"
+    },
+    "consumables": [
+      "HP CE285A (85A)"
+    ],
+    "source": "HP — каталог расходников для РФ",
+    "source_url": "https://www.hp.com/ru-ru/products/ink-toner/product-details/4080236"
+  },
+  {
+    "category": "printer",
+    "name": "HP LaserJet Pro P1102",
+    "aliases": [
+      "P1102",
+      "HP P1102",
+      "HP LaserJet P1102",
+      "HP LaserJet Professional P1102"
+    ],
+    "specs": {
+      "Технология": "Лазерная, чёрно-белая"
+    },
+    "consumables": [
+      "HP CE285A (85A)"
+    ],
+    "source": "HP — каталог расходников для РФ",
+    "source_url": "https://www.hp.com/ru-ru/products/ink-toner/product-details/4080236"
+  },
+  {
+    "category": "printer",
+    "name": "HP LaserJet Pro P1109",
+    "aliases": [
+      "P1109",
+      "HP P1109",
+      "HP LaserJet P1109",
+      "HP LaserJet Professional P1109"
+    ],
+    "specs": {
+      "Технология": "Лазерная, чёрно-белая"
+    },
+    "consumables": [
+      "HP CE285A (85A)"
+    ],
+    "source": "HP — каталог расходников для РФ",
+    "source_url": "https://www.hp.com/ru-ru/products/ink-toner/product-details/4080236"
+  },
+  {
+    "category": "cartridge",
+    "name": "HP CE285A (85A)",
+    "aliases": [
+      "CE285A",
+      "HP 85A",
+      "85A"
+    ],
+    "specs": {
+      "Тип": "Лазерный, чёрный",
+      "Совместимые принтеры": "HP LaserJet Pro M1132, P1102, P1109"
+    },
+    "consumables": [],
+    "source": "HP — каталог расходников для РФ",
+    "source_url": "https://www.hp.com/ru-ru/products/ink-toner/product-details/4080236"
+  },
+  {
+    "category": "printer",
+    "name": "Brother HL-L2340DWR",
+    "aliases": [
+      "HL-L2340DWR",
+      "Brother HL L2340DWR"
+    ],
+    "specs": {},
+    "consumables": [
+      "Brother TN-2335",
+      "Brother TN-2375"
+    ],
+    "source": "Brother — расходные материалы для РФ",
+    "source_url": "https://support.brother.com/g/b/sp/colist.aspx?c=ru&cao=tn&lang=ru&prod=hll2340dwr_eu"
+  },
+  {
+    "category": "printer",
+    "name": "Brother HL-L2365DWR",
+    "aliases": [
+      "HL-L2365DWR",
+      "Brother HL L2365DWR"
+    ],
+    "specs": {},
+    "consumables": [
+      "Brother TN-2335",
+      "Brother TN-2375"
+    ],
+    "source": "Brother — расходные материалы для РФ",
+    "source_url": "https://support.brother.com/g/b/sp/colist.aspx?c=ru&cao=tn&lang=ru&prod=hll2365dwr_eu"
+  },
+  {
+    "category": "printer",
+    "name": "Brother HL-1223WR",
+    "aliases": [
+      "HL-1223WR",
+      "Brother 1223WR"
+    ],
+    "specs": {},
+    "consumables": [
+      "Brother TN-1095"
+    ],
+    "source": "Brother — расходные материалы",
+    "source_url": "https://support.brother.com/g/b/colist.aspx?c=eu_ot&cao=tn&lang=en&prod=hl1223wr_eu"
+  },
+  {
+    "category": "laptop",
+    "name": "Lenovo ThinkPad T480",
+    "aliases": [
+      "ThinkPad T480",
+      "Lenovo T480",
+      "T480"
+    ],
+    "specs": {
+      "Экран": "14″, варианты разрешения",
+      "Оперативная память": "DDR4 SO-DIMM; конфигурация зависит от модификации"
+    },
+    "consumables": [],
+    "source": "Lenovo PSREF",
+    "source_url": "https://psref.lenovo.com/Product/ThinkPad/ThinkPad_T480"
+  },
+  {
+    "category": "phone",
+    "name": "Apple iPhone 13",
+    "aliases": [
+      "iPhone 13",
+      "A2482",
+      "A2631",
+      "A2634",
+      "A2635",
+      "A2633"
+    ],
+    "specs": {
+      "Экран": "6,1″ OLED"
+    },
+    "consumables": [],
+    "source": "Apple — технические характеристики",
+    "source_url": "https://support.apple.com/en-gb/111872"
+  },
+  {
+    "category": "phone",
+    "name": "Apple iPhone 12",
+    "aliases": [
+      "iPhone 12",
+      "A2403"
+    ],
+    "specs": {
+      "Экран": "6,1″ OLED"
+    },
+    "consumables": [],
+    "source": "Apple — технические характеристики",
+    "source_url": "https://support.apple.com/en-gb/111876"
+  },
+  {
+    "category": "phone",
+    "name": "Apple iPhone 11",
+    "aliases": [
+      "iPhone 11",
+      "A2221"
+    ],
+    "specs": {
+      "Экран": "6,1″ LCD IPS"
+    },
+    "consumables": [],
+    "source": "Apple — технические характеристики",
+    "source_url": "https://support.apple.com/en-gb/111865"
+  },
+  {
+    "category": "phone",
+    "name": "Apple iPhone SE (2nd generation)",
+    "aliases": [
+      "iPhone SE 2020",
+      "iPhone SE 2",
+      "A2275",
+      "A2298",
+      "A2296"
+    ],
+    "specs": {
+      "Экран": "4,7″ LCD"
+    },
+    "consumables": [],
+    "source": "Apple — технические характеристики",
+    "source_url": "https://support.apple.com/en-gb/111882"
+  }
+]

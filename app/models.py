@@ -194,6 +194,23 @@ class Organization(Base):
     wage_default_percent: Mapped[int|None] = mapped_column(Integer,nullable=True)
     wage_refill_fixed: Mapped[int|None] = mapped_column(BigInteger,nullable=True)
     wage_rules: Mapped[dict] = mapped_column(JSON,default=dict)
+    device_library_enabled: Mapped[bool] = mapped_column(Boolean,default=False,server_default='false')
+
+class DeviceModel(Base):
+    __tablename__='device_models'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    category: Mapped[str] = mapped_column(String(40),index=True)
+    identity: Mapped[str] = mapped_column(String(240))
+    name: Mapped[str] = mapped_column(String(240))
+    aliases: Mapped[list] = mapped_column(JSON,default=list)
+    exact_keys: Mapped[str] = mapped_column(Text)
+    search_text: Mapped[str] = mapped_column(Text)
+    specs: Mapped[dict] = mapped_column(JSON,default=dict)
+    consumables: Mapped[list] = mapped_column(JSON,default=list)
+    source: Mapped[str] = mapped_column(String(200))
+    source_url: Mapped[str] = mapped_column(String(1000),default='')
+    active: Mapped[bool] = mapped_column(Boolean,default=True)
+    __table_args__=(UniqueConstraint('category','identity'),)
 
 class Document(Base):
     __tablename__='documents'

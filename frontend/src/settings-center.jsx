@@ -3,6 +3,7 @@ import {Box,Group,Paper,SimpleGrid,Stack,Text,TextInput,Title,UnstyledButton} fr
 import {IconSearch,IconChevronRight} from '@tabler/icons-react';
 import {Heading} from './shared.jsx';
 export const descriptions={
+ 'device-library':'Локальные модели, характеристики, расходники и включение модуля',
  settings:'Название, оформление, реквизиты, часовой пояс, условия приёма',
  'intake-settings':'Поля, диагностика, частые неисправности, комплектация и места хранения',
  'status-settings':'Названия этапов, назначение и количество заявок',
@@ -21,7 +22,7 @@ export const descriptions={
  'staff-access':'Логины, пароли и восстановление доступа инженеров'
 };
 const sections={
- administration:[['Рабочие процессы',['intake-settings','status-settings','journal-layout','operations']],['Услуги и расчёты',['prices','rules','wage-policy']],['Организация и доступ',['settings','users','mail']],['Данные',['import','backup']]],
+ administration:[['Рабочие процессы',['intake-settings','status-settings','journal-layout','operations']],['Услуги и расчёты',['prices','rules','wage-policy']],['Организация и доступ',['settings','users','mail']],['Данные',['device-library','import','backup']]],
  management:[['Рабочие процессы',['intake-settings','status-settings','journal-layout']],['Результаты работы',['reports','daily-report']],['Сотрудники',['wages','staff-access','wage-policy']],['Прайс и коммерция',['prices','rules']]]
 };
 export function SettingsCenter({kind,allowed,items,go}){

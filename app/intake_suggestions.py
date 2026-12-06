@@ -16,6 +16,7 @@ from .security import require
 from .local_assist import category_candidates
 from .search_index import device_key,postgres,similar_device
 from .category_classifier import configured_prediction
+from .device_library import suggestions as library_suggestions
 
 router=APIRouter()
 FIELDS=('issue','kit','condition')
@@ -76,7 +77,7 @@ def cartridge_models(db,q):
 @router.get('/api/intake/models')
 def models(category:str,q:str=Query(default='',max_length=240),db:Session=Depends(db_session),u=Depends(require('intake'))):
     if category not in CATEGORIES:raise HTTPException(422,'Неизвестная категория')
-    if category=='cartridge':return cartridge_models(db,q)
+    if category=='cartridge':return library_suggestions(db,category,q,cartridge_models(db,q))
     q=' '.join(q.strip().lower().split())
     if len(q)==1:return []
     key=device_key()
@@ -109,7 +110,7 @@ def models(category:str,q:str=Query(default='',max_length=240),db:Session=Depend
             if re.findall(r'\d+',q)!=re.findall(r'\d+',value):continue
             seen.add(k);results.append({'value':value,'uses':count})
             if len(results)==8:break
-    return results or model_suggestions(category,q,org(db).intake_policy.get(category,{}).get('model_examples'))
+    return library_suggestions(db,category,q,results or model_suggestions(category,q,org(db).intake_policy.get(category,{}).get('model_examples')))
 
 @router.get('/api/intake/phrases')
 def phrases(category:str,device:str=Query(default='',max_length=240),db:Session=Depends(db_session),u=Depends(require('intake'))):

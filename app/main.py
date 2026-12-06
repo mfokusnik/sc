@@ -84,6 +84,8 @@ from .journal_layout import router as journal_layout_router, layout_snapshot
 app.include_router(journal_layout_router)
 from .item_suggestions import router as item_suggestions_router
 app.include_router(item_suggestions_router)
+from .device_library import router as device_library_router
+app.include_router(device_library_router)
 from .mobile import router as mobile_router
 app.include_router(mobile_router)
 STATIC=Path(__file__).parent/'static'
@@ -157,7 +159,7 @@ def logout(request:Request,response:Response,db:Session=Depends(db_session),u=De
     db.execute(delete(LoginSession).where(LoginSession.token_hash==sha(request.cookies[COOKIE]))); db.commit(); response.delete_cookie(COOKIE,path='/'); return {'ok':True}
 @app.get('/api/meta')
 def meta(db:Session=Depends(db_session),u=Depends(current)):
-    o=org(db); return {'categories':CATEGORIES,'statuses':status_labels(db),'status_variants':status_variants(db),'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name,'timezone':o.timezone,'today':business_date(db),'intake_policy':public_policy(db),'storage_locations':o.storage_locations,'journal_layout':layout_snapshot(db) if can(u,'orders') else None}
+    o=org(db); return {'categories':CATEGORIES,'statuses':status_labels(db),'status_variants':status_variants(db),'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name,'timezone':o.timezone,'today':business_date(db),'intake_policy':public_policy(db),'storage_locations':o.storage_locations,'journal_layout':layout_snapshot(db) if can(u,'orders') else None,'device_library_enabled':o.device_library_enabled}
 def text_matches(column, q):
     return func.lower(column).contains(q.lower(), autoescape=True)
 
