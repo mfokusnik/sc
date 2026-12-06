@@ -1,0 +1,32 @@
+name: One-time SC build verification
+on:
+  push:
+    branches: [verify/refill-build-3819f48]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      BIND_HOST: 127.0.0.1
+      SC_SEED_DIR: ./artifacts/empty-seed
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax and unit tests
+        run: |
+          python3 -m compileall -q app migrations scripts tests
+          cd frontend && node --test tests/*.test.js
+      - name: Build and start Compose
+        run: |
+          mkdir -p artifacts/empty-seed
+          python3 scripts/init_env.py
+          docker compose up -d --build --wait || { docker compose ps -a; docker compose logs --no-color --tail=120 web; exit 1; }
+          curl -fsS http://127.0.0.1:9232/healthz
+          curl -fsS http://127.0.0.1:9232/api/branding
+      - name: Diagnostics
+        if: failure()
+        run: docker compose logs --no-color --tail=120 web
+      - name: Stop isolated test stack
+        if: always()
+        run: docker compose down -v
