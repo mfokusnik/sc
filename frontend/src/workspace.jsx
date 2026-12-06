@@ -1,3 +1,4 @@
+import {readWorkspace,workspaceUrl} from './workspace-route.js';
 import {Messages} from './messages.jsx';
 import {linkFor,copyLink} from './share-links.js';
 import {HintIcon} from './ui-actions.jsx';
@@ -102,67 +103,58 @@ function WorkspaceLoader({session,brand}){
 }
 function Workspace({session,brand,personal}){
  const qc=useQueryClient(),has=useCallback(p=>session.permissions.includes(p),[session]);const compact=isCompactPath(location.pathname);
- const params=new URLSearchParams(location.search),scan=params.get('scan');
- const shareToken=has('orders')&&/^[A-Za-z0-9_-]{43}$/.test(params.get('journal')||'')?params.get('journal'):null;
- const shareQuery=useData(['shared-journal',session.user.id,shareToken],'/shared-journals/'+shareToken,!!shareToken);
  const messagePeople=useQuery({queryKey:['message-people',session.user.id],queryFn:()=>api('/messages/people'),refetchInterval:15000});
  const messagesUnread=(messagePeople.data||[]).reduce((sum,row)=>sum+row.unread,0);
  const settings=personal.preferences;
  const balanceEnabled=has('own_wages')&&settings.show_balance;
  const headerBalance=useQuery({queryKey:['header-balance',session.user.id],queryFn:({signal})=>api('/wages/mine/balance','GET',undefined,signal),enabled:!!balanceEnabled,refetchInterval:balanceEnabled?30000:false});
  const savedOrders=useData(['personal-bookmarks',session.user.id],'/personal/bookmarks',has('orders'));
- function compactRoute(){
-  const params=new URLSearchParams(location.search);
-  if(params.get('view')==='parts'&&mayOpen('parts',has)){
-   return {page:'parts',id:params.get('queue'),part:mobilePart('part:'+params.get('purchase'))};
+ const initial=useRef(readWorkspace(location.search,has,compact,settings.home));
+ const [route,R]=useState(initial.current.route);
+ const shareToken=route.page==='orders'&&String(route.id||'').startsWith('shared:')?route.id.slice(7):null;
+ const shareQuery=useData(['shared-journal',session.user.id,shareToken],'/shared-journals/'+shareToken,!!shareToken);
+ const historyIndex=useRef(0),historyReady=useRef(false),restoring=useRef(false);
+ const syncHistory=(next,record=null,replace=false)=>{
+  const url=workspaceUrl(location.pathname,next,record);
+  if(!historyReady.current||replace||url===location.pathname+location.search){
+   history.replaceState({scIndex:historyIndex.current,purchase:next.part||null},'',url);historyReady.current=true;
+  }else{
+   historyIndex.current++;history.pushState({scIndex:historyIndex.current,purchase:next.part||null},'',url);
   }
-  const page=params.get('view');
-  if(['orders','mine','accepted','messages','my-wages'].includes(page)&&mayOpen(page,has))return {page};
-  return {page:'mobile-home'};
- }
- function writeRoute(next,replace=false){
-  if(compact){
-   const url=new URL(location.pathname,location.origin);
-   if(next.page==='parts'){
-    url.searchParams.set('view','parts');
-    if(next.id)url.searchParams.set('queue',next.id);
-    if(next.part)url.searchParams.set('purchase',next.part);
-   }
-   if(['orders','mine','accepted','messages','my-wages'].includes(next.page))url.searchParams.set('view',next.page);
-   if(url.href!==location.href)history[replace?'replaceState':'pushState']({purchase:next.part||null},'',url);
-  }
-  R(next);
- }
- const [route,R]=useState(()=>scan&&has('orders')?{page:'scan',id:scan}:shareToken?{page:'orders',id:'shared:'+shareToken}:params.get('view')==='messages'?{page:'messages'}:compact?compactRoute():{page:settings.home&&mayOpen(settings.home,has)?settings.home:has('reports')?'overview':has('orders')?'orders':'parts'});
- useEffect(()=>{
-  if(!compact)return;
-  const restore=async()=>{
-   if((deskDirty.current||dirty.current||overlayDirty.current)&&!await confirmDialog('Перейти без сохранения изменений?')){
-    writeRoute(route);return;
-   }
-   Desk(null);R(compactRoute());DO(false);V(null);
-  };
-  window.addEventListener('popstate',restore);
-  return ()=>window.removeEventListener('popstate',restore);
- },[compact,has,route]);
+ };
+ function writeRoute(next,replace=false){syncHistory(next,null,replace);R(next)}
  const [customize,CW]=useState(false),[help,H]=useState(false),[desk,Desk]=useState(null);const deskDirty=useRef(false);
  const track=useCallback((kind,value)=>{if(settings.learning)api('/workspace/activity','POST',{kind,value}).catch(()=>{})},[settings.learning]);
  const small=useMediaQuery('(max-width:47.99em)');
- const qrOrder=new URLSearchParams(location.search).get('order');
- const positiveParam=key=>{const s=new URLSearchParams(location.search).get(key);return /^\d+$/.test(s||'')&&Number.isSafeInteger(Number(s))&&Number(s)>0?Number(s):undefined};
- const qrPart=positiveParam('part'),qrComment=positiveParam('comment'),initialClient=!scan&&has('orders')?positiveParam('client'):null;
- const initialOrder=!scan&&(has('orders')||qrPart&&has('buy'))&&/^\d+$/.test(qrOrder||'')&&Number.isSafeInteger(Number(qrOrder))&&Number(qrOrder)>0?Number(qrOrder):null;
- const [overlay,V]=useState(()=>initialOrder?{page:has('orders')?'order':'purchase-context',id:initialOrder,key:0,initialTab:qrPart?'parts':qrComment?'discussion':undefined,discussionPart:qrPart,discussionFocus:qrComment}:initialClient?{page:'client',id:initialClient,key:0}:null),[drawerOpen,DO]=useState(!!(initialOrder||initialClient)),[wide,W]=useState(false);
+ const [overlay,V]=useState(()=>initial.current.overlay?{...initial.current.overlay,key:0}:null),[drawerOpen,DO]=useState(!!initial.current.overlay),[wide,W]=useState(false);
  const sequence=useRef(0),dirty=useRef(false),overlayDirty=useRef(false);
  const [mobile,mobileActions]=useDisclosure(false),[search,searchActions]=useDisclosure(false);
+ useEffect(()=>{syncHistory(initial.current.route,initial.current.overlay,true)},[]);
+ useEffect(()=>{
+  const restore=async e=>{
+   const index=e.state?.scIndex;
+   if(restoring.current){restoring.current=false;return}
+   if((deskDirty.current||dirty.current||overlayDirty.current)&&!await confirmDialog('Перейти без сохранения изменений?')){
+    if(Number.isInteger(index)&&index!==historyIndex.current){restoring.current=true;history.go(historyIndex.current-index)}
+    else syncHistory(route,drawerOpen?overlay:null,true);
+    return;
+   }
+   if(Number.isInteger(index))historyIndex.current=index;
+   const next=readWorkspace(location.search,has,compact,settings.home);
+   dirty.current=false;overlayDirty.current=false;deskDirty.current=false;Desk(null);searchActions.close();mobileActions.close();R(next.route);
+   V(next.overlay?{...next.overlay,key:++sequence.current}:null);DO(!!next.overlay);W(false);
+   if(!Number.isInteger(index))syncHistory(next.route,next.overlay,true);
+  };
+  window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);
+ },[route,overlay,drawerOpen,has,compact,settings.home]);
  const {setColorScheme}=useMantineColorScheme(),reduce=useReducedMotion(),[prefs,SP]=useState(()=>loadPreferences(window.localStorage,session.user.id)),meta=useData(['meta'],'/meta'),action=useAction();
  useEffect(()=>{setColorScheme(prefs.theme);savePreferences(window.localStorage,session.user.id,prefs)},[prefs,session.user.id,setColorScheme]);
  const setTheme=theme=>SP(p=>({...p,theme:theme==='dark'?'dark':'light'}));
  const toggleSidebar=()=>SP(p=>({...p,sidebar:!p.sidebar}));
  const canLeave=async()=>!(dirty.current||overlayDirty.current)||await confirmDialog({title:'Несохранённые изменения',message:'Продолжить без сохранения?',confirmLabel:'Не сохранять',color:'orange'});
- const close=async()=>{if(overlayDirty.current&&!await confirmDialog({title:'Несохранённые изменения',message:'Закрыть без сохранения?',confirmLabel:'Не сохранять',color:'orange'}))return;overlayDirty.current=false;DO(false)};
+ const close=async()=>{if(overlayDirty.current&&!await confirmDialog({title:'Несохранённые изменения',message:'Закрыть без сохранения?',confirmLabel:'Не сохранять',color:'orange'}))return;overlayDirty.current=false;DO(false);syncHistory(route,null)};
  useScopedEscape(drawerOpen,'work-drawer-content',close);
- const putOverlay=(page,id,extra={})=>{V({...extra,page,id,key:++sequence.current});DO(true);W(false);searchActions.close();mobileActions.close()};
+ const putOverlay=(page,id,extra={})=>{const next={...extra,page,id,key:++sequence.current};syncHistory(route,next);V(next);DO(true);W(false);searchActions.close();mobileActions.close()};
  const go=async(page,id)=>{if(!mayOpen(page,has)||page==='mobile-home'&&!compact)return;if(['intake','cartridges','order','client'].includes(page)){if(dirty.current){notify('Сначала сохраните или отмените изменения на текущей странице',true);return}if(!await canLeave())return;overlayDirty.current=false;if(['intake','cartridges'].includes(page))track('action',page);putOverlay(page,id);return}if(!await canLeave())return;dirty.current=false;overlayDirty.current=false;searchActions.close();mobileActions.close();DO(false);V(null);if(page!==route.page&&personal.allowed.includes(page))track('nav',page);const part=page==='parts'?mobilePart(id):null;if(compact&&part){writeRoute({page,id:'ready-to-buy'});writeRoute({page,id:'ready-to-buy',part})}else writeRoute({page,id})};
  const openOrder=id=>go('order',id),openClient=id=>go('client',id);
  const shareOverlay=async()=>{if(!overlay?.id||!await canLeave())return;const kind=overlay.page==='client'?'client':'order',id=overlay.id;const data=qc.getQueryData(['order',id]);const client=qc.getQueriesData({queryKey:['client-history',id]}).map(([,v])=>v?.client).find(v=>v?.id===id);const label=kind==='order'?'Заявка #'+(data?.number||number(id))+(data?.device?' · '+data.device:''):(client?.name||'Клиент #'+id);dirty.current=false;overlayDirty.current=false;DO(false);V(null);writeRoute({page:'messages',id:'share:'+kind+':'+id+':'+(++sequence.current),share:{kind,id,label}})};
