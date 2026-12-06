@@ -36,6 +36,24 @@ class OriginTests(unittest.TestCase):
             self.assertFalse(origin_allowed('https://sc-demo-9999.app.github.dev','http://web:9232/','same-origin'))
         with patch.dict('os.environ',{'SC_PUBLIC_ORIGIN':'https://sc.example.org'},clear=True):
             self.assertFalse(origin_allowed(origin,'http://web:9232/','same-origin'))
+    def test_codespaces_name_without_domain(self):
+        with patch.dict('os.environ',{'CODESPACE_NAME':'sc-demo','GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN':'','APP_PORT':'9232'},clear=True):
+            origin='https://sc-demo-9232.app.github.dev'
+            self.assertEqual(configured_origin(),origin)
+            self.assertTrue(origin_allowed(origin,'http://web:9232/'))
+            self.assertFalse(origin_allowed('https://other-9232.app.github.dev','http://web:9232/','same-origin'))
+            self.assertFalse(origin_allowed(origin,'http://web:9232/','cross-site'))
+    def test_codespaces_proxy_preserves_exact_host(self):
+        with patch.dict('os.environ',{},clear=True):
+            origin='https://sc-demo-9232.app.github.dev'
+            base='http://sc-demo-9232.app.github.dev/'
+            self.assertTrue(origin_allowed(origin,base))
+            self.assertTrue(origin_allowed(origin,base,'same-origin'))
+            self.assertFalse(origin_allowed(origin,base,'cross-site'))
+            self.assertFalse(origin_allowed('https://other-9232.app.github.dev',base))
+            self.assertFalse(origin_allowed(origin,'http://web:9232/'))
+        with patch.dict('os.environ',{'SC_PUBLIC_ORIGIN':'https://sc.example.org'},clear=True):
+            self.assertFalse(origin_allowed(origin,base))
     def test_normalization(self):
         self.assertEqual(normalize_origin('http://127.0.0.1:80/'),'http://127.0.0.1')
         self.assertEqual(normalize_origin('http://[::1]:9232/'),'http://[::1]:9232')

@@ -1,4 +1,4 @@
-import asyncio, io, json, re, secrets, time
+import asyncio, io, json, logging, re, secrets, time
 from collections import defaultdict
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from PIL import Image, UnidentifiedImageError
 from . import schemas as s
 from .config import settings
-from .public_origin import origin_allowed, public_origin
+from .public_origin import origin_allowed, public_origin, configured_origin, normalize_origin
 from . import order_payments as payments
 from .db import db_session, SessionLocal
 from .models import *
@@ -107,7 +107,17 @@ if (UI/'index.html').is_file(): app.mount('/ui',StaticFiles(directory=UI),name='
 @app.middleware('http')
 async def security_headers(request, call_next):
     if request.method not in ('GET','HEAD','OPTIONS'):
-        if not origin_allowed(request.headers.get('origin'),str(request.base_url),request.headers.get('sec-fetch-site')):
+        origin=request.headers.get('origin')
+        base=str(request.base_url)
+        site=request.headers.get('sec-fetch-site')
+        if not origin_allowed(origin,base,site):
+            # Log only normalized origins and an enumerated Fetch Metadata value;
+            # never log cookies, CSRF tokens, payloads or query strings.
+            logging.getLogger('uvicorn.error').warning(
+                'SC origin rejected: method=%s origin=%s base=%s configured=%s fetch_site=%s',
+                request.method, normalize_origin(origin) or ('absent' if origin is None else 'invalid'),
+                normalize_origin(base) or 'invalid', configured_origin() or 'unset',
+                site if site in ('same-origin','same-site','cross-site','none') else 'absent-or-unknown')
             return JSONResponse({'detail':'Недопустимый источник запроса'},403)
     res=await call_next(request)
     res.headers['X-Content-Type-Options']='nosniff'; res.headers['X-Frame-Options']='DENY'; res.headers['Referrer-Policy']='same-origin'
