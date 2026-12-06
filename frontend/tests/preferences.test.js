@@ -14,3 +14,8 @@ test('blocked storage degrades gracefully',()=>{
  const storage={getItem(){throw Error('denied')},setItem(){throw Error('denied')}};
  assert.deepEqual(loadPreferences(storage,1),defaults);assert.doesNotThrow(()=>savePreferences(storage,1,defaults));
 });
+
+test('legacy system theme becomes explicit light without changing sidebar preference',()=>{
+ const storage={getItem:()=>JSON.stringify({theme:'auto',sidebar:false})};
+ assert.deepEqual(loadPreferences(storage,1),{theme:'light',sidebar:false});
+});
