@@ -89,6 +89,10 @@ def account(db,u):
     accepted=db.scalar(select(func.count(Order.id)).where(Order.created_by==u.id))
     return {**fields(u,'id','name','active','commission_percent'),'default_percent':org(db).wage_default_percent,'effective_percent':u.commission_percent if u.commission_percent is not None else org(db).wage_default_percent,'balance':balance(db,u.id),'assigned':counts,'accepted':accepted}
 
+@router.get('/api/wages/mine/balance')
+def mine_balance(db:Session=Depends(db_session),u=Depends(require('own_wages'))):
+    return {'balance':balance(db,u.id)}
+
 @router.get('/api/wages/mine')
 def mine(offset:int=0,db:Session=Depends(db_session),u=Depends(require('own_wages'))):
     return detail(db,u,offset)

@@ -63,3 +63,26 @@ def test_activity_window_and_disable_clears_counts(env):
         assert len(db.get(UserWorkspace,uid).activity)==1
     assert a.put(URL,json={**p,'learning':False}).status_code==200
     with factory() as db:assert db.get(UserWorkspace,uid).activity=={}
+
+
+def test_personal_balance_preference_and_own_balance_only(env):
+    from app.models import WageEntry,User
+    from sqlalchemy import select
+    make,factory=env
+    a=make();e=make('engineer');b=make('buyer')
+    assert not e.get(URL).json()['preferences']['show_balance']
+    p=e.get(URL).json()['preferences']
+    assert e.put(URL,json={**p,'show_balance':True}).json()['preferences']['show_balance']
+    assert make('engineer').get(URL).json()['preferences']['show_balance']
+    assert not a.get(URL).json()['preferences']['show_balance']
+    assert e.get(URL+'/recommendation').json()['preferences']['show_balance']
+    with factory.begin() as db:
+        uid=db.scalar(select(User.id).where(User.login=='engineer'))
+        admin=db.scalar(select(User.id).where(User.login=='admin'))
+        db.add(WageEntry(user_id=uid,actor_id=admin,kind='adjustment',amount=123450))
+        db.add(WageEntry(user_id=admin,actor_id=admin,kind='adjustment',amount=50000))
+    assert e.get('/api/wages/mine/balance').json()=={'balance':123450}
+    assert a.get('/api/wages/mine/balance').json()=={'balance':50000}
+    assert b.get('/api/wages/mine/balance').status_code==403
+    p=b.get(URL).json()['preferences']
+    assert not b.put(URL,json={**p,'show_balance':True}).json()['preferences']['show_balance']

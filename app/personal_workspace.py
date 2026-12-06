@@ -39,6 +39,7 @@ class Preferences(Strict):
     intake_first:Literal['client','device']='client'
     quick_actions:list[str]=Field(default_factory=lambda:list(ACTIONS),min_length=2,max_length=2)
     learning:bool=False
+    show_balance:bool=False
 
     @field_validator('pinned','tabs','columns','quick_actions')
     @classmethod
@@ -76,6 +77,7 @@ def allowed_routes(u):
 def preferences(u,row):
     p=Preferences.model_validate(row.preferences if row else {})
     allowed=allowed_routes(u)
+    if not can(u,'own_wages'):p.show_balance=False
     p.pinned=allowed if p.pinned is None else [x for x in p.pinned if x in allowed]
     p.home=p.home if p.home in allowed else ('overview' if can(u,'reports') and 'overview' in allowed else 'orders' if 'orders' in allowed else next(iter(allowed),None))
     return p
@@ -113,6 +115,7 @@ def save_workspace(body:Preferences,db:Session=Depends(db_session),u=Depends(cur
     allowed=allowed_routes(u)
     if body.home is not None and body.home not in allowed or any(r not in allowed for r in body.pinned or []):
         raise HTTPException(403,'Раздел недоступен')
+    if not can(u,'own_wages'):body.show_balance=False
     row=locked(db,u)
     old=preferences(u,row)
     if any(getattr(old,k)!=getattr(body,k) for k in ('assignment','category','status')):

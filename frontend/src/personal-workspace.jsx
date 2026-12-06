@@ -32,7 +32,7 @@ export function PersonalWorkspace({data,meta,has,close,onSaved}){
  const changeColumns=values=>{if(values.length<=80)D(p=>({...p,columns:values,follow_journal_layout:false}))};
  const names={nav:routeNames,tab:tabs,assignment:assignments,category:categories,status:statuses,intake,action:actions};
  const save=()=>action.run(()=>api('/workspace','PUT',draft),r=>{onSaved(r);close()});
- const reset=()=>{D({...data.preferences,pinned:data.allowed,home:data.allowed.includes('orders')?'orders':data.allowed[0]||null,assignment:'all',category:'all',status:'all',tabs:Object.keys(tabs),columns:Object.keys(columns),follow_journal_layout:true,intake_first:'client',quick_actions:Object.keys(actions)});S(null);N('Стандартные настройки подготовлены. Нажмите «Сохранить».')};
+ const reset=()=>{D({...data.preferences,pinned:data.allowed,home:data.allowed.includes('orders')?'orders':data.allowed[0]||null,assignment:'all',category:'all',status:'all',tabs:Object.keys(tabs),columns:Object.keys(columns),follow_journal_layout:true,show_balance:false,intake_first:'client',quick_actions:Object.keys(actions)});S(null);N('Стандартные настройки подготовлены. Нажмите «Сохранить».')};
  return <Modal opened onClose={close} title="Моё рабочее пространство" size="lg" fullScreen={mobile} centered>
  <Stack gap="md"><Text size="sm">Личные настройки действуют на всех устройствах под вашей учётной записью. Они не меняют настройки коллег, доступы и правила работы.</Text>
  <Paper withBorder p="sm"><Stack gap="xs"><Group justify="space-between"><Title order={4}>Умная настройка</Title><Button variant="light" leftSection={<IconSparkles size={17}/>} loading={action.busy} onClick={()=>action.run(()=>api('/workspace/recommendation'),S)}>AI · Подобрать</Button></Group>
@@ -42,9 +42,10 @@ export function PersonalWorkspace({data,meta,has,close,onSaved}){
  <Text size="sm">Меню: {suggestion.preferences.pinned.map(k=>routeNames[k]).join(' → ')||'Все разделы в «Ещё»'}</Text><Text size="sm">Старт: {routeNames[suggestion.preferences.home]||'—'}{has('orders')?' · '+assignments[suggestion.preferences.assignment]+' · '+tabs[suggestion.preferences.tabs[0]]:''}</Text>
  {has('intake')&&<Text size="sm">Приём: {intake[suggestion.preferences.intake_first]} · {suggestion.preferences.quick_actions.map(k=>actions[k]).join(' → ')}</Text>}
  {suggestion.reasons.map((r,i)=><Text key={i} size="xs" c="dimmed">{names[r.kind]?.[r.value]||r.value}: {r.count} из {r.total} выборов</Text>)}
- <Button variant="default" onClick={()=>{D({...suggestion.preferences,learning:draft.learning});S(null);N('Рекомендация перенесена в черновик. Можно исправить вручную.')}}>Использовать как черновик</Button></Stack>}
+ <Button variant="default" onClick={()=>{D({...suggestion.preferences,learning:draft.learning,show_balance:draft.show_balance});S(null);N('Рекомендация перенесена в черновик. Можно исправить вручную.')}}>Использовать как черновик</Button></Stack>}
  <Button size="compact-xs" variant="subtle" color="gray" onClick={()=>action.run(()=>api('/workspace/activity','DELETE'),()=>{S(null);N('История действий очищена.')})}>Очистить историю действий</Button>
  </Stack></Paper>
+ {has('own_wages')&&<Paper withBorder p="sm"><Checkbox label="Показывать мой баланс в верхней панели" description="Только ваши начисления. Нажатие открывает расчёты." checked={!!draft.show_balance} onChange={e=>set('show_balance',e.currentTarget.checked)}/></Paper>}
  <Select label="Стартовая страница" data={opts(allowed)} value={draft.home} onChange={v=>set('home',v)} allowDeselect={false}/>
  <MoveList title="Закреплённые разделы (остальные в «Ещё»)" values={draft.pinned} choices={allowed} onChange={v=>set('pinned',v)}/>
  {has('orders')&&<><Select label="Очередь при открытии журнала" data={opts(assignments)} value={draft.assignment} onChange={v=>set('assignment',v)} allowDeselect={false}/><Group grow align="end"><Select label="Тип заявок" data={opts(categories)} value={draft.category} onChange={v=>set('category',v)} allowDeselect={false}/><Select label="Статус при открытии" data={opts(statuses)} value={draft.status} onChange={v=>set('status',v)} allowDeselect={false}/></Group>
