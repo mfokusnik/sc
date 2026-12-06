@@ -5,15 +5,21 @@ import {useQuery} from '@tanstack/react-query';
 import {api} from './api.js';
 import {Heading,Load,useData,useAction} from './shared.jsx';
 
+const identityKey=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+const modelCodes=r=>{
+ const seen=new Set([identityKey(r.name)]);
+ return (r.aliases||[]).filter(value=>{const key=identityKey(value);if(!key||seen.has(key))return false;seen.add(key);return true});
+};
+
 export function DeviceLibraryCard({category,model}){
  const [opened,O]=useState(false);
  const q=useQuery({queryKey:['device-library-lookup',category,model],queryFn:({signal})=>api('/device-library/lookup?'+new URLSearchParams({category,q:model}),'GET',undefined,signal),enabled:!!model&&model.trim().length>=2,staleTime:30000});
  const items=q.data?.enabled?q.data.items:[];
  if(!items?.length)return null;
  const single=items.length===1&&!q.data.more,first=items[0];
- const summary=single?Object.entries(first.specs).filter(([k])=>k!=='Производитель').slice(0,3).map(([k,v])=>k+': '+v).join(' · '):'Найдено несколько вариантов. Сверьте модель.';
+ const summary=single?(Object.entries(first.specs).filter(([k])=>k!=='Производитель').slice(0,3).map(([k,v])=>k+': '+v).join(' · ')||modelCodes(first).slice(0,3).join(' · ')):'Найдено несколько вариантов. Сверьте модель.';
  return <><Paper withBorder p="xs"><Group justify="space-between" align="start" wrap="wrap" gap={6}><Box flex={1} miw={0}><Text fw={650} size="sm">{single?first.name:'Информация о технике'}</Text>{summary&&<Text size="xs" c="dimmed">{summary}</Text>}</Box><Button type="button" variant="subtle" size="compact-sm" leftSection={<IconBook2 size={16}/>} onClick={()=>O(true)}>Характеристики</Button></Group></Paper>
- {opened&&<Modal opened onClose={()=>O(false)} title="Информация о технике" size="lg" zIndex={1500}><Stack>{!single&&<Text size="sm" c="dimmed">Несколько вариантов модели. Сверьте заводской артикул.{q.data.more?' Показано до 6 вариантов.':''}</Text>}{items.map(r=><Paper withBorder p="md" key={r.id}><Stack gap="sm"><Title order={4}>{r.name}</Title><SimpleGrid cols={{base:1,sm:2}}>{Object.entries(r.specs).map(([k,v])=><Box key={k}><Text size="xs" c="dimmed">{k}</Text><Text size="sm">{v}</Text></Box>)}</SimpleGrid>{r.aliases?.length>0&&<Box><Text size="xs" c="dimmed">Идентификаторы модели</Text><Text size="sm">{r.aliases.slice(0,12).join(' · ')}{r.aliases.length>12?' …':''}</Text></Box>}<Text size="xs" c="dimmed">Сведения из каталога, не проверенная комплектация данного экземпляра. Неизвестные параметры не заполняются.</Text>{r.manufacturer_url&&<Anchor href={r.manufacturer_url} target="_blank" rel="noopener noreferrer" size="sm">Сайт производителя из каталога</Anchor>}<Anchor href={r.source_url} target="_blank" rel="noopener noreferrer" size="xs">{r.source}</Anchor><Text size="xs" c="dimmed">{r.license}</Text></Stack></Paper>)}</Stack></Modal>}</>;
+ {opened&&<Modal opened onClose={()=>O(false)} title="Информация о технике" size="lg" zIndex={1500}><Stack>{!single&&<Text size="sm" c="dimmed">Несколько вариантов модели. Сверьте заводской артикул.{q.data.more?' Показано до 6 вариантов.':''}</Text>}{items.map(r=><Paper withBorder p="md" key={r.id}><Stack gap="sm"><Title order={4}>{r.name}</Title><SimpleGrid cols={{base:1,sm:2}}>{Object.entries(r.specs).map(([k,v])=><Box key={k}><Text size="xs" c="dimmed">{k}</Text><Text size="sm">{v}</Text></Box>)}</SimpleGrid>{modelCodes(r).length>0&&<Box><Text size="xs" c="dimmed">Идентификаторы модели</Text><Text size="sm">{modelCodes(r).slice(0,12).join(' · ')}{modelCodes(r).length>12?' …':''}</Text></Box>}{r.manufacturer_url&&<Anchor href={r.manufacturer_url} target="_blank" rel="noopener noreferrer" size="sm">Сайт производителя</Anchor>}</Stack></Paper>)}</Stack></Modal>}</>;
 }
 export function DeviceLibrarySettings(){
  const action=useAction(),settings=useData(['device-library-settings'],'/device-library/settings');
