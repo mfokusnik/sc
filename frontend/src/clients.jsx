@@ -1,5 +1,6 @@
+import {HintIcon} from './ui-actions.jsx';
 import React,{useState,useMemo,useEffect} from 'react';
-import {ActionIcon,Anchor,Avatar,Box,Button,Center,Divider,Group,Paper,Select,Stack,Text,TextInput,Title,UnstyledButton} from '@mantine/core';
+import {Anchor,Avatar,Box,Button,Center,Divider,Group,Paper,Select,Stack,Text,TextInput,Title,UnstyledButton} from '@mantine/core';
 import {useDebouncedValue} from '@mantine/hooks';
 import {IconArrowLeft,IconArrowRight,IconChevronLeft,IconChevronRight,IconPhone,IconPlus,IconSearch,IconUsers} from '@tabler/icons-react';
 import {useQuery,keepPreviousData} from '@tanstack/react-query';
@@ -9,7 +10,7 @@ import {number,rub,dateTime} from './api.js';
 import {SalesList} from './sales.jsx';
 
 function Pager({offset,total,setOffset,limit=50}){
-  return <Group justify="space-between"><Text c="dimmed" size="xs">{total?`${offset+1}–${Math.min(offset+limit,total)} из ${total}`:'Нет записей'}</Text><Group gap={4}><ActionIcon variant="default" aria-label="Предыдущая страница" disabled={!offset} onClick={()=>setOffset(Math.max(0,offset-limit))}><IconChevronLeft size={16}/></ActionIcon><ActionIcon variant="default" aria-label="Следующая страница" disabled={offset+limit>=total} onClick={()=>setOffset(offset+limit)}><IconChevronRight size={16}/></ActionIcon></Group></Group>;
+  return <Group justify="space-between"><Text c="dimmed" size="xs">{total?`${offset+1}–${Math.min(offset+limit,total)} из ${total}`:'Нет записей'}</Text><Group gap={4}><HintIcon variant="default" aria-label="Предыдущая страница" disabled={!offset} onClick={()=>setOffset(Math.max(0,offset-limit))}><IconChevronLeft size={16}/></HintIcon><HintIcon variant="default" aria-label="Следующая страница" disabled={offset+limit>=total} onClick={()=>setOffset(offset+limit)}><IconChevronRight size={16}/></HintIcon></Group></Group>;
 }
 export function Clients({openClient}){
   const [value,S]=useState(''),[q]=useDebouncedValue(value,250),[offset,O]=useState(0),[sort,SS]=useState('new');
