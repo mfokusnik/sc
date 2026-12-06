@@ -7,3 +7,11 @@ export const canMarkRead=({visible,covered,near,mode,focus})=>visible&&!covered&
 export const draftKey=(uid,peer)=>'dm:'+uid+':'+peer;
 export const hasDraft=d=>!!(d.body?.trim()||d.refs?.length||d.reply);
 export const peopleFilter=(rows,term,unread)=>rows.filter(r=>(!unread||r.unread>0)&&r.name.toLocaleLowerCase('ru').includes(term.trim().toLocaleLowerCase('ru')));
+
+// A selection is staged until confirmation. Existing attachments are not altered.
+export const toggleAttachment=(selected,item,existing=[])=>{
+ const id=refKey(item);
+ if(selected.some(r=>refKey(r)===id))return selected.filter(r=>refKey(r)!==id);
+ if(item.available===false||item.unavailable||existing.some(r=>refKey(r)===id)||existing.length+selected.length>=20)return selected;
+ return [...selected,item];
+};

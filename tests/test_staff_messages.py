@@ -68,3 +68,19 @@ def test_disabled_staff_can_receive_messages_and_refs_without_login_access(env):
     assert next(r for r in ok(eng.get('/api/messages/people')) if r['id']==aid)['unread']==1
     received=ok(eng.get('/api/messages/'+str(aid)))['items'][0]
     assert received['id']==m['id'] and received['refs'][0]['id']==o['id']
+
+
+def test_attachment_picker_search_and_recipient_permissions(env):
+    from app.models import User
+    make,factory=env;admin=make();eng=make('engineer');buyer=make('buyer')
+    uid=ok(eng.get('/api/me'))['user']['id'];bid=ok(buyer.get('/api/me'))['user']['id']
+    o=ok(admin.post('/api/orders',json={'name':'Проверочный Клиент','phone':'89001234567','category':'pc','device':'Особый ПК','issue':'Тест'}),201)['order']
+    with factory.begin() as db:db.get(User,uid).active=False
+    url='/api/messages/'+str(uid)+'/references'
+    groups=ok(admin.get(url,params={'q':'Особый ПК','kind':'all'}))
+    assert {g['kind'] for g in groups}=={'order','client','part'}
+    assert any(r['id']==o['id'] and r['available'] for g in groups if g['kind']=='order' for r in g['items'])
+    assert any(r['id']==o['id'] for g in ok(admin.get(url)) if g['kind']=='order' for r in g['items'])
+    denied=ok(admin.get('/api/messages/'+str(bid)+'/references',params={'q':'Особый ПК','kind':'order'}))
+    assert any(r['id']==o['id'] and not r['available'] for r in denied[0]['items'])
+    assert not ok(buyer.get(url,params={'q':'Особый ПК','kind':'order'}))[0]['items']

@@ -2,6 +2,7 @@
 import secrets
 from datetime import timedelta
 from uuid import UUID
+from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
 from sqlalchemy import select, or_, and_, update, delete, func
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 from .db import db_session
 from .models import SharedJournal, DirectMessage, User, now
 from .personal_workspace import JournalFilters
-from .personal_notes import Reference, resolve_ref, lock_owner
+from .personal_notes import Reference, resolve_ref, lock_owner, search_refs
 from .security import current, require
 from .schemas import Strict
 from .domain import get, event
@@ -90,6 +91,21 @@ def search_messages(q:str='',before:int=0,db:Session=Depends(db_session),u=Depen
     if before:query=query.where(DirectMessage.id<before)
     rows=list(db.scalars(query.order_by(DirectMessage.id.desc()).limit(51)))
     return {'items':[serialize(db,u,r) for r in rows[:50]],'next_before':rows[49].id if len(rows)>50 else None}
+
+@router.get('/api/messages/{peer}/references')
+def message_references(peer:int,q:str='',kind:Literal['all','order','client','part']='all',
+                       db:Session=Depends(db_session),u=Depends(current)):
+    target=get(db,User,peer)
+    if target.id==u.id:raise HTTPException(422,'Выберите другого сотрудника')
+    # Reuse the notebook search/ranking and sender permissions; disabled recipients
+    # retain their role-based permissions for messages. Never expose forbidden objects.
+    groups=[]
+    for k in ('order','client','part') if kind=='all' else (kind,):
+        rows=search_refs(kind=k,q=q[:100],db=db,u=u)
+        items=[{**r,'available':bool(resolve_ref(db,target,k,r['id']))} for r in rows]
+        limit=(8 if q.strip() else 5) if kind=='all' else 15
+        groups.append({'kind':k,'items':items[:limit],'more':len(items)>limit})
+    return groups
 
 @router.get('/api/messages/{peer}')
 def messages(peer:int,before:int=0,q:str='',shared:bool=False,focus:int=0,db:Session=Depends(db_session),u=Depends(current)):
