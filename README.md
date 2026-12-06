@@ -4,6 +4,8 @@
 
 История версий: [CHANGELOG.md](CHANGELOG.md). Архитектура: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Подготовка версии 1.0: [критерии выпуска](docs/RELEASE_1_0.md).
 
+Мобильное рабочее пространство: **`/mobile`** (профиль → SC Mobile). [Установка на телефон и будущий APK](docs/MOBILE.md).
+
 ## Запуск через Docker Compose
 
 Требуются Docker Engine / Docker Desktop с Compose v2 и Python 3. Из корня проекта:
