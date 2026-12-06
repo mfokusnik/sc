@@ -28,6 +28,7 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SC_BACKUP_KEY: ${SC_BACKUP_KEY:-}
       SC_CATEGORY_MODEL: ${SC_CATEGORY_MODEL:-}
+      SC_ORGANIZATION_PROFILE: ${SC_ORGANIZATION_PROFILE:-mercury}
     volumes:
       - ${SC_SEED_DIR:-./seed}:/app/seed:ro
       - backup_data:/app/backups
