@@ -67,7 +67,11 @@ def cartridge_models(db,q):
     matches.sort(key=lambda item:(not search_key(item[0]).startswith(query),-item[1],item[0].casefold()))
     result=[{'value':v,'uses':n} for v,n in matches[:8]]
     # If an exact code has no historical or priced match, show a reference only.
-    return result or cartridge_suggestions(q)
+    if len(result)<8 and (q or not result):
+        configured=org(db).intake_policy.get('cartridge',{}).get('model_examples')
+        seen={search_key(row['value']) for row in result}
+        result.extend(row for row in cartridge_suggestions(q,configured) if search_key(row['value']) not in seen)
+    return result[:8]
 
 @router.get('/api/intake/models')
 def models(category:str,q:str=Query(default='',max_length=240),db:Session=Depends(db_session),u=Depends(require('intake'))):
@@ -105,7 +109,7 @@ def models(category:str,q:str=Query(default='',max_length=240),db:Session=Depend
             if re.findall(r'\d+',q)!=re.findall(r'\d+',value):continue
             seen.add(k);results.append({'value':value,'uses':count})
             if len(results)==8:break
-    return results or model_suggestions(category,q)
+    return results or model_suggestions(category,q,org(db).intake_policy.get(category,{}).get('model_examples'))
 
 @router.get('/api/intake/phrases')
 def phrases(category:str,device:str=Query(default='',max_length=240),db:Session=Depends(db_session),u=Depends(require('intake'))):
