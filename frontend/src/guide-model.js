@@ -102,10 +102,12 @@ export const contextTopics={
  accepted:['missing-order','repair','save-error'],
  'my-wages':['missing-wage','earnings'],
  wages:['missing-wage','rates'],
- 'intake-settings':['forms','workflow','save-error'],
+ 'intake-settings':['forms','equipment-catalog','workflow','save-error'],
+ 'equipment-catalog':['equipment-catalog','forms'],
+ 'staff-profiles':['staff-profiles','my-profile'],
  'status-settings':['workflow','missing-action'],
  reports:['reports','missing-wage'],
- backup:['admin','connection'],
+ backup:['backup-schedule','admin','connection'],
  scan:['print-error','documents'],
  login:['login-help','connection'],
  'staff-access':['login-help','missing-action'],
@@ -126,7 +128,7 @@ export const articleAnchor=title=>String(title||'').toLocaleLowerCase('ru').repl
 // Only recognized server messages are linked; arbitrary input and client data
 // are never passed to the help window or written to a diagnostic record.
 const errorTopics=[
- ['connection',/нет связи с сервисом|некорректный ответ сервера|не удалось обновить данные/],
+ ['connection',/нет связи с сервисом|некорректный ответ сервера|не удалось обновить данные|недопустимый источник запроса/],
  ['login-help',/войдите в систему|неверный csrf токен|неверный логин или пароль/],
  ['save-error',/заявка изменилась у другого сотрудника|запись уже изменена другим сотрудником|конфликт данных|проверьте заполнение полей|настройки полей изменились|дополнительный статус отключен|статус не соответствует базовому этапу|некорректное значение/],
  ['undo-payment',/сначала исправьте отметку об оплате/],

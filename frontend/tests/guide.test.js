@@ -19,7 +19,7 @@ test('search ignores case, ё and punctuation; title matches outrank incidental 
 });
 test('role relevance separates operational, manager and admin articles',()=>{
  const buyer=p=>p==='buy',director=p=>['forms','orders','intake','reports','wages','pricing'].includes(p);
- assert.deepEqual(articles.filter(a=>isRelevant(a,buyer)).map(a=>a.id),['start','personal-desk','purchases','missing-action','connection','login-help','private-messages']);
+ assert.deepEqual(articles.filter(a=>isRelevant(a,buyer)).map(a=>a.id),['start','personal-desk','purchases','missing-action','connection','login-help','private-messages','my-profile']);
  assert.ok(isRelevant(articles.find(a=>a.id==='forms'),director));
  assert.ok(!isRelevant(articles.find(a=>a.id==='admin'),director));
  assert.ok(isRelevant(articles.find(a=>a.id==='private-messages'),buyer));
@@ -262,3 +262,7 @@ test('recognized error messages open the exact article without passing raw messa
  assert.equal(helpForError('unknown',403),'missing-action');
  assert.equal(helpForError('unknown',0),'connection');
 });
+
+const documentationScenarios=[['settings','правила работы и архив','archive'],['settings','как начать новую серию','archive'],['settings','как добавить правило контроля сроков','archive'],['settings','как добавить категорию оборудования','equipment-catalog'],['staff_profiles','должностные обязанности','staff-profiles'],['buy','как поставить аватарку','my-profile'],['settings','как настроить автоматический бэкап','backup-schedule']];
+for(const [permission,query,expected] of documentationScenarios)test('documentation: '+query,()=>{const visible=articles.filter(a=>isRelevant(a,p=>p===permission));assert.equal(searchGuide(visible,query)[0]?.id,expected);});
+test('admin contextual help resolves new articles',()=>{for(const [page,id] of [['operations','archive'],['equipment-catalog','equipment-catalog'],['staff-profiles','staff-profiles'],['backup','backup-schedule']])assert.equal(helpTopics(page,articles)[0]?.id,id);assert.equal(helpForError('Недопустимый источник запроса',403),'connection');});
