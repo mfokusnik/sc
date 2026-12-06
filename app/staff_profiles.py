@@ -88,7 +88,7 @@ def normalize_avatar(raw):
     if len(raw)>MAX_AVATAR:raise HTTPException(413,'Фото не должно превышать 5 МБ')
     try:
         with Image.open(BytesIO(raw)) as source:
-            if source.format not in ('JPEG','PNG','WEBP') or source.width*source.height>16000000:
+            if source.format not in ('JPEG','PNG','WEBP') or source.width*source.height>16000000 or getattr(source,'n_frames',1)!=1:
                 raise ValueError('invalid image')
             image=ImageOps.exif_transpose(source).convert('RGBA')
             image=ImageOps.fit(image,(256,256),method=Image.Resampling.LANCZOS)
@@ -97,7 +97,7 @@ def normalize_avatar(raw):
             out=BytesIO();background.save(out,format='JPEG',quality=85)
             return out.getvalue()
     except (UnidentifiedImageError,OSError,ValueError,Image.DecompressionBombError,Image.DecompressionBombWarning):
-        raise HTTPException(422,'Выберите корректное фото JPEG, PNG или WebP до 16 мегапикселей')
+        raise HTTPException(422,'Выберите корректное фото JPEG, PNG или WebP (без анимации) до 16 мегапикселей')
 
 @router.put('/me/avatar')
 def upload_avatar(file:UploadFile=File(...),db:Session=Depends(db_session),u=Depends(current)):
