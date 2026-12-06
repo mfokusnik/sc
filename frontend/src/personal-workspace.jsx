@@ -1,5 +1,6 @@
+import {HintIcon} from './ui-actions.jsx';
 import React,{useState} from 'react';
-import {ActionIcon,Alert,Box,Button,Checkbox,Group,Modal,Paper,Select,Stack,Text,Title} from '@mantine/core';
+import {Alert,Box,Button,Checkbox,Group,Modal,Paper,Select,Stack,Text,Title} from '@mantine/core';
 import {IconArrowUp,IconArrowDown,IconSparkles} from '@tabler/icons-react';
 import {useMediaQuery} from '@mantine/hooks';
 import {api} from './api.js';
@@ -16,7 +17,7 @@ const opts=names=>Object.entries(names).map(([value,label])=>({value,label}));
 function MoveList({title,values,choices,onChange,required=[],showSelection=true}){
  const all=[...values,...Object.keys(choices).filter(v=>!values.includes(v))];
  const move=(v,delta)=>{const i=values.indexOf(v),next=[...values];if(i<0||i+delta<0||i+delta>=next.length)return;[next[i],next[i+delta]]=[next[i+delta],next[i]];onChange(next)};
- return <Paper withBorder p="sm"><Stack gap={6}><Text fw={600} size="sm">{title}</Text>{all.map(v=>{const i=values.indexOf(v);return <Group key={v} justify="space-between" wrap="nowrap" gap={4}>{showSelection?<Checkbox label={choices[v]} checked={i>=0} disabled={required.includes(v)} onChange={e=>onChange(e.currentTarget.checked?[...values,v]:values.filter(x=>x!==v))}/>:<Text size="sm">{choices[v]}</Text>}<Group gap={2} wrap="nowrap"><ActionIcon type="button" variant="subtle" color="gray" aria-label={choices[v]+': выше'} disabled={i<=0} onClick={()=>move(v,-1)}><IconArrowUp size={16}/></ActionIcon><ActionIcon type="button" variant="subtle" color="gray" aria-label={choices[v]+': ниже'} disabled={i<0||i===values.length-1} onClick={()=>move(v,1)}><IconArrowDown size={16}/></ActionIcon></Group></Group>})}</Stack></Paper>
+ return <Paper withBorder p="sm"><Stack gap={6}><Text fw={600} size="sm">{title}</Text>{all.map(v=>{const i=values.indexOf(v);return <Group key={v} justify="space-between" wrap="nowrap" gap={4}>{showSelection?<Checkbox label={choices[v]} checked={i>=0} disabled={required.includes(v)} onChange={e=>onChange(e.currentTarget.checked?[...values,v]:values.filter(x=>x!==v))}/>:<Text size="sm">{choices[v]}</Text>}<Group gap={2} wrap="nowrap"><HintIcon type="button" variant="subtle" color="gray" aria-label={choices[v]+': выше'} disabled={i<=0} onClick={()=>move(v,-1)}><IconArrowUp size={16}/></HintIcon><HintIcon type="button" variant="subtle" color="gray" aria-label={choices[v]+': ниже'} disabled={i<0||i===values.length-1} onClick={()=>move(v,1)}><IconArrowDown size={16}/></HintIcon></Group></Group>})}</Stack></Paper>
 }
 export function PersonalWorkspace({data,meta,has,close,onSaved}){
  const [draft,D]=useState(data.preferences),[suggestion,S]=useState(null),[notice,N]=useState('');
