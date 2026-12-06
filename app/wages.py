@@ -14,6 +14,7 @@ from .schemas import Strict,Version
 from .domain import get,check_version,lines,event,org,touch,business_date
 from .security import current,require,can
 from .presentation import fields
+from .order_payments import cash_events
 
 router=APIRouter()
 
@@ -207,8 +208,8 @@ def daily_report(start:date|None=None,end:date|None=None,db:Session=Depends(db_s
         rows[d.isoformat()]={'date':d.isoformat(),'repair':0,'sales':0,'parts':0,'outsource':0,'accrued':0,'payouts':0,'repair_count':0,'sale_count':0,'missing_parts':0}
         d+=timedelta(days=1)
     def within(col):return (col>=lo,col<hi)
-    for o in db.scalars(select(Order).where(*within(Order.paid_at))):
-        row=rows[day(o.paid_at)];row['repair']+=o.paid_total or 0;row['repair_count']+=1
+    for o,at,amount,kind in cash_events(db,lo,hi):
+        row=rows[day(at)];row['repair']+=amount;row['repair_count']+=int(amount>0)
     for s in db.scalars(select(RetailSale).where(RetailSale.sold_on.between(start,end))):
         row=rows[s.sold_on.isoformat()];row['sales']+=s.quantity*s.unit_price;row['sale_count']+=1
     for p in db.scalars(select(PartRequest).where(PartRequest.payment=='paid',*within(PartRequest.paid_at))):
@@ -232,8 +233,8 @@ def daily_detail(day:date,db:Session=Depends(db_session),u=Depends(require('repo
     hi=datetime.combine(day+timedelta(days=1),time.min,tzinfo=tz).astimezone(timezone.utc).replace(tzinfo=None)
     def within(c):return (c>=lo,c<hi)
     rows=[]
-    for o in db.scalars(select(Order).where(*within(Order.paid_at))):
-        rows.append({'kind':'Оплата ремонта','label':o.device,'order_id':o.id,'amount':o.paid_total})
+    for o,at,amount,kind in cash_events(db,lo,hi):
+        rows.append({'kind':{'receipt':'Оплата ремонта','refund':'Возврат клиенту','correction':'Исправление оплаты'}[kind],'label':o.device,'order_id':o.id,'amount':amount})
     for s in db.scalars(select(RetailSale).where(RetailSale.sold_on==day)):
         rows.append({'kind':'Продажа','label':s.snapshot['product']['title'],'sale_id':s.id,'amount':s.quantity*s.unit_price})
     for p in db.scalars(select(PartRequest).where(PartRequest.payment=='paid',*within(PartRequest.paid_at))):

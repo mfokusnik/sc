@@ -38,7 +38,7 @@ def render(doc, origin, auto_print=False, layout=None):
         warranty_rows = ''.join(f'<tr><td>{e(x["title"])}</td><td>{e(x["warranty_months"])} мес.</td><td>{e(x.get("warranty_until") or "—")}</td></tr>' for x in s['lines'] if x.get('warranty_months') is not None)
         if warranty_rows:
             warranties = '<section><h3>Гарантия</h3><table><thead><tr><th>Позиция</th><th>Срок</th><th>До</th></tr></thead><tbody>'+warranty_rows+'</tbody></table></section>'
-        if s.get('paid') is True and s.get('paid_total') is not None:
+        if not s.get('payment') and s.get('paid') is True and s.get('paid_total') is not None:
             warranties += f'<p>Оплачено: {rub(s["paid_total"])}</p>'
     pricing = ''
     if s['kind'] != 'intake' or (s.get('intake_kind')=='refill' and s['lines']):
@@ -47,6 +47,11 @@ def render(doc, origin, auto_print=False, layout=None):
         pricing = f'''<section><h3>Работы и материалы</h3>
         <table><thead><tr><th>Наименование</th><th class="num">Кол.</th><th class="num">Цена</th><th class="num">Скидка</th><th class="num">Сумма</th></tr></thead><tbody>{rows}</tbody></table>
         <div class="totals"><div><span>Стоимость позиций</span><b>{rub(gross)}</b></div><div><span>Скидки</span><b>{rub(discounts)}</b></div><div class="grand"><span>Итого</span><strong>{rub(s['total'])}</strong></div></div></section>'''
+    payment=s.get('payment')
+    if payment and payment.get('received'):
+        pricing+=f'<p>Получено: {rub(payment["received"])}</p>'
+        if payment.get('remaining') is not None:pricing+=f'<p>Остаток к оплате: {rub(payment["remaining"])}</p>'
+        if payment.get('overpayment'):pricing+=f'<p>Переплата: {rub(payment["overpayment"])}</p>'
     diag = f'Диагностика: {rub(s["diagnosis_fee"])}.' + (' При последующем ремонте — бесплатно.' if s['diagnosis_conditional'] else '')
     if s.get('intake_kind')=='refill':
         diag = 'Заправка картриджа' + (' · Стоимость согласована при приёме.' if s['lines'] else ' · Стоимость уточняется.')

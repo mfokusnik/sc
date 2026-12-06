@@ -2,6 +2,7 @@ from sqlalchemy import select,func
 from .models import *
 from .domain import *
 from .security import can
+from . import order_payments as payments
 
 def fields(obj,*names): return {n:getattr(obj,n) for n in names}
 def user_dict(u): return fields(u,'id','login','name','roles','active','email')
@@ -47,10 +48,12 @@ def order_dict(db,o,u,full=False,prepared=None):
     d['client']=client_dict(c);d['total']=total_for(ll)
     d['discussion_unread']=(prepared['discussion_unread'].get(o.id,0) if prepared is not None else db.scalar(select(func.count()).select_from(StaffNotification).where(StaffNotification.order_id==o.id,StaffNotification.recipient_id==u.id,StaffNotification.comment_id.is_not(None),StaffNotification.read_at.is_(None)))) or 0
     d['has_estimate']=bool(ll)
+    d['payment']=payments.summary(db,o,d['total'],bool(ll),prepared['payments'] if prepared is not None else None)
     d['assignee_name']=assignee.name if assignee else None
     d['assignee_active']=assignee.active if assignee else None
     d['warranty_summary']=[{'title':x.title,'months':x.warranty_months,'until':warranty_until(o.issued_on,x.warranty_months)} for x in ll if x.warranty_months is not None]
     if full:
+        d['payments']=payments.history(db,o)
         d['return_evidence']=o.return_evidence
         d['warranty_returns']=[fields(x,'id','status','warranty_decision','created_at') for x in db.scalars(select(Order).where(Order.return_order_id==o.id).order_by(Order.id.desc()))]
         d['lines']=[{**line_dict(x,u),'warranty_until':warranty_until(o.issued_on,x.warranty_months)} for x in ll]
@@ -82,5 +85,5 @@ def order_list(db,orders,u):
     organization=org(db)
     locations={r['key']:r['label'] for r in organization.storage_locations}
     unread=dict(db.execute(select(StaffNotification.order_id,func.count()).where(StaffNotification.order_id.in_(ids),StaffNotification.recipient_id==u.id,StaffNotification.comment_id.is_not(None),StaffNotification.read_at.is_(None)).group_by(StaffNotification.order_id)).all())
-    prepared={'policy':organization.intake_policy,'variants':organization.status_labels.get('_variants',[]),'lines':grouped,'clients':clients,'users':users,'locations':locations,'discussion_unread':unread}
+    prepared={'policy':organization.intake_policy,'variants':organization.status_labels.get('_variants',[]),'lines':grouped,'clients':clients,'users':users,'locations':locations,'discussion_unread':unread,'payments':payments.ledger_totals(db,ids)}
     return [order_dict(db,o,u,prepared=prepared) for o in rows]

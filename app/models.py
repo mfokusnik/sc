@@ -102,6 +102,18 @@ class Order(Base):
     __mapper_args__={'version_id_col':version}
     __table_args__=(UniqueConstraint('series','sequence',name='uq_order_series_sequence'),)
 
+class OrderPayment(Base):
+    __tablename__='order_payments'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id'),index=True)
+    actor_id: Mapped[int|None] = mapped_column(ForeignKey('users.id'),nullable=True)
+    amount: Mapped[int] = mapped_column(BigInteger)
+    kind: Mapped[str] = mapped_column(String(20))
+    method: Mapped[str] = mapped_column(String(20),default='unspecified')
+    note: Mapped[str] = mapped_column(String(1000),default='')
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=now,index=True)
+    __table_args__=(CheckConstraint('amount != 0'),)
+
 class PriceItem(Base):
     __tablename__='price_items'
     id: Mapped[int] = mapped_column(primary_key=True)

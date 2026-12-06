@@ -13,6 +13,7 @@ from PIL import Image, UnidentifiedImageError
 from . import schemas as s
 from .config import settings
 from .public_origin import origin_allowed, public_origin
+from . import order_payments as payments
 from .db import db_session, SessionLocal
 from .models import *
 from .security import *
@@ -350,7 +351,7 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
         body.status=variant['base']
     if body.status is not None and body.status!=o.status:
         if body.status not in order_transitions(o): raise HTTPException(422,'Недопустимый переход статуса')
-        if body.status=='cancelled' and (o.paid_at or o.attributes.get('legacy_payment_state')=='paid'): raise HTTPException(422,'Сначала исправьте отметку об оплате')
+        if body.status=='cancelled' and (payments.historical_unknown(o) or payments.received(db,o)>0): raise HTTPException(422,'Сначала урегулируйте полученные платежи')
         if body.status=='issued':
             if o.warranty_decision=='pending': raise HTTPException(422,'Укажите результат рассмотрения гарантии перед выдачей')
             o.issued_on=date.fromisoformat(business_date(db));release_storage(db,u,o)
@@ -413,30 +414,61 @@ def warranty_decision(oid:int,body:s.WarrantyDecision,db:Session=Depends(db_sess
         event(db,u,'warranty.decision','order',oid,{'previous':previous,'decision':body.decision,'note':body.note}); db.commit()
     return order_dict(db,o,u,True)
 
+def update_full_payment(db,u,o,amount,total):
+    # Advance may be entered before the estimate exists. Only a positive,
+    # fully covered estimate is eligible for payment-dependent accrual.
+    was_paid=o.paid_at is not None
+    full=total>0 and amount>=total
+    if full:
+        if not was_paid:o.paid_at=now();o.paid_by=u.id
+        o.paid_total=total
+        if o.status in ('ready','issued'):snapshot_refill(db,u,o);accrue_on_close(db,u,o)
+    elif was_paid:
+        reverse_accrual(db,u,o);o.paid_at=None;o.paid_by=None;o.paid_total=None
+    return full
+
+@app.post('/api/orders/{oid}/payments')
+def add_payment(oid:int,body:payments.PaymentEntryIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    o=get(db,Order,oid);check_version(o,body.version)
+    if payments.historical_unknown(o):raise HTTPException(422,'Сведения о прежней оплате неполные. Нужна проверка руководителем.')
+    current=payments.received(db,o);total=total_for(lines(db,oid))
+    if body.kind=='receipt':
+        if o.status=='cancelled':raise HTTPException(422,'Заявка отменена')
+        if o.paid_at or total>0 and body.amount>max(0,total-current):raise HTTPException(422,'Сумма превышает остаток к оплате')
+        signed=body.amount
+    else:
+        if body.amount>current:raise HTTPException(422,'Сумма превышает полученные платежи')
+        signed=-body.amount
+    payments.append(db,o,u,signed,body.kind,body.method,body.note)
+    update_full_payment(db,u,o,current+signed,total)
+    touch(o);event(db,u,'payment.'+body.kind,'order',oid,{'amount':signed,'received':current+signed,'method':body.method,'note':body.note});db.commit()
+    return order_dict(db,o,u,True)
+
 @app.patch('/api/orders/{oid}/payment')
 def confirm_payment(oid:int,body:s.PaymentIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
-    o=get(db,Order,oid); check_version(o,body.version)
-    if o.attributes.get('legacy_payment_state')=='paid' and o.paid_at is None:
-        raise HTTPException(422,'Оплата уже отмечена в старой базе, дата неизвестна. Повторная оплата запрещена.')
-    if body.paid and o.status=='cancelled': raise HTTPException(422,'Заявка отменена')
+    o=get(db,Order,oid);check_version(o,body.version)
+    if payments.historical_unknown(o):raise HTTPException(422,'Оплата уже отмечена в старой базе, дата неизвестна. Повторная оплата запрещена.')
+    if body.paid and o.status=='cancelled':raise HTTPException(422,'Заявка отменена')
     if body.issue and (not body.paid or o.status!='ready' or o.warranty_decision=='pending'):raise HTTPException(422,'Выдача доступна для готового ремонта с решённой гарантией')
+    current=payments.received(db,o);total=total_for(lines(db,oid));previous=o.paid_total
+    if body.paid and total<=0:raise HTTPException(422,'Нет суммы к оплате')
+    if body.paid and current>total and not o.paid_at:raise HTTPException(422,'Сначала урегулируйте переплату')
     if body.issue:
         o.attributes={k:v for k,v in o.attributes.items() if k!='_status_variant'}
         o.status='issued';o.issued_on=date.fromisoformat(business_date(db));o.ready_since=None;o.callback_on=None;release_storage(db,u,o)
         for p in db.scalars(select(PartRequest).where(PartRequest.order_id==oid)):resolve_superseded(db,u,o,p,'Ремонт закрыт')
         event(db,u,'order.updated','order',oid,{'status':['ready','issued']})
-    if body.paid == (o.paid_at is not None):
+    if body.paid and o.paid_at:
         if body.issue:snapshot_refill(db,u,o);accrue_on_close(db,u,o);touch(o);db.commit()
         return order_dict(db,o,u,True)
-    previous=o.paid_total
+    if not body.paid and not o.paid_at:return order_dict(db,o,u,True)
     if body.paid:
-        amount=total_for(lines(db,oid))
-        if amount<=0: raise HTTPException(422,'Нет суммы к оплате')
-        o.paid_at=now(); o.paid_by=u.id; o.paid_total=amount
-        if o.status in ('ready','issued'):snapshot_refill(db,u,o);accrue_on_close(db,u,o)
+        if total>current:payments.append(db,o,u,total-current,'receipt')
+        update_full_payment(db,u,o,max(total,current),total)
     else:
-        reverse_accrual(db,u,o);o.paid_at=None; o.paid_by=None; o.paid_total=None
-    touch(o); event(db,u,'payment.confirmed' if body.paid else 'payment.corrected','order',oid,{'previous_total':previous,'paid_total':o.paid_total}); db.commit()
+        if current:payments.append(db,o,u,-current,'correction',note='Исправление отметки полной оплаты')
+        update_full_payment(db,u,o,0,total)
+    touch(o);event(db,u,'payment.confirmed' if body.paid else 'payment.corrected','order',oid,{'previous_total':previous,'paid_total':o.paid_total});db.commit()
     return order_dict(db,o,u,True)
 
 @app.patch('/api/orders/{oid}/lines/{lid}/warranty')

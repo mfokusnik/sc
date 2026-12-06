@@ -12,6 +12,7 @@ from .db import db_session
 from .domain import org,CATEGORIES,STATUSES
 from .models import Order,OrderLine,PartRequest,User
 from .security import require
+from .order_payments import cash_events
 
 router=APIRouter()
 ACTIVE=('received','diagnostics','approval','repair','waiting_parts','outsource','ready')
@@ -29,15 +30,16 @@ def intake_day(o,tz):return None if o.attributes.get('legacy_missing_intake') el
 def duration(o,tz):
     if o.attributes.get('legacy_missing_intake'):return None
     return (o.issued_on-local_day(o.created_at,tz)).days if o.issued_on else None
-def tally(orders,start,end,tz,first):
+def tally(orders,start,end,tz,first,events):
     received=[o for o in orders if in_range(intake_day(o,tz),start,end)]
     issued=[o for o in orders if o.status=='issued' and in_range(o.issued_on,start,end)]
-    paid=[o for o in orders if o.paid_total is not None and in_range(local_day(o.paid_at,tz),start,end)]
+    paid=[amount for _,at,amount,_ in events if in_range(local_day(at,tz),start,end)]
+    receipts=[amount for amount in paid if amount>0]
     days=sorted(d for o in issued if (d:=duration(o,tz)) is not None and d>=0)
     customers={o.client_id for o in received}
     repeat={cid for cid in customers if first.get(cid) and local_day(first[cid],tz)<start}
-    return {'received':len(received),'issued':len(issued),'paid_count':len(paid),'paid_total':sum(o.paid_total for o in paid),
-        'average_paid':round(sum(o.paid_total for o in paid)/len(paid)) if paid else None,
+    return {'received':len(received),'issued':len(issued),'paid_count':len(receipts),'paid_total':sum(paid),
+        'average_paid':round(sum(receipts)/len(receipts)) if receipts else None,
         'median_days':median(days) if days else None,'p90_days':days[ceil(len(days)*.9)-1] if days else None,
         'duration_count':len(days),'clients':len(customers),'repeat_clients':len(repeat),
         'warranty_returns':sum(o.return_order_id is not None for o in received),
@@ -66,7 +68,8 @@ def analytics(start:date|None=None,end:date|None=None,category:str='',assignee:s
     keys=list(cids)
     for i in range(0,len(keys),500):
         first.update(dict(db.execute(select(Order.client_id,func.min(Order.created_at)).where(Order.client_id.in_(keys[i:i+500])).group_by(Order.client_id)).all()))
-    current=tally(orders,start,end,tz,first);previous=tally(orders,prior_start,prior_end,tz,first)
+    events=list(cash_events(db,lo,hi,filters))
+    current=tally(orders,start,end,tz,first,events);previous=tally(orders,prior_start,prior_end,tz,first,events)
     buckets={}
     day=start
     while day<=end:
@@ -86,9 +89,11 @@ def analytics(start:date|None=None,end:date|None=None,category:str='',assignee:s
         if o.status=='issued' and in_range(o.issued_on,start,end):
             issued_ids.append(o.id);buckets[bucket(o.issued_on,grain).isoformat()]['issued']+=1
             for d in dimensions:d['issued']+=1
-        if o.paid_total is not None and in_range(paid,start,end):
-            buckets[bucket(paid,grain).isoformat()]['paid_total']+=o.paid_total
-            for d in dimensions:d['paid_total']+=o.paid_total
+    for o,at,amount,_ in events:
+        paid=local_day(at,tz)
+        if in_range(paid,start,end):
+            buckets[bucket(paid,grain).isoformat()]['paid_total']+=amount
+            for dimension in (bycat[o.category],byperson[o.assignee_id],models[o.device.strip() or '—']):dimension['paid_total']+=amount
     users={x.id:x.name for x in db.scalars(select(User))}
     def breakdown(data,label):
         return sorted([{'key':str(k) if k is not None else 'unassigned','label':label(k),**v} for k,v in data.items() if any(v.values())],key=lambda v:(-v['received'],-v['issued'],-v['paid_total'],v['label']))
