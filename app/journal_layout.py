@@ -25,7 +25,7 @@ def catalog(db):
 
 def standard_columns(db):
     columns=list(BASE)
-    if any(f.get('active',True) and f.get('show_in_journal') for p in (org(db).intake_policy or {}).values() for f in p.get('fields',[])):
+    if any(f.get('active',True) and f.get('show_in_journal') for k,p in (org(db).intake_policy or {}).items() if k in CATEGORIES for f in p.get('fields',[])):
         columns.append('custom-fields')
     return columns
 
