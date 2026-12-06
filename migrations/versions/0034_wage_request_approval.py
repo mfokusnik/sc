@@ -8,19 +8,22 @@ branch_labels=None
 depends_on=None
 
 def upgrade():
-    with op.batch_alter_table('wage_requests') as batch:
-        batch.add_column(sa.Column('approved_amount',sa.BigInteger(),nullable=True))
-        batch.add_column(sa.Column('approved_at',sa.DateTime(),nullable=True))
-        batch.add_column(sa.Column('approved_by',sa.Integer(),nullable=True))
-        batch.create_foreign_key('fk_wage_requests_approved_by','users',['approved_by'],['id'])
-        batch.add_column(sa.Column('decision_note',sa.Text(),nullable=False,server_default=''))
-        batch.add_column(sa.Column('paid_amount',sa.BigInteger(),nullable=False,server_default='0'))
-        batch.add_column(sa.Column('closed_note',sa.Text(),nullable=False,server_default=''))
-    with op.batch_alter_table('wage_entries') as batch:
-        batch.add_column(sa.Column('wage_request_id',sa.Integer(),nullable=True))
-        batch.create_foreign_key('fk_wage_entries_request','wage_requests',['wage_request_id'],['id'])
-        batch.create_index('ix_wage_entries_wage_request_id',['wage_request_id'])
     conn=op.get_bind()
+    op.add_column('wage_requests',sa.Column('approved_amount',sa.BigInteger(),nullable=True))
+    op.add_column('wage_requests',sa.Column('approved_at',sa.DateTime(),nullable=True))
+    op.add_column('wage_requests',sa.Column('decision_note',sa.Text(),nullable=False,server_default=''))
+    op.add_column('wage_requests',sa.Column('paid_amount',sa.BigInteger(),nullable=False,server_default='0'))
+    op.add_column('wage_requests',sa.Column('closed_note',sa.Text(),nullable=False,server_default=''))
+    # Avoid rebuilding populated tables referenced by other tables, particularly in SQLite with FK enforcement.
+    if conn.dialect.name=='sqlite':
+        op.execute('ALTER TABLE wage_requests ADD COLUMN approved_by INTEGER REFERENCES users(id)')
+        op.execute('ALTER TABLE wage_entries ADD COLUMN wage_request_id INTEGER REFERENCES wage_requests(id)')
+    else:
+        op.add_column('wage_requests',sa.Column('approved_by',sa.Integer(),nullable=True))
+        op.create_foreign_key('fk_wage_requests_approved_by','wage_requests','users',['approved_by'],['id'])
+        op.add_column('wage_entries',sa.Column('wage_request_id',sa.Integer(),nullable=True))
+        op.create_foreign_key('fk_wage_entries_request','wage_entries','wage_requests',['wage_request_id'],['id'])
+    op.create_index('ix_wage_entries_wage_request_id','wage_entries',['wage_request_id'])
     metadata=sa.MetaData()
     requests=sa.Table('wage_requests',metadata,autoload_with=conn)
     entries=sa.Table('wage_entries',metadata,autoload_with=conn)

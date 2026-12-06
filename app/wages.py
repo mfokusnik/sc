@@ -94,7 +94,7 @@ def notify_wage(db,actor,req,kind,message,recipients):
 def account(db,u):
     counts=dict(db.execute(select(Order.status,func.count(Order.id)).where(Order.assignee_id==u.id).group_by(Order.status)).all())
     accepted=db.scalar(select(func.count(Order.id)).where(Order.created_by==u.id))
-    return {**fields(u,'id','name','active','commission_percent'),'default_percent':org(db).wage_default_percent,'effective_percent':u.commission_percent if u.commission_percent is not None else org(db).wage_default_percent,'balance':balance(db,u.id),'assigned':counts,'accepted':accepted}
+    return {**fields(u,'id','name','active','commission_percent'),'default_percent':org(db).wage_default_percent,'effective_percent':u.commission_percent if u.commission_percent is not None else org(db).wage_default_percent,'balance':balance(db,u.id),'can_set_rate':'engineer' in u.roles,'assigned':counts,'accepted':accepted}
 
 @router.get('/api/wages/mine/balance')
 def mine_balance(db:Session=Depends(db_session),u=Depends(require('own_wages'))):

@@ -99,7 +99,7 @@ def test_advance_payout_negative_balance_and_cash_report(env):
 
 def test_wage_request_inbox_manager_self_and_resolution(env):
     make,_=env
-    admin=make(); director=make('director'); eng=make('engineer'); buyer=make('buyer')
+    admin=make(); director=make('forms-director'); eng=make('engineer'); buyer=make('buyer')
     uid=ok(director.get('/api/me'))['user']['id']
     req=ok(director.post('/api/wages/requests',json={'amount':50000,'note':'Аванс'}),201)
     rid=req['id']
@@ -127,7 +127,9 @@ def test_wage_request_inbox_manager_self_and_resolution(env):
 
 def test_wage_approval_partial_and_finance_role(env):
     make,_=env
-    finance=make('finance'); eng=make('engineer')
+    admin=make(); eng=make('engineer')
+    ok(admin.post('/api/users',json={'login':'finance','name':'Финансы','password':'test-password-123','roles':['finance']}),201)
+    finance=make('finance')
     uid=ok(finance.get('/api/me'))['user']['id']
     assert finance.get('/api/staff-access').status_code==403
     assert finance.get('/api/users').status_code==403
