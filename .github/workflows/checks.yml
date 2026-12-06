@@ -91,7 +91,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      # No lockfile yet: cache the package download store, not node_modules.
+      # Cache the package download store, not node_modules.
       - uses: actions/cache@v4
         with:
           path: ~/.npm
@@ -99,7 +99,7 @@ jobs:
       - name: Frontend tests and real production build
         working-directory: frontend
         run: |
-          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+          npm ci --no-audit --no-fund
           npm test
           npm run build
       - uses: actions/setup-python@v5

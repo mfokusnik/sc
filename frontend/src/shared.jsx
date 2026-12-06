@@ -1,9 +1,7 @@
 import React,{useEffect,useState} from 'react';
-import {Alert,Badge,Box,Button,Center,Group,Loader,Paper,Stack,Text,Title,useComputedColorScheme} from '@mantine/core';
+import {Alert,Badge,Box,Button,Center,Group,Loader,Paper,Stack,Text,Title} from '@mantine/core';
 import {notifications} from '@mantine/notifications';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
-import {AgGridReact} from 'ag-grid-react';
-import {themeQuartz,colorSchemeDarkBlue,colorSchemeLight} from 'ag-grid-community';
 import {api} from './api.js';
 import {helpForError} from './guide-model.js';
 export const openErrorHelp=article=>window.dispatchEvent(new CustomEvent('sc:error-help',{detail:article}));
@@ -14,5 +12,6 @@ export function Load({query,children}){if(query.isPending)return <Center py="xl"
 export function Heading({title,sub,children}){return <Group className="page-heading" justify="space-between" align="center" wrap="wrap"><Box><Title order={2}>{title}</Title>{sub&&<Text c="dimmed" size="sm">{sub}</Text>}</Box><Group>{children}</Group></Group>}
 export function Panel({title,children}){return <Paper className="panel" withBorder p="md"><Stack gap="sm">{title&&<Title order={4}>{title}</Title>}{children}</Stack></Paper>}
 export function Status({value,labels,variant}){const colors={received:'blue',diagnostics:'cyan',approval:'orange',repair:'indigo',waiting_parts:'orange',ready:'teal',issued:'gray',cancelled:'gray',requested:'orange',approved:'blue',ordered:'indigo',purchased:'indigo',delivered:'teal'};return <Badge variant="dot" radius="sm" tt="none" color={variant?.color||colors[value]||'gray'}>{variant?.label||labels[value]||value}</Badge>}
-export function GridTable({rows,columns,onOpen,loading=false,singleClick=false,paged=false}){const scheme=useComputedColorScheme('light');const theme=React.useMemo(()=>themeQuartz.withPart(scheme==='dark'?colorSchemeDarkBlue:colorSchemeLight).withParams({fontFamily:'inherit',fontSize:13,rowHeight:58,headerHeight:40,spacing:7,borderRadius:0,headerFontSize:12,wrapperBorderRadius:0,accentColor:scheme==='dark'?'#65c6af':'#107761'}),[scheme]);return <Box className="grid-host"><AgGridReact theme={theme} rowData={rows} columnDefs={columns} loading={loading&&rows.length===0} getRowId={p=>String(p.data.id)} defaultColDef={{sortable:!paged,filter:!paged,resizable:true,minWidth:100,flex:1}} onRowClicked={singleClick&&onOpen?e=>{if(!e.event?.target?.closest?.("button,a,input"))onOpen(e.data)}:undefined} onRowDoubleClicked={!singleClick&&onOpen?e=>onOpen(e.data):undefined} onCellKeyDown={onOpen?e=>{if(e.event?.key==='Enter'&&e.data)onOpen(e.data)}:undefined} overlayNoRowsTemplate="Нет записей" localeText={{filterOoo:'Фильтр',equals:'Равно',contains:'Содержит',noRowsToShow:'Нет записей',loadingOoo:'Загрузка'}}/></Box>}
+const LazyGrid=React.lazy(()=>import('./grid-table.jsx'));
+export function GridTable(props){return <React.Suspense fallback={<Center py="xl"><Loader size="sm"/></Center>}><LazyGrid {...props}/></React.Suspense>}
 export function useDirty(dirty){useEffect(()=>{if(!dirty)return;const h=e=>{e.preventDefault();e.returnValue=''};window.addEventListener('beforeunload',h);return()=>window.removeEventListener('beforeunload',h)},[dirty])}

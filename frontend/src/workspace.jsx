@@ -11,7 +11,7 @@ import {Parts,Prices,Rules,Settings,Users,PurchaseOrderContext} from './manageme
 import {Clients,ClientDetail} from './clients.jsx';
 import {Overview} from './overview.jsx';
 import {ImportPage} from './import.jsx';
-import {Analytics} from './analytics.jsx';
+const Analytics=React.lazy(()=>import('./analytics.jsx').then(module=>({default:module.Analytics})));
 import {GuidePage,ContextHelp,LoginHelp} from './knowledge.jsx';
 import {Inbox} from './collaboration.jsx';
 import {SalesList} from './sales.jsx';
@@ -40,16 +40,16 @@ const groups=[
 const routeItems=Object.fromEntries(groups.flatMap(g=>g[1]).map(x=>[x[0],x]));
 const hubItems={administration:['administration','Настройки','settings',IconAdjustments],management:['management','Управление',null,IconChartBar]};
 export function App({brand}){
- const qc=useQueryClient();const session=useData(['session'],'/me');const [errorHelp,EH]=useState(null);
+ const qc=useQueryClient();const session=useData(['session'],'/me');const [errorHelp,EH]=useState(null);const [restored,setRestored]=useState(null);
  useEffect(()=>{const listener=e=>{if(typeof e.detail==='string')EH(e.detail)};window.addEventListener('sc:error-help',listener);return()=>window.removeEventListener('sc:error-help',listener)},[]);
  const signedIn=!!session.data&&!session.isError;
  const has=useCallback(p=>!!session.data?.permissions.includes(p),[session.data]);
  let content;
  if(session.isPending)content=<Center h="100dvh"><Loader/></Center>;
  else if(session.isError&&session.error.status!==401)content=<Center h="100dvh"><Alert color="red">{session.error.message}<Group mt="sm"><Button onClick={()=>session.refetch()}>Повторить</Button><Button variant="subtle" onClick={()=>EH('connection')}>Как исправить?</Button></Group></Alert></Center>;
- else if(!signedIn)content=<SetupGate brand={brand} onLogin={async()=>{qc.removeQueries({predicate:q=>q.queryKey[0]!=='session'});const fresh=await api('/me');setCsrf(fresh.csrf);qc.setQueryData(['session'],fresh)}}/>;
+ else if(!signedIn)content=<SetupGate brand={brand} onLogin={async result=>{if(result?.restored)setRestored(result.restored);qc.removeQueries({predicate:q=>q.queryKey[0]!=='session'});const fresh=await api('/me');setCsrf(fresh.csrf);qc.setQueryData(['session'],fresh)}}/>;
  else {setCsrf(session.data.csrf);content=<WorkspaceLoader key={session.data.user.id} session={session.data} brand={brand}/>;}
- return <>{content}{errorHelp&&(signedIn?<ContextHelp key={errorHelp} opened onClose={()=>EH(null)} has={has} initialArticle={errorHelp}/>:<LoginHelp key={errorHelp} article={errorHelp} onClose={()=>EH(null)}/>)}</>;
+ return <>{content}{restored&&signedIn&&<Modal opened title="Итоги переноса" onClose={()=>setRestored(null)}><Stack><Text>Ремонты — {restored.repairs}, заправки — {restored.refills}, клиентские карточки — {restored.clients}.</Text><Text>При неоднозначном совпадении создана отдельная карточка клиента. Таких ремонтов — {restored.warnings.unresolved_repairs||0}, заправок — {restored.warnings.unresolved_refills||0}.</Text><Button onClick={()=>setRestored(null)}>Закрыть</Button></Stack></Modal>}{errorHelp&&(signedIn?<ContextHelp key={errorHelp} opened onClose={()=>EH(null)} has={has} initialArticle={errorHelp}/>:<LoginHelp key={errorHelp} article={errorHelp} onClose={()=>EH(null)}/>)}</>;
 }
 function Brand({brand}){return <Box className="brand-mark">{brand?.icon?<img src={'/favicon.ico?v='+brand.icon} alt=""/>:<IconTool size={20} stroke={2}/>}</Box>}
 function SetupGate({onLogin,brand}){
@@ -94,7 +94,40 @@ function Workspace({session,brand,personal}){
  const qc=useQueryClient(),has=useCallback(p=>session.permissions.includes(p),[session]);const compact=isCompactPath(location.pathname);
  const scan=new URLSearchParams(location.search).get('scan');
  const settings=personal.preferences;const savedOrders=useData(['personal-bookmarks',session.user.id],'/personal/bookmarks',has('orders'));
- const [route,R]=useState({page:scan&&has('orders')?'scan':compact?'mobile-home':settings.home&&mayOpen(settings.home,has)?settings.home:has('reports')?'overview':has('orders')?'orders':'parts',id:scan});
+ function compactRoute(){
+  const params=new URLSearchParams(location.search);
+  if(params.get('view')==='parts'&&mayOpen('parts',has)){
+   return {page:'parts',id:params.get('queue'),part:mobilePart('part:'+params.get('purchase'))};
+  }
+  const page=params.get('view');
+  if(['orders','mine','accepted'].includes(page)&&mayOpen(page,has))return {page};
+  return {page:'mobile-home'};
+ }
+ function writeRoute(next,replace=false){
+  if(compact){
+   const url=new URL(location.pathname,location.origin);
+   if(next.page==='parts'){
+    url.searchParams.set('view','parts');
+    if(next.id)url.searchParams.set('queue',next.id);
+    if(next.part)url.searchParams.set('purchase',next.part);
+   }
+   if(['orders','mine','accepted'].includes(next.page))url.searchParams.set('view',next.page);
+   if(url.href!==location.href)history[replace?'replaceState':'pushState']({purchase:next.part||null},'',url);
+  }
+  R(next);
+ }
+ const [route,R]=useState(()=>scan&&has('orders')?{page:'scan',id:scan}:compact?compactRoute():{page:settings.home&&mayOpen(settings.home,has)?settings.home:has('reports')?'overview':has('orders')?'orders':'parts'});
+ useEffect(()=>{
+  if(!compact)return;
+  const restore=async()=>{
+   if((deskDirty.current||dirty.current||overlayDirty.current)&&!await confirmDialog('Перейти без сохранения изменений?')){
+    writeRoute(route);return;
+   }
+   Desk(null);R(compactRoute());DO(false);V(null);
+  };
+  window.addEventListener('popstate',restore);
+  return ()=>window.removeEventListener('popstate',restore);
+ },[compact,has,route]);
  const [customize,CW]=useState(false),[help,H]=useState(false),[desk,Desk]=useState(null);const deskDirty=useRef(false);
  const track=useCallback((kind,value)=>{if(settings.learning)api('/workspace/activity','POST',{kind,value}).catch(()=>{})},[settings.learning]);
  const small=useMediaQuery('(max-width:47.99em)');
@@ -113,7 +146,7 @@ function Workspace({session,brand,personal}){
  const close=async()=>{if(overlayDirty.current&&!await confirmDialog({title:'Несохранённые изменения',message:'Закрыть без сохранения?',confirmLabel:'Не сохранять',color:'orange'}))return;overlayDirty.current=false;DO(false)};
  useScopedEscape(drawerOpen,'work-drawer-content',close);
  const putOverlay=(page,id,extra={})=>{V({...extra,page,id,key:++sequence.current});DO(true);W(false);searchActions.close();mobileActions.close()};
- const go=async(page,id)=>{if(!mayOpen(page,has)||page==='mobile-home'&&!compact)return;if(['intake','cartridges','order','client'].includes(page)){if(dirty.current){notify('Сначала сохраните или отмените изменения на текущей странице',true);return}if(!await canLeave())return;overlayDirty.current=false;if(['intake','cartridges'].includes(page))track('action',page);putOverlay(page,id);return}if(!await canLeave())return;dirty.current=false;overlayDirty.current=false;searchActions.close();mobileActions.close();DO(false);V(null);if(page!==route.page&&personal.allowed.includes(page))track('nav',page);R({page,id})};
+ const go=async(page,id)=>{if(!mayOpen(page,has)||page==='mobile-home'&&!compact)return;if(['intake','cartridges','order','client'].includes(page)){if(dirty.current){notify('Сначала сохраните или отмените изменения на текущей странице',true);return}if(!await canLeave())return;overlayDirty.current=false;if(['intake','cartridges'].includes(page))track('action',page);putOverlay(page,id);return}if(!await canLeave())return;dirty.current=false;overlayDirty.current=false;searchActions.close();mobileActions.close();DO(false);V(null);if(page!==route.page&&personal.allowed.includes(page))track('nav',page);const part=page==='parts'?mobilePart(id):null;if(compact&&part){writeRoute({page,id:'ready-to-buy'});writeRoute({page,id:'ready-to-buy',part})}else writeRoute({page,id})};
  const openOrder=id=>go('order',id),openClient=id=>go('client',id);
  const openDesk=tab=>{mobileActions.close();Desk({tab:has('orders')?tab:'notes'})};
  const noteOrder=()=>{const o=qc.getQueryData(['order',overlay?.id]);if(!o)return;Desk({tab:'notes',ref:{kind:'order',id:o.id,label:'#'+(o.number||number(o.id))+' · '+o.device,category:o.category,status:o.status,archived:o.archived}})};
@@ -141,8 +174,8 @@ function Workspace({session,brand,personal}){
    {page==='mobile-home'&&compact&&<MobileHome session={session} has={has} go={go} openDesk={openDesk} openSearch={searchActions.open}/>}{parent&&<Button className="settings-back" variant="subtle" color="gray" size="compact-sm" leftSection={<IconArrowLeft size={16}/>} onClick={()=>go(parent)}>{hubItems[parent][1]}</Button>}{page==='administration'&&layout.admin.length>0&&<SettingsCenter kind="administration" allowed={layout.admin} items={routeItems} go={go}/>} {page==='management'&&layout.manager.length>0&&<SettingsCenter kind="management" allowed={layout.manager} items={routeItems} go={go}/>} {page==='status-settings'&&(has('settings')||has('forms'))&&<StatusSettings dirty={dirty}/>} {page==='overview'&&<Overview meta={m} go={go} openOrder={openOrder} has={has}/>}
    {['orders','mine','accepted'].includes(page)&&<Orders key={page+':'+(route.id||'')} personalJournal={page==='orders'&&!(typeof route.id==='string'&&route.id.startsWith('control:'))} initialQueue={page==='orders'&&typeof route.id==='string'&&route.id.startsWith('control:')?route.id.slice(8):''} initialAssignment={page==='orders'?(typeof route.id==='string'&&route.id.startsWith('control:')?'':settings.assignment==='all'?'':settings.assignment):page} preferences={settings} track={track} meta={m} openOrder={openOrder} openClient={openClient} go={go} has={has}/>}
    {page==='clients'&&<Clients openClient={openClient}/>} {page==='showcase'&&<Showcase has={has} openSales={()=>go('sales')}/>} {page==='sales'&&<SalesList openClient={openClient}/>}
-   {page==='parts'&&<Parts meta={m} has={has} openOrder={openPurchaseRepair} compact={compact} initialQueue={compact?route.id:undefined} initialPart={compact?mobilePart(route.id):null}/>}
-   {page==='prices'&&<Prices meta={m}/>}{page==='rules'&&<Rules meta={m}/>}{page==='settings'&&<Settings dirty={dirty}/>}{page==='users'&&<Users/>}{page==='staff-access'&&<StaffAccess/>}{page==='mail'&&<MailSettings/>}{page==='operations'&&<Operations meta={m}/>} {page==='backup'&&<SystemBackup/>} {page==='intake-settings'&&<IntakeSettings meta={m} dirty={dirty}/>}{page==='wage-policy'&&<WagePolicy meta={m} dirty={dirty}/>}{page==='import'&&<ImportPage dirty={dirty}/>} {page==='reports'&&<Analytics meta={m} openOrder={openOrder}/>} {page==='my-wages'&&<MyWages go={go} openOrder={openOrder}/>} {page==='wages'&&<StaffWages openOrder={openOrder}/>} {page==='daily-report'&&<DailyReport today={m.today} openOrder={openOrder}/>} {page==='guide'&&<GuidePage has={has} go={go} canOpen={p=>mayOpen(p,has)} initialArticle={route.id}/>}{page==='scan'&&<Scan id={route.id} meta={m} openOrder={openOrder}/>}
+   {page==='parts'&&<Parts meta={m} has={has} openOrder={openPurchaseRepair} dirty={overlayDirty} compact={compact} initialQueue={compact?route.id:undefined} initialPart={compact?route.part:null} onQueue={compact?id=>writeRoute({page:'parts',id},true):undefined} onPart={compact?(part,openRepair)=>{if(!part&&!openRepair&&history.state?.purchase===route.part){history.back();return}writeRoute({...route,part},!part)}:undefined}/>}
+   {page==='prices'&&<Prices meta={m}/>}{page==='rules'&&<Rules meta={m}/>}{page==='settings'&&<Settings dirty={dirty}/>}{page==='users'&&<Users/>}{page==='staff-access'&&<StaffAccess/>}{page==='mail'&&<MailSettings/>}{page==='operations'&&<Operations meta={m}/>} {page==='backup'&&<SystemBackup/>} {page==='intake-settings'&&<IntakeSettings meta={m} dirty={dirty}/>}{page==='wage-policy'&&<WagePolicy meta={m} dirty={dirty}/>}{page==='import'&&<ImportPage dirty={dirty}/>} {page==='reports'&&<React.Suspense fallback={<Loader/>}><Analytics meta={m} openOrder={openOrder}/></React.Suspense>} {page==='my-wages'&&<MyWages go={go} openOrder={openOrder}/>} {page==='wages'&&<StaffWages openOrder={openOrder}/>} {page==='daily-report'&&<DailyReport today={m.today} openOrder={openOrder}/>} {page==='guide'&&<GuidePage has={has} go={go} canOpen={p=>mayOpen(p,has)} initialArticle={route.id}/>}{page==='scan'&&<Scan id={route.id} meta={m} openOrder={openOrder}/>}
   </Box>}</Load></Box></AppShell.Main>
   {compact?<MobileDock page={page} has={has} go={go} openDesk={openDesk} openSearch={searchActions.open}/>:has('orders')&&!mobile&&<Box hiddenFrom="sm" className="mobile-dock"><UnstyledButton aria-label="Журнал заявок" data-active={page==='orders'||undefined} onClick={()=>go('orders')}><IconListDetails size={21}/><Text size="xs">Заявки</Text></UnstyledButton>{has('intake')?settings.quick_actions.map(p=><UnstyledButton key={p} aria-label={p==='intake'?'Приём техники':'Приём картриджей'} onClick={()=>go(p)}>{p==='intake'?<IconPlus size={21}/>:<IconPrinter size={21}/>}<Text size="xs">{p==='intake'?'Ремонт':'Заправка'}</Text></UnstyledButton>):<><UnstyledButton aria-label="Мои ремонты" data-active={page==='mine'||undefined} onClick={()=>go('mine')}><IconTool size={21}/><Text size="xs">Мои</Text></UnstyledButton><UnstyledButton aria-label="Клиенты" data-active={page==='clients'||undefined} onClick={()=>go('clients')}><IconUsers size={21}/><Text size="xs">Клиенты</Text></UnstyledButton></>}<UnstyledButton aria-label="Витрина" data-active={page==='showcase'||undefined} onClick={()=>go('showcase')}><IconPackage size={21}/><Text size="xs">Витрина</Text></UnstyledButton></Box>}
   <Drawer opened={drawerOpen} onClose={close} closeOnEscape={false} position="right" size={compact||small||wide?'100%':overlay?.page==='client'?780:overlay?.page==='cartridges'?820:overlay?.page==='intake'?1080:1140} withCloseButton={false} closeOnClickOutside={false} transitionProps={{duration:reduce?0:240,timingFunction:'cubic-bezier(.2,.8,.2,1)'}} classNames={{body:'work-drawer-body',header:'work-drawer-header',content:'work-drawer-content'}} title={<Group gap={10} wrap="nowrap">{overlay?.back&&<ActionIcon variant="subtle" color="gray" aria-label="К предыдущей записи" onClick={back}><IconArrowLeft size={19}/></ActionIcon>}<Text size="sm" c="dimmed" visibleFrom="sm">{title} /</Text><Text size="sm" fw={650}>{drawerTitle}</Text><Group className="drawer-tools" gap={4}><Menu position="bottom-end" withinPortal zIndex={1000}><Menu.Target><ActionIcon variant="subtle" color="gray" aria-label="Личное рабочее пространство"><IconBookmark size={20}/></ActionIcon></Menu.Target><Menu.Dropdown>{has('orders')&&<Menu.Item leftSection={<IconBookmark size={16}/>} onClick={()=>openDesk('bookmarks')}>Закладки</Menu.Item>}<Menu.Item leftSection={<IconNotebook size={16}/>} onClick={()=>openDesk('notes')}>Личный блокнот</Menu.Item>{overlay?.page==='order'&&<Menu.Item leftSection={<IconPlus size={16}/>} onClick={noteOrder}>Заметка к этой заявке</Menu.Item>}{has('orders')&&!!savedOrders.data?.length&&<><Menu.Divider/><Menu.Label>Быстрый переход</Menu.Label>{savedOrders.data.slice(0,6).map(r=><Menu.Item key={r.id} disabled={overlay?.page==='order'&&overlay.id===r.id} leftSection={<IconBookmark size={14}/>} onClick={()=>openDeskTarget(r)}><Text size="xs" lineClamp={2}>{r.label}</Text></Menu.Item>)}</>}</Menu.Dropdown></Menu><Tooltip label="Помощь по заявке"><ActionIcon variant="subtle" color="gray" aria-label="Помощь по заявке" onClick={()=>H(true)}><IconHelpCircle size={20}/></ActionIcon></Tooltip><Tooltip label={wide?'Свернуть':'Развернуть'}><ActionIcon color="gray" variant="subtle" aria-label={wide?'Свернуть':'Развернуть'} onClick={()=>W(x=>!x)} visibleFrom="sm">{wide?<IconMinimize size={19}/>:<IconMaximize size={19}/>}</ActionIcon></Tooltip><Tooltip label="Закрыть"><ActionIcon color="gray" variant="subtle" aria-label="Закрыть" onClick={close}><IconX size={21}/></ActionIcon></Tooltip></Group></Group>}>

@@ -1,7 +1,7 @@
 // Compact mode is a different entry point, not a different account or role.
 import {matchesQueue} from './procurement.js';
 export const isCompactPath=path=>path==='/mobile'||path==='/mobile/';
-export const mobileQueues=['active','requested','approved','ordered','purchased','unpaid','all','ready-to-buy','approval-needed'];
+export const mobileQueues=['active','requested','approved','ordered','purchased','delivered','cancelled','recommended','unpaid','all','ready-to-buy','approval-needed'];
 export function mobileQueue(value,canBuy){
  return mobileQueues.includes(value)&&(canBuy||value!=='unpaid')?value:canBuy?'active':'all';
 }

@@ -54,7 +54,7 @@ function closeWord(a,b){
 const cache=new WeakMap();
 function indexArticle(article){
  if(cache.has(article))return cache.get(article);
- const index={title:distinct(tokens(article.title)),summary:distinct(tokens(article.summary)),body:distinct(tokens(article.body)),aliases:(article.aliases||[]).map(a=>({phrase:normalizeGuide(a),words:distinct(tokens(a))}))};
+ const index={title:distinct(tokens(article.title)),headings:distinct(tokens(article.headings.map(h=>h.title).join(" "))),summary:distinct(tokens(article.summary)),body:distinct(tokens(article.body)),aliases:(article.aliases||[]).map(a=>({phrase:normalizeGuide(a),words:distinct(tokens(a))}))};
  cache.set(article,index);return index;
 }
 const best=(word,words)=>words.reduce((n,w)=>Math.max(n,closeWord(word,w)),0);
@@ -68,8 +68,9 @@ export function searchGuide(articles,query){
   for(const term of terms){
    const title=best(term,idx.title),summary=best(term,idx.summary),body=best(term,idx.body);
    const alias=Math.max(0,...idx.aliases.map(a=>best(term,a.words)));
-   const match=Math.max(title,summary,body,alias);
-   if(match>=.6){hits++;score+=Math.max(title*9,summary*5,alias*7,body*2)}
+   const heading=best(term,idx.headings);
+   const match=Math.max(title,heading,summary,body,alias);
+   if(match>=.6){hits++;score+=Math.max(title*9,heading*6,summary*5,alias*7,body*2)}
   }
   if(hits<Math.max(1,Math.ceil(terms.length*.5))||score<3)return {article,score:0};
   // Reward coherent problem phrases, not unrelated matches across the article.
