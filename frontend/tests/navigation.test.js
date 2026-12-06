@@ -4,16 +4,16 @@ import {navLayout,mayOpen,sectionFor} from '../src/navigation.js';
 const has=xs=>p=>xs.includes(p);
 test('administrator settings separate from work and management',()=>{
  const h=has(['orders','intake','pricing','settings','archive','users','reports','wages','own_wages','buy']);const l=navLayout(h);
- assert.equal(l.work.length,7);assert.equal(l.admin.length,11);
+ assert.equal(l.work.length,7);assert.equal(l.admin.length,12);
  assert.ok(!l.work.includes('prices'));assert.ok(!l.manager.includes('prices'));
- assert.equal(sectionFor('intake-settings',l),'administration');assert.equal(sectionFor('mine',l),'orders');
+ assert.equal(sectionFor('intake-settings',l),'administration');assert.equal(sectionFor('journal-layout',l),'administration');assert.equal(sectionFor('mine',l),'orders');
 });
 test('director can manage but cannot open admin settings',()=>{
  const h=has(['orders','pricing','reports','wages','buy','forms']);const l=navLayout(h);
- assert.deepEqual(l.admin,[]);assert.ok(l.manager.includes('wage-policy'));assert.ok(l.manager.includes('prices'));assert.ok(l.manager.includes('intake-settings'));
+ assert.deepEqual(l.admin,[]);assert.ok(l.manager.includes('wage-policy'));assert.ok(l.manager.includes('prices'));assert.ok(l.manager.includes('intake-settings'));assert.ok(l.manager.includes('journal-layout'));
  assert.equal(mayOpen('administration',h),false);assert.equal(mayOpen('import',h),false);assert.equal(sectionFor('prices',l),'management');
 });
 test('engineer and buyer see only authorized work',()=>{
- const e=has(['orders','intake','own_wages']);assert.deepEqual(navLayout(e).admin,[]);assert.deepEqual(navLayout(e).manager,[]);assert.ok(mayOpen('accepted',e));assert.ok(!mayOpen('wages',e));
+ const e=has(['orders','intake','own_wages']);assert.deepEqual(navLayout(e).admin,[]);assert.deepEqual(navLayout(e).manager,[]);assert.ok(mayOpen('accepted',e));assert.ok(!mayOpen('wages',e));assert.ok(!mayOpen('journal-layout',e));
  assert.deepEqual(navLayout(has(['buy'])),{work:['parts'],admin:[],manager:[]});assert.ok(!mayOpen('unknown',e));
 });
