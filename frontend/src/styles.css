@@ -351,3 +351,24 @@ body{color:var(--sc-ink);background:var(--sc-canvas)}
 
 /* Keep the live print preview beside the editor on wide screens, not below it. */
 @media (min-width:75em){.sc-print-preview{position:sticky;top:76px;align-self:start;min-width:0}}
+
+/* Discussion: compact activity feed, clear composer and accessible actions. */
+.discussion{min-width:0}
+.discussion-composer{border-radius:16px;box-shadow:0 2px 12px #00000008}
+.discussion-toolbar{background:var(--sc-hover);border:0;border-radius:9px;padding:4px 6px;gap:3px}
+.discussion-composer textarea{border-radius:10px;min-height:90px;line-height:1.55;padding:12px}
+.discussion-comment{border:0;border-bottom:1px solid var(--sc-line);border-radius:0;padding:16px 8px;background:transparent}
+.discussion-comment[data-own]{background:var(--sc-hover);border-radius:12px;border-bottom-color:transparent;padding:14px 12px}
+.discussion-comment[data-pinned]{border-left:3px solid var(--sc-accent);padding-left:12px}
+.discussion-comment:focus-visible{outline:2px solid var(--sc-accent);outline-offset:2px}
+.discussion-markdown{font-size:14px;line-height:1.65;margin-top:8px}
+.discussion-plain{white-space:pre-wrap;overflow-wrap:anywhere}
+.discussion-live-preview{border:1px solid var(--sc-line);border-radius:10px;background:var(--sc-hover);padding:12px;margin:0}
+.discussion-actions{flex-wrap:wrap}
+.discussion-actions button{border-radius:999px;min-height:28px}
+.discussion-photos a{display:block;border-radius:10px;overflow:hidden;border:1px solid var(--sc-line)}
+.discussion-photos img{border-radius:10px}
+.discussion-suggestions{border-radius:12px;box-shadow:0 5px 18px #00000012}
+.discussion-choice{padding:8px 10px;border-radius:8px}
+.discussion-pinned{border-radius:12px}
+@media(max-width:48em){.discussion-comment{padding:12px 4px}.discussion-comment[data-own]{padding:12px 8px}.discussion-actions button{min-height:34px}}

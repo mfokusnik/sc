@@ -3,13 +3,13 @@ import io
 import re
 from typing import Literal
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, field_validator
 from sqlalchemy import select, func, update, delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from PIL import Image, UnidentifiedImageError
 from .db import db_session
-from .models import Attachment, Order, OrderComment, PriceItem, StaffNotification, User, now, PartRequest, DiscussionSubscription, CommentReaction
+from .models import Attachment, Order, OrderComment, PriceItem, StaffNotification, User, now, PartRequest, DiscussionSubscription, CommentReaction, StaffProfile
 from .schemas import Strict, Version
 from .security import can, current, sha
 from .collaboration import accessible
@@ -24,15 +24,22 @@ class Ref(Strict):
     kind:Literal['staff','service']
     id:int=Field(gt=0)
 
-class CommentIn(Strict):
+class CommentText(Strict):
     body:str=Field(default='',max_length=12000)
     refs:list[Ref]=Field(default_factory=list,max_length=20)
+    @field_validator('body')
+    @classmethod
+    def valid_text(cls,value):
+        if '\x00' in value or any(0xD800<=ord(c)<=0xDFFF for c in value):
+            raise ValueError('Текст содержит недопустимые управляющие символы')
+        return value
+
+class CommentIn(CommentText):
     reply_to_id:int|None=Field(default=None,gt=0)
     request_key:str=Field(pattern=r'^[a-zA-Z0-9-]{16,36}$')
 
-class CommentEdit(Version):
-    body:str=Field(default='',max_length=12000)
-    refs:list[Ref]=Field(default_factory=list,max_length=20)
+class CommentEdit(CommentText):
+    version:int=Field(ge=1)
 
 class PinIn(Version):
     pinned:bool
@@ -105,7 +112,8 @@ def serialize(db,rows,u):
     parent_ids={r.reply_to_id for r in rows if r.reply_to_id}
     parents={p.id:p for p in db.scalars(select(OrderComment).where(OrderComment.id.in_(parent_ids)))} if parent_ids else {}
     authors={r.author_id for r in rows}|{r.author_id for r in parents.values()}
-    names={x.id:x.name for x in db.scalars(select(User).where(User.id.in_(authors)))}
+    people={x.id:{'id':x.id,'name':x.name,'avatar_version':p.avatar_version if p else None,'position':p.position if p else ''} for x,p in db.execute(select(User,StaffProfile).outerjoin(StaffProfile,StaffProfile.user_id==User.id).where(User.id.in_(authors)))}
+    names={uid:x['name'] for uid,x in people.items()}
     reactions={}
     reaction_rows=list(db.scalars(select(CommentReaction).where(CommentReaction.comment_id.in_([r.id for r in rows]))))
     missing={r.user_id for r in reaction_rows}-set(names)
@@ -120,7 +128,7 @@ def serialize(db,rows,u):
         reply=None
         if parent:
             reply={'id':parent.id,'author':names.get(parent.author_id,'Сотрудник'),'excerpt':'Комментарий удалён' if parent.deleted_at else (parent.body[:180] or 'Фотография / ссылка')}
-        result.append({'id':r.id,'author_id':r.author_id,'author':names.get(r.author_id,'Сотрудник'),
+        result.append({'id':r.id,'author_id':r.author_id,'author':names.get(r.author_id,'Сотрудник'),'person':people.get(r.author_id,{'id':r.author_id,'name':'Сотрудник'}),
             'body':r.body if not r.deleted_at else '', 'refs':r.refs if not r.deleted_at else [],
             'photo_ids':r.photo_ids if not r.deleted_at else [],'reply':reply,'created_at':r.created_at,
             'edited_at':r.edited_at,'deleted_at':r.deleted_at,'pinned':r.pinned and not r.deleted_at,
@@ -141,14 +149,14 @@ def checked_photo(file):
 
 @router.get('/api/orders/{oid}/discussion/references')
 def reference_search(oid:int,kind:Literal['staff','service'],q:str='',part_id:int|None=None,db:Session=Depends(db_session),u=Depends(current)):
-    o,p=context(db,u,oid,part_id);term=q[:200].strip().casefold().replace('ё','е')
+    o,p=context(db,u,oid,part_id);term=q[:200].replace('\x00','').strip().casefold().replace('ё','е')
     def matches(s):return all(t in s.casefold().replace('ё','е') for t in term.split())
     if kind=='staff':
-        return [{'kind':'staff','id':x.id,'label':x.name,'active':x.active,'can_open':allowed_staff(x,p)} for x in db.scalars(select(User).order_by(User.name,User.id)) if matches(x.name+' '+x.login)][:12]
+        return [{'kind':'staff','id':x.id,'label':x.name,'active':x.active,'can_open':allowed_staff(x,p),'avatar_version':profile.avatar_version if profile else None,'position':profile.position if profile else ''} for x,profile in db.execute(select(User,StaffProfile).outerjoin(StaffProfile,StaffProfile.user_id==User.id).order_by(User.name,User.id)) if matches(' '.join((x.name,x.login,profile.position if profile else '')))][:12]
     if p or not can(u,'orders'):return []
     found=[]
     for x in db.scalars(select(PriceItem).where(PriceItem.active==True,PriceItem.category==o.category).order_by(PriceItem.title,PriceItem.id)):
-        if matches(' '.join([x.title,x.model,*x.aliases])):
+        if matches(' '.join(str(v) for v in [x.title,x.model,*(x.aliases or [])] if v is not None)):
             found.append({'kind':'service','id':x.id,'label':x.title,'price':x.price,'model':x.model,'line_kind':x.line_kind})
             if len(found)==12:break
     return found
@@ -158,6 +166,7 @@ def discussion(oid:int,before:int=0,focus:int=0,limit:int=50,part_id:int|None=No
     o,p=context(db,u,oid,part_id)
     limit=max(1,min(limit,100))
     query=select(OrderComment).where(OrderComment.order_id==oid,OrderComment.part_id==part_id)
+    q=q.replace('\x00','')
     if q.strip():query=query.where(OrderComment.deleted_at.is_(None),OrderComment.body.ilike('%'+q.strip()[:200].replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%',escape='\\'))
     if before:query=query.where(OrderComment.id<before)
     rows=list(db.scalars(query.order_by(OrderComment.id.desc()).limit(limit+1)))
@@ -174,9 +183,19 @@ def add_comment(oid:int,payload:str=Form(...),photos:list[UploadFile]=File(defau
     o,p=context(db,u,oid,part_id)
     try:body=CommentIn.model_validate_json(payload)
     except ValidationError:raise HTTPException(422,'Проверьте текст и ссылки комментария')
-    def existing():return db.scalar(select(OrderComment).where(OrderComment.order_id==oid,OrderComment.author_id==u.id,OrderComment.part_id==part_id,OrderComment.request_key==body.request_key))
+    return create_comment(db,u,o,p,oid,part_id,body,photos)
+
+@router.post('/api/orders/{oid}/discussion/text',status_code=201)
+def add_text_comment(oid:int,body:CommentIn,part_id:int|None=None,db:Session=Depends(db_session),u=Depends(current)):
+    o,p=context(db,u,oid,part_id)
+    return create_comment(db,u,o,p,oid,part_id,body,[])
+
+def create_comment(db,u,o,p,oid,part_id,body,photos):
+    def existing():return db.scalar(select(OrderComment).where(OrderComment.order_id==oid,OrderComment.author_id==u.id,OrderComment.request_key==body.request_key))
     prior=existing()
-    if prior:return serialize(db,[prior],u)[0]
+    if prior:
+        if prior.part_id!=part_id:raise HTTPException(409,'Этот ключ отправки уже использован в другом обсуждении')
+        return serialize(db,[prior],u)[0]
     if len(photos)>MAX_PHOTOS:raise HTTPException(422,'Не более 5 фотографий за один комментарий')
     parent=order_comment(db,oid,body.reply_to_id,part_id) if body.reply_to_id else None
     if p and any(x.kind=='service' for x in body.refs):raise HTTPException(422,'Ссылки на услуги доступны в обсуждении ремонта')
@@ -202,7 +221,9 @@ def add_comment(oid:int,payload:str=Form(...),photos:list[UploadFile]=File(defau
     except IntegrityError:
         db.rollback()
         prior=existing()
-        if prior:return serialize(db,[prior],u)[0]
+        if prior:
+            if prior.part_id!=part_id:raise HTTPException(409,'Этот ключ отправки уже использован в другом обсуждении')
+            return serialize(db,[prior],u)[0]
         raise
     return serialize(db,[row],u)[0]
 

@@ -149,3 +149,26 @@ def test_inactive_employee_can_be_mentioned(env):
     assert result[0]['id']==uid and not result[0]['active']
     row=ok(add(admin,path,'@engineer',[{'kind':'staff','id':uid}],photos=[img()]),201)
     assert row['refs'][0]['id']==uid and row['photo_ids']
+
+
+def test_unicode_comment_json_and_multipart_with_staff_avatar(env):
+    from app.models import StaffProfile
+    make,factory=env
+    a=make();eng=make('engineer');uid=ok(eng.get('/api/me'))['user']['id']
+    with factory.begin() as db:
+        db.add(StaffProfile(user_id=uid,position='Инженер',avatar_version='a'*64))
+    o=intake(a)['order'];path=f"/api/orders/{o['id']}/discussion"
+    text='Ёжик 😃 🛠️ **проверка** ~ зачёркивание ~~текст~~ # @ % _ \\ < > & " \'\n- пункт\n> цитата'
+    key=uuid4().hex
+    body={'body':text,'refs':[],'request_key':key}
+    row=ok(eng.post(path+'/text',json=body),201)
+    assert row['body']==text and row['person']['avatar_version']=='a'*64 and row['person']['position']=='Инженер'
+    assert ok(a.get(path))['items'][0]['person']['id']==uid
+    assert ok(a.get(path+'/references?kind=staff&q=Инженер'))[0]['avatar_version']=='a'*64
+    assert ok(eng.post(path+'/text',json=body),201)['id']==row['id']
+    photo=ok(add(eng,path,text,photos=[img()]),201)
+    assert photo['body']==text and photo['photo_ids']
+    edit=ok(eng.patch(path+'/'+str(row['id']),json={'version':row['version'],'body':text+' ✅','refs':[]}))
+    assert edit['body']==text+' ✅'
+    assert eng.post(path+'/text',json={**body,'request_key':uuid4().hex,'body':'bad\x00text'}).status_code==422
+    assert len(ok(a.get(path))['items'])==2
