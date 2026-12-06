@@ -1,5 +1,6 @@
 """First visitor creates the administrator on a deliberately isolated empty installation."""
 import re
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile, File, Form
 from pydantic import Field, field_validator, ValidationError
 from sqlalchemy import select, update
@@ -22,6 +23,18 @@ class SetupIn(Strict):
     restore:bool=False
     seed_token:str|None=Field(default=None,max_length=64)
     completed_status:Literal['ready','issued']='ready'
+    timezone:str|None=Field(default=None,max_length=80)
+    wage_trigger:Literal['paid_issued','paid','completed']='paid'
+    # Preserve API defaults for old clients; current UI explicitly sends the selected rate or null.
+    wage_default_percent:int|None=Field(default=50,ge=0,le=100)
+
+    @field_validator('timezone')
+    @classmethod
+    def valid_timezone(cls,v):
+        if v is not None:
+            try:ZoneInfo(v)
+            except (ZoneInfoNotFoundError,ValueError):raise ValueError('Неизвестный часовой пояс IANA') from None
+        return v
 
     @field_validator('login')
     @classmethod
@@ -71,8 +84,9 @@ def finish_setup(body, response, db, raw=None):
     seed_prices(db)
     from .domain import org
     settings_row=org(db)
-    settings_row.wage_trigger='paid'
-    settings_row.wage_default_percent=50
+    if body.timezone is not None:settings_row.timezone=body.timezone
+    settings_row.wage_trigger=body.wage_trigger
+    settings_row.wage_default_percent=body.wage_default_percent
     restored=restore_seed(db,u,body.seed_token,body.completed_status,raw) if body.restore else None
     token,session=new_session(db,u,settings.session_hours)
     db.commit()
