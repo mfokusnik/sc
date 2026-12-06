@@ -6,7 +6,7 @@ from pydantic import Field
 from sqlalchemy import select,func,update
 from sqlalchemy.orm import Session
 from .db import db_session
-from .models import PartAlternative,StaffNotification,PartRequest,Order,User,now
+from .models import PartAlternative,StaffNotification,PartRequest,Order,User,WageRequest,now
 from .schemas import Version,Strict
 from .domain import get,check_version,event,touch,business_date
 from .security import can,current,require
@@ -106,7 +106,7 @@ def inbox_state(db,uid):
 def inbox(limit:int=50,offset:int=0,db:Session=Depends(db_session),u=Depends(current)):
     unread,_=inbox_state(db,u.id)
     rows=db.scalars(select(StaffNotification).where(StaffNotification.recipient_id==u.id).order_by(StaffNotification.id.desc()).offset(max(0,offset)).limit(max(1,min(limit,100))))
-    return {'unread':unread,'items':[fields(n,'id','order_id','part_id','comment_id','kind','message','created_at','read_at') for n in rows]}
+    return {'unread':unread,'items':[fields(n,'id','order_id','part_id','comment_id','wage_request_id','kind','message','created_at','read_at') for n in rows]}
 
 @router.post('/api/notifications/read')
 def mark_all(db:Session=Depends(db_session),u=Depends(current)):
@@ -130,7 +130,10 @@ def resolve_superseded(db,u,o,p,note):
 @router.get('/api/attention')
 def attention(db:Session=Depends(db_session),u=Depends(current)):
     # Actual pending work, not just unread historical notifications.
-    result={'callbacks':[],'alternatives':[]}
+    result={'callbacks':[],'alternatives':[],'wage_requests':[]}
+    if can(u,'wages'):
+        for req,name in db.execute(select(WageRequest,User.name).join(User,User.id==WageRequest.user_id).where(WageRequest.state.in_(['pending','approved'])).order_by(WageRequest.id).limit(50)):
+            result['wage_requests'].append({'wage_request_id':req.id,'kind':'wage_requested','employee':name,'state':req.state})
     if not can(u,'orders'):return result
     query=select(Order).where(Order.archived==False,Order.status.not_in(('issued','cancelled')),Order.callback_on<=date.fromisoformat(business_date(db)))
     if not can(u,'reports'):query=query.where(Order.created_by==u.id)

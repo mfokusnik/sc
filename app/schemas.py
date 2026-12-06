@@ -12,12 +12,12 @@ class UserIn(Login):
     email:str=Field(default='',max_length=254)
     name:str=Field(min_length=1,max_length=160)
     password:str=Field(min_length=12,max_length=256)
-    roles:list[Literal['director','reception','engineer','buyer','admin']]=Field(min_length=1,max_length=5)
+    roles:list[Literal['director','reception','engineer','buyer','admin','finance']]=Field(min_length=1,max_length=6)
 class UserUpdate(Strict):
     login:str|None=Field(default=None,min_length=1,max_length=80)
     email:str|None=Field(default=None,max_length=254)
     name:str=Field(min_length=1,max_length=160)
-    roles:list[Literal['director','reception','engineer','buyer','admin']]=Field(min_length=1,max_length=5)
+    roles:list[Literal['director','reception','engineer','buyer','admin','finance']]=Field(min_length=1,max_length=6)
     active:bool
     password:str|None=Field(default=None,min_length=12,max_length=256)
 class Intake(Strict):

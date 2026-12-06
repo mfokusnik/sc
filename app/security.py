@@ -8,7 +8,7 @@ from .db import db_session
 from .models import LoginSession, User, now
 
 ph=PasswordHasher()
-ROLES={'director','reception','engineer','buyer','admin'}
+ROLES={'director','reception','engineer','buyer','admin','finance'}
 PERMISSIONS={
  'orders':{'director','reception','engineer','admin'},
  'intake':{'director','reception','engineer','admin'},
@@ -19,8 +19,9 @@ PERMISSIONS={
  'archive':{'admin'},
  'users':{'admin'},
  'reports':{'director','admin'},
- 'wages':{'director','admin'},
- 'own_wages':{'engineer','director','admin'},
+ 'wages':{'director','admin','finance'},
+ 'staff_access':{'director','admin'},
+ 'own_wages':{'engineer','director','admin','finance'},
 }
 COOKIE='sc_session'
 DUMMY_HASH=ph.hash('not-a-real-account')

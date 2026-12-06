@@ -18,3 +18,5 @@ test('shared journal, mobile purchases and role boundaries',()=>{
  assert.equal(readWorkspace('?order=7',buyer,false).overlay,null);
  assert.equal(readWorkspace('?order=7&part=8',buyer,true).overlay.page,'purchase-context');
 });
+
+test('invalid home cannot leave desktop on an empty route',()=>{assert.equal(readWorkspace('',has,false,'mobile-home').route.page,'overview');assert.equal(readWorkspace('',has,false,'intake').route.page,'overview');assert.equal(readWorkspace('',()=>false,false).route.page,'messages');assert.equal(readWorkspace('?view=unknown',p=>p==='buy',false).route.page,'parts')});
