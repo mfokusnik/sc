@@ -10,7 +10,7 @@ from .db import db_session
 from .models import SharedJournal, DirectMessage, User, now
 from .personal_workspace import JournalFilters
 from .personal_notes import Reference, resolve_ref, lock_owner
-from .security import current, require, can
+from .security import current, require
 from .schemas import Strict
 from .domain import get, event
 
@@ -71,9 +71,7 @@ def people(db:Session=Depends(db_session),u=Depends(current)):
     last_rows={m.id:m for m in db.scalars(select(DirectMessage).where(DirectMessage.id.in_(latest.values())))} if latest else {}
     result=[]
     directory=select(User).where(User.id!=u.id)
-    # Only staff administrators can discover disabled accounts without a prior conversation.
-    if not can(u,'users'):
-        directory=directory.where(or_(User.active==True,User.id.in_(latest.keys())))
+    # Account activation controls authentication, not addressing internal mail.
     for x in db.scalars(directory):
         last=last_rows.get(latest.get(x.id))
         result.append({'id':x.id,'name':x.name,'active':x.active,'unread':unread.get(x.id,0),
@@ -113,7 +111,7 @@ def messages(peer:int,before:int=0,q:str='',shared:bool=False,focus:int=0,db:Ses
 @router.post('/api/messages/{peer}',status_code=201)
 def send(peer:int,body:MessageIn,db:Session=Depends(db_session),u=Depends(current)):
     target=get(db,User,peer)
-    if target.id==u.id or not target.active:raise HTTPException(422,'Сотрудник недоступен')
+    if target.id==u.id:raise HTTPException(422,'Нельзя отправить сообщение самому себе')
     lock_owner(db,u)
     if body.reply_to_id and not db.scalar(select(DirectMessage.id).where(conversation(u.id,peer),DirectMessage.id==body.reply_to_id)):
         raise HTTPException(422,'Ответ возможен только на сообщение из этой переписки')

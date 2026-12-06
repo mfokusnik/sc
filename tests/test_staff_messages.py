@@ -40,21 +40,31 @@ def test_reply_search_and_acknowledge_are_participant_scoped(env):
     assert ok(admin.get('/api/messages/people'))[0]['id']==uid
 
 
-def test_disabled_staff_are_discoverable_only_to_staff_admin_or_previous_peer(env):
+def test_disabled_staff_can_receive_messages_and_refs_without_login_access(env):
     from app.models import User
-    make,factory=env;admin=make();eng=make('engineer');buyer=make('buyer')
+    make,factory=env;admin=make();eng=make('engineer');buyer=make('buyer');reception=make('reception')
     uid=ok(eng.get('/api/me'))['user']['id'];bid=ok(buyer.get('/api/me'))['user']['id'];aid=ok(admin.get('/api/me'))['user']['id']
-    ok(eng.post('/api/messages/'+str(bid),json={'body':'История','request_key':str(uuid4())}),201)
+    o=ok(admin.post('/api/orders',json={'name':'Тест','phone':'89001234567','category':'pc','device':'ПК','issue':'Тест'}),201)['order']
     with factory.begin() as db:
+        db.get(User,uid).active=False
+        db.get(User,uid).name='Алексей Тестовый'
         db.get(User,bid).active=False
-        db.get(User,bid).name='Алексей Тестовый'
-    directory=ok(admin.get('/api/messages/people'))
-    assert aid not in {r['id'] for r in directory}
-    disabled=next(r for r in directory if r['id']==bid)
-    assert disabled['name']=='Алексей Тестовый' and not disabled['active']
-    assert bid not in {r['id'] for r in ok(make('reception').get('/api/messages/people'))}
-    assert any(r['id']==bid and not r['active'] for r in ok(eng.get('/api/messages/people')))
-    assert admin.post('/api/messages/'+str(bid),json={'body':'Тест','request_key':str(uuid4())}).status_code==422
-    with factory.begin() as db:db.get(User,bid).active=True
-    assert next(r for r in ok(admin.get('/api/messages/people')) if r['id']==bid)['active']
-    ok(admin.post('/api/messages/'+str(bid),json={'body':'Тест','request_key':str(uuid4())}),201)
+    for client in (admin,reception):
+        directory=ok(client.get('/api/messages/people'))
+        disabled=next(r for r in directory if r['id']==uid)
+        assert disabled['name']=='Алексей Тестовый' and not disabled['active']
+    assert aid not in {r['id'] for r in ok(admin.get('/api/messages/people'))}
+    body={'body':'Проверь','refs':[{'kind':'order','id':o['id']}],'request_key':str(uuid4())}
+    # Role-based object permissions still apply even when the recipient is disabled.
+    assert admin.post('/api/messages/'+str(bid),json=body).status_code==422
+    m=ok(admin.post('/api/messages/'+str(uid),json=body),201)
+    assert ok(admin.post('/api/messages/'+str(uid),json=body),201)['id']==m['id']
+    assert not m['read_at']
+    ok(reception.post('/api/messages/'+str(uid),json={'body':'Привет','request_key':str(uuid4())}),201)
+    assert admin.post('/api/messages/'+str(aid),json={'body':'Себе','request_key':str(uuid4())}).status_code==422
+    assert eng.get('/api/messages/'+str(aid)).status_code==401
+    with factory.begin() as db:db.get(User,uid).active=True
+    eng=make('engineer')
+    assert next(r for r in ok(eng.get('/api/messages/people')) if r['id']==aid)['unread']==1
+    received=ok(eng.get('/api/messages/'+str(aid)))['items'][0]
+    assert received['id']==m['id'] and received['refs'][0]['id']==o['id']
