@@ -17,3 +17,5 @@ test('engineer and buyer see only authorized work',()=>{
  const e=has(['orders','intake','own_wages']);assert.deepEqual(navLayout(e).admin,[]);assert.deepEqual(navLayout(e).manager,[]);assert.ok(mayOpen('accepted',e));assert.ok(!mayOpen('wages',e));assert.ok(!mayOpen('journal-layout',e));
  assert.deepEqual(navLayout(has(['buy'])),{work:['parts','messages'],admin:[],manager:[]});assert.ok(!mayOpen('unknown',e));
 });
+
+test('finance can manage wages but cannot provision staff or administer',()=>{const h=has(['wages','own_wages']);assert.ok(mayOpen('wages',h));assert.ok(mayOpen('my-wages',h));assert.ok(!mayOpen('staff-access',h));assert.ok(!mayOpen('administration',h));});

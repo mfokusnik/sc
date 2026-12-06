@@ -132,8 +132,8 @@ def attention(db:Session=Depends(db_session),u=Depends(current)):
     # Actual pending work, not just unread historical notifications.
     result={'callbacks':[],'alternatives':[],'wage_requests':[]}
     if can(u,'wages'):
-        for req,name in db.execute(select(WageRequest,User.name).join(User,User.id==WageRequest.user_id).where(WageRequest.state=='pending').order_by(WageRequest.id).limit(50)):
-            result['wage_requests'].append({'wage_request_id':req.id,'kind':'wage_requested','employee':name})
+        for req,name in db.execute(select(WageRequest,User.name).join(User,User.id==WageRequest.user_id).where(WageRequest.state.in_(['pending','approved'])).order_by(WageRequest.id).limit(50)):
+            result['wage_requests'].append({'wage_request_id':req.id,'kind':'wage_requested','employee':name,'state':req.state})
     if not can(u,'orders'):return result
     query=select(Order).where(Order.archived==False,Order.status.not_in(('issued','cancelled')),Order.callback_on<=date.fromisoformat(business_date(db)))
     if not can(u,'reports'):query=query.where(Order.created_by==u.id)

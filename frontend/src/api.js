@@ -20,5 +20,5 @@ export const dateTime=x=>x?new Date(/Z$|[+-]\d\d:\d\d$/.test(x)?x:x+'Z').toLocal
 export const number=id=>String(id).padStart(6,'0');
 export function cents(v){const s=String(v??'').trim().replace(',','.');if(!/^\d+(\.\d{1,2})?$/.test(s))throw Error('Введите сумму с точностью до копеек');const [a,b='']=s.split('.');const n=Number(a)*100+Number(b.padEnd(2,'0'));if(!Number.isSafeInteger(n)||n>100000000)throw Error('Сумма слишком велика');return n}
 export const options=o=>Object.entries(o).map(([value,label])=>({value,label}));
-export const roleNames={director:'Руководитель',reception:'Приёмщик',engineer:'Инженер',buyer:'Закупщик',admin:'Администратор'};
+export const roleNames={director:'Руководитель',reception:'Приёмщик',engineer:'Инженер',buyer:'Закупщик',admin:'Администратор',finance:'Финансы'};
 export const partTransitions={recommended:['requested','cancelled'],requested:['approved','cancelled'],approved:['ordered','purchased','cancelled'],ordered:['purchased','cancelled'],purchased:['delivered'],delivered:[],cancelled:[]};

@@ -27,10 +27,10 @@ def invalidate(db,uid):
     db.execute(delete(LoginSession).where(LoginSession.user_id==uid))
     db.execute(delete(PasswordRecovery).where(PasswordRecovery.user_id==uid))
 def safe_staff(u,target):
-    if not can(u,'users') and not (can(u,'wages') and set(target.roles)=={'engineer'}):
+    if not can(u,'users') and not (can(u,'staff_access') and set(target.roles)=={'engineer'}):
         raise HTTPException(403,'Недостаточно прав')
 @router.get('/api/staff-access')
-def list_staff(db:Session=Depends(db_session),u=Depends(require('wages'))):
+def list_staff(db:Session=Depends(db_session),u=Depends(require('staff_access'))):
     return [user_dict(x) for x in db.scalars(select(User).order_by(User.name)) if set(x.roles)=={'engineer'}]
 class AccessIn(Strict):
     login:str=Field(min_length=1,max_length=80)
@@ -43,7 +43,7 @@ class AccessIn(Strict):
         if not email_valid(v):raise ValueError('Некорректная почта')
         return v
 @router.patch('/api/staff-access/{uid}')
-def provision(uid:int,body:AccessIn,db:Session=Depends(db_session),u=Depends(require('wages'))):
+def provision(uid:int,body:AccessIn,db:Session=Depends(db_session),u=Depends(require('staff_access'))):
     target=get(db,User,uid);target=lock_account(db,uid);safe_staff(u,target)
     if not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',body.login):raise HTTPException(422,'Логин: латиница, цифры, точка, дефис')
     if body.activate and not body.password and target.password_hash=='!':raise HTTPException(422,'Сначала назначьте пароль')

@@ -387,6 +387,7 @@ class WageEntry(Base):
     trigger: Mapped[str|None] = mapped_column(String(20),nullable=True)
     reverses_id: Mapped[int|None] = mapped_column(ForeignKey('wage_entries.id'),nullable=True,unique=True)
     request_key: Mapped[str|None] = mapped_column(String(36),nullable=True,unique=True)
+    wage_request_id: Mapped[int|None] = mapped_column(ForeignKey('wage_requests.id',name='fk_wage_entries_request',use_alter=True),nullable=True,index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime,default=now,index=True)
 
 class WageRequest(Base):
@@ -400,6 +401,12 @@ class WageRequest(Base):
     decided_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
     decided_by: Mapped[int|None] = mapped_column(ForeignKey('users.id'),nullable=True)
     entry_id: Mapped[int|None] = mapped_column(ForeignKey('wage_entries.id'),nullable=True)
+    approved_amount: Mapped[int|None] = mapped_column(BigInteger,nullable=True)
+    approved_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
+    approved_by: Mapped[int|None] = mapped_column(ForeignKey('users.id'),nullable=True)
+    decision_note: Mapped[str] = mapped_column(Text,default='',server_default='')
+    paid_amount: Mapped[int] = mapped_column(BigInteger,default=0,server_default='0')
+    closed_note: Mapped[str] = mapped_column(Text,default='',server_default='')
 
 class MailSettings(Base):
     __tablename__='mail_settings'
