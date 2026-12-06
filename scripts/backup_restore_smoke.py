@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 from backup import compose, create_backup
 
-TABLES=('clients','orders','order_comments','personal_notes','order_lines','documents','attachments','users','wage_entries')
+TABLES=('clients','orders','order_comments','personal_notes','order_lines','order_payments','documents','attachments','users','wage_entries')
 def fingerprint(database):
     parts=[
         f"SELECT '{table}', count(*), coalesce(md5(string_agg(md5(to_jsonb(t)::text),'' ORDER BY id)),'') FROM {table} AS t"

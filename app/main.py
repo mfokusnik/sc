@@ -418,7 +418,7 @@ def update_full_payment(db,u,o,amount,total):
     # Advance may be entered before the estimate exists. Only a positive,
     # fully covered estimate is eligible for payment-dependent accrual.
     was_paid=o.paid_at is not None
-    full=total>0 and amount>=total
+    full=total>0 and amount==total
     if full:
         if not was_paid:o.paid_at=now();o.paid_by=u.id
         o.paid_total=total
@@ -431,10 +431,10 @@ def update_full_payment(db,u,o,amount,total):
 def add_payment(oid:int,body:payments.PaymentEntryIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
     o=get(db,Order,oid);check_version(o,body.version)
     if payments.historical_unknown(o):raise HTTPException(422,'Сведения о прежней оплате неполные. Нужна проверка руководителем.')
-    current=payments.received(db,o);total=total_for(lines(db,oid))
+    current=payments.received(db,o);items=lines(db,oid);total=total_for(items)
     if body.kind=='receipt':
         if o.status=='cancelled':raise HTTPException(422,'Заявка отменена')
-        if o.paid_at or total>0 and body.amount>max(0,total-current):raise HTTPException(422,'Сумма превышает остаток к оплате')
+        if o.paid_at or items and body.amount>max(0,total-current):raise HTTPException(422,'Сумма превышает остаток к оплате')
         signed=body.amount
     else:
         if body.amount>current:raise HTTPException(422,'Сумма превышает полученные платежи')
@@ -452,7 +452,7 @@ def confirm_payment(oid:int,body:s.PaymentIn,db:Session=Depends(db_session),u=De
     if body.issue and (not body.paid or o.status!='ready' or o.warranty_decision=='pending'):raise HTTPException(422,'Выдача доступна для готового ремонта с решённой гарантией')
     current=payments.received(db,o);total=total_for(lines(db,oid));previous=o.paid_total
     if body.paid and total<=0:raise HTTPException(422,'Нет суммы к оплате')
-    if body.paid and current>total and not o.paid_at:raise HTTPException(422,'Сначала урегулируйте переплату')
+    if body.paid and current>total:raise HTTPException(422,'Сначала урегулируйте переплату')
     if body.issue:
         o.attributes={k:v for k,v in o.attributes.items() if k!='_status_variant'}
         o.status='issued';o.issued_on=date.fromisoformat(business_date(db));o.ready_since=None;o.callback_on=None;release_storage(db,u,o)
