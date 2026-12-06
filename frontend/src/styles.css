@@ -305,3 +305,26 @@ body{color:var(--sc-ink);background:var(--sc-canvas)}
 .detail-tabs>.mantine-Tabs-list>.mantine-Tabs-tab{width:100%;min-width:0;max-width:100%;padding-inline:8px;white-space:normal;text-align:center;justify-content:center}
 .detail-tabs .mantine-Tabs-tabLabel{white-space:normal;overflow-wrap:anywhere}
 @media(max-width:47.99em){.detail-tabs>.mantine-Tabs-list{grid-template-columns:repeat(3,minmax(0,1fr))}.journal-personal-views{padding:8px}.journal-personal-views .mantine-Button-root{max-width:100%}}
+
+/* Dedicated pocket workspace; the standard mobile website remains unchanged. */
+.sc-pocket .workspace{max-width:760px;padding:18px 14px calc(86px + env(safe-area-inset-bottom));margin-inline:auto}
+.sc-pocket .main-surface{padding-inline-start:0!important;padding-inline-end:0!important}
+.sc-pocket .topbar{padding-top:env(safe-area-inset-top,0px)}
+.sc-pocket-header{max-width:760px;margin-inline:auto;min-width:0}
+.pocket-brand{display:flex;align-items:center;gap:8px;min-width:0;color:var(--sc-ink)}
+.pocket-home{min-width:0}
+.pocket-tile{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:8px;min-width:0;min-height:102px;padding:12px;border-radius:12px;border:1px solid var(--sc-line);background:var(--sc-surface);color:var(--sc-ink);text-align:left}
+.pocket-tile:hover,.pocket-tile:focus-visible,.pocket-part:hover{background:var(--sc-active)}
+.pocket-tile svg{color:var(--sc-accent);flex:none}
+.pocket-list{overflow:hidden}
+.pocket-part{padding:12px;display:flex;align-items:center;gap:12px;min-width:0;width:100%;text-align:left;color:var(--sc-ink)}
+.pocket-part+.pocket-part{border-top:1px solid var(--sc-line)}
+.pocket-part .mantine-Text-root{overflow-wrap:anywhere}
+.pocket-dock{position:fixed;bottom:0;inset-inline:0;z-index:90;display:flex;gap:3px;justify-content:center;border-top:1px solid var(--sc-line);background:var(--sc-surface);padding:4px 6px max(5px,env(safe-area-inset-bottom))}
+.pocket-dock button{display:flex;flex:1;max-width:152px;min-width:0;min-height:56px;align-items:center;justify-content:center;flex-direction:column;gap:4px;padding:3px;border-radius:9px;color:var(--sc-muted)}
+.pocket-dock button[data-active]{color:var(--sc-accent);background:var(--sc-active)}
+.pocket-dock .mantine-Text-root{font-size:11px;white-space:nowrap}
+.sc-pocket .procurement-queues{max-width:100%;overflow:auto}
+.sc-pocket .procurement-card{overflow-wrap:anywhere}
+.sc-pocket .mantine-Input-input{font-size:16px}
+@media(max-width:47.99em){.sc-pocket .workspace{padding-top:12px}.sc-pocket .pocket-dock button{min-height:52px}.sc-pocket .pocket-tile{min-height:96px}}
