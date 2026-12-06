@@ -1,0 +1,103 @@
+"""Read-only local package adapters. Only data, never execute upstream drivers/code."""
+import json
+import re
+import unicodedata
+from collections import defaultdict
+from functools import lru_cache
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+FOOMATIC=Path('/usr/share/foomatic/db/source/printer')
+ANDROID=Path('/opt/sc-device-data/devices.json')
+SOURCES={
+    'foomatic':{'name':'OpenPrinting Foomatic','url':'https://github.com/OpenPrinting/foomatic-db','license':'Лицензии пакета Debian: /usr/share/doc/foomatic-db/copyright'},
+    'android':{'name':'DeviceFarmer STF Device DB 2.0.2','url':'https://github.com/DeviceFarmer/stf-device-db','license':'CC BY-SA 4.0; DeviceFarmer and contributors, LineageOS Wiki, Wikidata'},
+}
+def norm(value):
+    return ''.join(c for c in unicodedata.normalize('NFKC',str(value or '')).casefold() if c.isalnum())
+
+def query_keys(q):
+    bare=re.sub(r'^(?:смартфон|телефон|ноутбук|принтер|мфу|картридж|планшет|компьютер)\s+', '',q.strip(),flags=re.I)
+    return {norm(q),norm(bare)}-{''}
+
+def printer_rows(path):
+    for file in sorted(path.glob('*.xml')):
+        try:root=ET.parse(file).getroot()
+        except (ET.ParseError,OSError):continue
+        make=(root.findtext('make') or '').strip()
+        model=(root.findtext('model') or '').strip()
+        if not make or not model or not norm(model):continue
+        name=model if model.lower().startswith(make.lower()+' ') else make+' '+model
+        specs={'Производитель':make}
+        mechanism=root.find('mechanism')
+        if mechanism is not None:
+            for key,label in [('laser','Лазерная'),('inkjet','Струйная'),('dotmatrix','Матричная'),('thermal','Термопечать')]:
+                if mechanism.find(key) is not None:specs['Технология печати']=label;break
+            x,y=mechanism.findtext('resolution/dpi/x'),mechanism.findtext('resolution/dpi/y')
+            if x and y and x.isdigit() and y.isdigit():specs['Разрешение из каталога']=x+' × '+y+' dpi'
+            if mechanism.find('color') is not None:specs['Цветная печать']='Да'
+        driver=(root.findtext('driver') or '').strip()
+        if driver:specs['Драйвер OpenPrinting']=driver
+        langs=root.find('lang')
+        if langs is not None and len(langs):specs['Языки печати']=', '.join(x.tag for x in langs)[:300]
+        yield {'id':'foomatic:'+file.stem,'category':'printer','name':name,'aliases':[model,file.stem],
+               'specs':specs,'consumables':[],'source':SOURCES['foomatic']['name'],'source_url':SOURCES['foomatic']['url'],'license':SOURCES['foomatic']['license']}
+
+def android_rows(path):
+    raw=json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(raw,dict) or not isinstance(raw.get('models'),dict):raise ValueError('Unexpected STF database format')
+    # Model codes and codenames are identifiers, not serial numbers. Keep different
+    # variants separate; combine only identical names AND identical known specs.
+    groups={}
+    for section in ('models','codenames'):
+        for code,e in raw.get(section,{}).items():
+            if not isinstance(e,dict) or e.get('a'):continue # upstream ambiguous identifier
+            brand=str(e.get('b') or '').strip()
+            market=str(e.get('m') or '').strip()
+            if not brand or not market or not norm(code):continue
+            name=market if market.lower().startswith(brand.lower()+' ') else brand+' '+market
+            specs={'Производитель':brand}
+            cpu=e.get('c') or {};mem=e.get('y') or {}
+            if cpu.get('name'):specs['Процессор']=str(cpu['name'])
+            if cpu.get('cores'):specs['Ядра']=str(cpu['cores'])
+            if cpu.get('freq'):specs['Частота']=str(cpu['freq'])+' ГГц'
+            if mem.get('ram'):specs['ОЗУ']=str(mem['ram'])+' МБ'
+            if mem.get('rom'):specs['Накопитель']=str(mem['rom'])+' ГБ'
+            if e.get('d'):specs['Дата выпуска']=str(e['d'])
+            key=(norm(name),tuple(sorted(specs.items())))
+            if key not in groups:groups[key]={'id':'android:'+section+':'+code,'category':'phone','name':name,'aliases':[market], 'specs':specs,'consumables':[],'source':SOURCES['android']['name'],'source_url':SOURCES['android']['url'],'license':SOURCES['android']['license']}
+            if code not in groups[key]['aliases']:groups[key]['aliases'].append(code)
+    yield from groups.values()
+
+class Catalog:
+    def __init__(self,printer_path,android_path):
+        self.rows=[];self.exact=defaultdict(list);self.sources=[]
+        for key,path,reader in [('foomatic',printer_path,printer_rows),('android',android_path,android_rows)]:
+            try:rows=list(reader(path))
+            except (OSError,ValueError,TypeError,AttributeError):rows=[]
+            self.sources.append({'key':key,**SOURCES[key],'count':len(rows),'available':bool(rows)})
+            for row in rows:
+                tokens={norm(x) for x in [row['name'],*row['aliases']] if norm(x)}
+                self.rows.append((row,tokens))
+                for token in tokens:self.exact[token].append(row)
+    @staticmethod
+    def matches_category(row,category):
+        # STF is a mobile-device database (including tablets/wearables); it does not
+        # certify the category. Never auto-change the order's category.
+        return row['category']==category or row['category']=='phone' and category=='tablet'
+    def find(self,category,q,exact=False,limit=8):
+        tokens=query_keys(q)
+        if not tokens or max(map(len,tokens))<2:return []
+        matched={}
+        for token in tokens:
+            for row in self.exact.get(token,[]):
+                if self.matches_category(row,category):matched[row['id']]=row
+        if not exact and len(matched)<limit:
+            for row,keys in self.rows:
+                if self.matches_category(row,category) and any(t in k for t in tokens for k in keys):matched.setdefault(row['id'],row)
+                if len(matched)>=limit:break
+        return list(matched.values())[:limit]
+
+@lru_cache(maxsize=1)
+def catalog():
+    return Catalog(FOOMATIC,ANDROID)

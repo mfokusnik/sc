@@ -3,7 +3,7 @@ import {Box,Group,Paper,SimpleGrid,Stack,Text,TextInput,Title,UnstyledButton} fr
 import {IconSearch,IconChevronRight} from '@tabler/icons-react';
 import {Heading} from './shared.jsx';
 export const descriptions={
- 'device-library':'Локальные модели, характеристики, расходники и включение модуля',
+ 'device-library':'Готовые каталоги моделей, характеристики и включение модуля',
  settings:'Название, оформление, реквизиты, часовой пояс, условия приёма',
  'intake-settings':'Поля, диагностика, частые неисправности, комплектация и места хранения',
  'status-settings':'Названия этапов, назначение и количество заявок',

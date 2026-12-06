@@ -1,3 +1,10 @@
+FROM node:22-bookworm-slim AS device-data
+ARG SC_WITH_DEVICE_LIBRARY=1
+RUN mkdir -p /device-data && if [ "$SC_WITH_DEVICE_LIBRARY" = 1 ]; then \
+    cd /tmp && npm pack --ignore-scripts --fetch-retries=1 --fetch-timeout=30000 @devicefarmer/stf-device-db@2.0.2 && \
+    tar -xzf devicefarmer-stf-device-db-2.0.2.tgz -C /device-data --strip-components=2 package/dist/devices.json package/dist/LICENSE && \
+    tar -xzf devicefarmer-stf-device-db-2.0.2.tgz -C /device-data --strip-components=1 package/NOTICE; fi
+
 FROM node:22-bookworm-slim AS ui-build
 WORKDIR /frontend
 COPY frontend/package*.json ./
@@ -10,10 +17,12 @@ FROM python:3.13-slim-trixie
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 ARG SC_WITH_OCR=1
-RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client-17 && if [ "$SC_WITH_OCR" = 1 ]; then apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus fonts-dejavu-core; fi && rm -rf /var/lib/apt/lists/*
+ARG SC_WITH_DEVICE_LIBRARY=1
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client-17 && if [ "$SC_WITH_OCR" = 1 ]; then apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus fonts-dejavu-core; fi && if [ "$SC_WITH_DEVICE_LIBRARY" = 1 ]; then apt-get install -y --no-install-recommends foomatic-db; fi && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && if [ "$SC_WITH_OCR" = 1 ]; then pip install --no-cache-dir --only-binary=:all: zxing-cpp==3.0.0; fi && useradd --create-home --uid 10001 appuser
 COPY app app
+COPY --from=device-data /device-data /opt/sc-device-data
 COPY --from=ui-build /frontend/dist app/ui
 COPY migrations migrations
 COPY alembic.ini .

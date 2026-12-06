@@ -1,29 +1,42 @@
+import json
+from app.device_packages import Catalog
 from test_workflows import ok
 
-def test_optional_library_and_exact_model(env):
-    make,_=env;a=make();e=make('engineer')
-    url='/api/device-library'
+def sample_catalog(tmp_path):
+    printers=tmp_path/'printers';printers.mkdir()
+    (printers/'HP-Test.xml').write_text('<printer><make>HP</make><model>Test 123</model><mechanism><laser/><resolution><dpi><x>600</x><y>600</y></dpi></resolution></mechanism><driver>test-driver</driver></printer>')
+    android=tmp_path/'devices.json'
+    android.write_text(json.dumps({'models':{'sm-test':{'b':'Samsung','m':'Test Phone','c':{'name':'Test CPU'},'y':{'ram':4096,'rom':64}},'ambiguous':{'b':'Samsung','m':'Test Phone','a':1}},'codenames':{}}))
+    return Catalog(printers,android)
+
+def test_package_catalog_exact_and_unknown(tmp_path):
+    cat=sample_catalog(tmp_path)
+    assert all(s['available'] for s in cat.sources)
+    items=cat.find('printer','Принтер HP Test 123',exact=True)
+    assert len(items)==1 and items[0]['specs']['Разрешение из каталога']=='600 × 600 dpi'
+    assert not cat.find('printer','Test 12',exact=True)
+    assert cat.find('phone','SM-TEST',exact=True)[0]['specs']['ОЗУ']=='4096 МБ'
+    assert not cat.find('phone','ambiguous',exact=True)
+    assert not cat.find('laptop','SM-TEST',exact=True)
+
+def test_optional_library_and_permissions(env,tmp_path,monkeypatch):
+    import app.device_library as module
+    cat=sample_catalog(tmp_path)
+    monkeypatch.setattr(module,'catalog',lambda:cat)
+    make,_=env;a=make();e=make('engineer');url='/api/device-library'
     assert not ok(a.get(url+'/settings'))['enabled']
-    assert ok(e.get(url+'/lookup',params={'category':'printer','q':'HP M1132'}))=={'enabled':False,'items':[]}
+    assert ok(e.get(url+'/lookup',params={'category':'printer','q':'HP Test 123'}))=={'enabled':False,'items':[]}
     assert e.put(url+'/settings',json={'enabled':True}).status_code==403
     result=ok(a.put(url+'/settings',json={'enabled':True}))
-    assert result['enabled'] and result['count']>=12
-    items=ok(e.get(url+'/lookup',params={'category':'printer','q':'HP M1132'}))['items']
-    assert len(items)==1 and 'HP CE285A (85A)' in items[0]['consumables']
-    assert ok(e.get(url+'/lookup',params={'category':'printer','q':'Принтер HP M1132'}))['items'][0]['id']==items[0]['id']
-    assert any(x['value']=='HP LaserJet Pro M1132' for x in ok(e.get('/api/intake/models',params={'category':'printer','q':'M1132'})))
-    assert not ok(e.get(url+'/lookup',params={'category':'printer','q':'HP M113'}))['items']
-    assert ok(e.get(url+'/lookup',params={'category':'phone','q':'A2633'}))['items'][0]['name']=='Apple iPhone 13'
-    count=result['count']
-    assert ok(a.put(url+'/settings',json={'enabled':False}))['count']==count
-    assert not ok(e.get(url+'/lookup',params={'category':'printer','q':'HP M1132'}))['items']
-    assert ok(a.put(url+'/settings',json={'enabled':True}))['count']==count
+    assert result['enabled'] and result['count']==2
+    assert len(ok(e.get(url+'/lookup',params={'category':'printer','q':'HP Test 123'}))['items'])==1
+    assert any(x['value']=='HP Test 123' for x in ok(e.get('/api/intake/models',params={'category':'printer','q':'Test 123'})))
+    assert a.post(url+'/models',json={}).status_code==404
+    assert a.post(url+'/import',json={}).status_code==404
+    assert ok(a.put(url+'/settings',json={'enabled':False}))['count']==2
+    assert not ok(e.get(url+'/lookup',params={'category':'printer','q':'HP Test 123'}))['items']
 
-def test_import_is_idempotent_and_admin_only(env):
-    make,_=env;a=make();e=make('engineer');url='/api/device-library'
-    body={'items':[{'category':'printer','name':'Test Model 123','aliases':['T123'],'source':'Local','specs':{'Paper':'A4'}}]}
-    assert e.post(url+'/import',json=body).status_code==403
-    assert ok(a.post(url+'/import',json=body))=={'inserted':1,'skipped':0}
-    assert ok(a.post(url+'/import',json=body))=={'inserted':0,'skipped':1}
-    ok(a.put(url+'/settings',json={'enabled':True}))
-    assert ok(e.get(url+'/lookup',params={'category':'printer','q':'T-123'}))['items'][0]['specs']=={'Paper':'A4'}
+def test_missing_packages_are_safe(tmp_path):
+    cat=Catalog(tmp_path/'missing',tmp_path/'missing.json')
+    assert all(not s['available'] for s in cat.sources)
+    assert not cat.find('phone','SM-TEST',exact=True)
