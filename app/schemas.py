@@ -136,23 +136,7 @@ class PartPatch(Version):
     supplier:str|None=Field(default=None,max_length=200)
 class OrgIn(Strict):
     brand_name:str=Field(default='',max_length=200)
-    accent: str=Field(default='teal',pattern=r'^(?:teal|blue|indigo|violet|gray|orange|#[0-9a-fA-F]{6})
-    name:str=Field(min_length=1,max_length=200)
-    inn:str=Field(default='',max_length=20)
-    ogrn:str=Field(default='',max_length=20)
-    address:str=Field(default='',max_length=300)
-    phone:str=Field(default='',max_length=50)
-    terms:str=Field(default='',max_length=4000)
-    diagnosis_fee:int=Field(default=0,ge=0,le=100000000)
-    timezone:str=Field(default='Asia/Novosibirsk',max_length=80)
-    @field_validator('timezone')
-    @classmethod
-    def tz(cls,v):
-        try: ZoneInfo(v)
-        except (ZoneInfoNotFoundError,ValueError): raise ValueError('Неизвестный часовой пояс IANA')
-        return v
-class DocIn(Version): kind:Literal['intake','estimate','completion']
-)
+    accent: str=Field(default='teal',pattern=r'^(?:teal|blue|indigo|violet|gray|orange|#[0-9a-fA-F]{6})$')
     name:str=Field(min_length=1,max_length=200)
     inn:str=Field(default='',max_length=20)
     ogrn:str=Field(default='',max_length=20)
