@@ -210,7 +210,7 @@ class JournalFilters(Strict):
     status:Literal['','received','diagnostics','approval','repair','waiting_parts','outsource','ready','issued','cancelled']=''
     warranty:Literal['','returns','pending','covered','not_covered']=''
     scope:Literal['auto','active','archived','all']='auto'
-    queue:str=Field(default='',max_length=100,pattern=r'^($|due$|callbacks$|unclaimed$|stale$|stored$|storage-missing$|(storage|rule)-[a-zA-Z0-9_-]+$)')
+    queue:str=Field(default='',max_length=100,pattern=r'^($|open$|due$|callbacks$|unclaimed$|stale$|stored$|storage-missing$|(storage|rule)-[a-zA-Z0-9_-]+$)')
     sort:Literal['recent','oldest','number','device','client','total_high','total_low']='recent'
     extra_field:str=Field(default='',max_length=160)
     extra_value:str=Field(default='',max_length=1000)

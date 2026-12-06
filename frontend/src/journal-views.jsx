@@ -8,8 +8,8 @@ import {confirmDialog} from './dialogs.jsx';
 
 export const blankJournal={assignment:'',category:'',status:'',warranty:'',scope:'auto',queue:'',sort:'recent',extra_field:'',extra_value:'',status_variant:''};
 export const journalBase=preferences=>({...blankJournal,assignment:preferences.assignment==='all'?'':preferences.assignment||'',category:preferences.category==='all'?'':preferences.category||'',status:preferences.status==='all'?'':preferences.status||''});
-export function initialJournal(data,preferences,personal,assignment,queue){
- if(!personal)return {...blankJournal,assignment:assignment||'',queue:queue||'',scope:queue?'active':'auto'};
+export function initialJournal(data,preferences,personal,assignment,queue,status){
+ if(!personal)return {...blankJournal,assignment:assignment||'',queue:queue||'',status:status||'',scope:queue||status?'active':'auto'};
  const fixed=data.views.find(v=>v.id===data.default_id);
  return {...journalBase(preferences),...(data.remember&&data.last?data.last:fixed?.filters||{})};
 }

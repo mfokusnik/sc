@@ -27,6 +27,7 @@ def archive_filters(scope,q):
     return [Order.archived==False]
 def queue_filters(db,queue):
     if not queue:return []
+    if queue=='open':return [Order.status.not_in(('issued','cancelled'))]
     if queue=='stale':return [Order.status.in_(['received','diagnostics','repair']),Order.updated_at<=now()-timedelta(days=3)]
     if queue=='storage-missing':return [Order.storage_key=='',Order.status.not_in(['issued','cancelled'])]
     if queue.startswith('storage-'):return [Order.storage_key==queue.removeprefix('storage-')]

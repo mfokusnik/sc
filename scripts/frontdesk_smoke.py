@@ -776,6 +776,20 @@ def check_navigation(origin):
         csrf=login(page,origin,'admin','test-password-123')
         r=desktop.request.post(origin+'/api/users',headers={'X-CSRF-Token':csrf},data={'login':'director','name':'Руководитель','password':'test-password-123','roles':['director']})
         assert r.ok,r.text()
+        # Dashboard drilldowns must ignore personal filters and leave the saved view intact.
+        profile_url=origin+'/api/workspace/journal'
+        response=desktop.request.put(profile_url+'/last',headers={'X-CSRF-Token':csrf},data={'category':'cartridge','status':'issued'})
+        assert response.ok,response.text()
+        saved=desktop.request.get(profile_url).json()
+        for label,expected in [('Готовы к выдаче','ready'),('Активные заявки','open')]:
+            open_section(page,'Обзор')
+            with page.expect_response(lambda res: '/api/orders?' in res.url and (('status='+expected) in res.url if expected=='ready' else 'queue=open' in res.url)) as result:
+                page.get_by_role('button',name=re.compile('^'+label)).click()
+            assert result.value.ok and 'category=cartridge' not in result.value.url
+            assert desktop.request.get(profile_url).json()==saved
+        response=desktop.request.put(profile_url+'/last',headers={'X-CSRF-Token':csrf},data={})
+        assert response.ok
+        page.reload()
         for label in ('Организация','Импорт Excel','Сотрудники','Мои ремонты','Принятые мной','Прайс-лист'):
             expect(page.locator('.sidebar').get_by_text(label,exact=True)).to_have_count(0)
         expect(page.locator('.sidebar').get_by_text('Настройки',exact=True)).to_be_visible()
