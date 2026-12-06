@@ -119,3 +119,6 @@ def test_identity_token_boundaries():
     assert list(candidates('Заявка #0005401, S/N AB5401!'))==['0005401','AB5401']
     assert list(candidates('https://sc.test/?order=5401 06.12.2026 +7 900 123-45-67 10:30'))==[]
     assert list(candidates('5401 5401 AB5401 ab5401'))==['5401','AB5401']
+    assert list(candidates('5401 5402 5403'))==['5401','5402','5403']
+    assert list(candidates('SN 123456789012'))==['123456789012']
+    assert list(candidates('8 900 123-45-67'))==[]
