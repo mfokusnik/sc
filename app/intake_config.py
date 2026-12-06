@@ -9,7 +9,7 @@ from sqlalchemy import select,func,cast,String
 from sqlalchemy.orm import Session
 from .db import db_session
 from .models import Order,OrderLine,PriceItem,User,Organization,now
-from .domain import CATEGORIES,org,get,event,touch,check_version,lines
+from .domain import CATEGORIES,org,get,event,touch,check_version,lines,category_labels
 from .security import require
 from .schemas import Strict,Version
 from .operations import lock_org
@@ -44,6 +44,7 @@ class EquipmentType(Strict):
     label:str=Field(min_length=1,max_length=100)
     active:bool=True
     diagnosis_price_id:int|None=Field(default=None,ge=1)
+    icon:str=Field(default='device',max_length=30)
 
 class IntakeTemplate(Strict):
     key:str=Field(pattern=r'^[a-z0-9-]{1,36}$')
@@ -99,7 +100,7 @@ class PrintingPolicy(Strict):
         if any(not v or len(v)>100 for v in self.titles.values()):raise ValueError('Название документа должно содержать от 1 до 100 символов')
         return self
 class IntakePolicy(Strict):
-    categories:dict[str,CategoryPolicy]=Field(default_factory=dict,max_length=len(CATEGORIES))
+    categories:dict[str,CategoryPolicy]=Field(default_factory=dict,max_length=100)
     locations:list[Location]=Field(default_factory=list,max_length=150)
     printing:PrintingPolicy|None=None
 def category_policy(o,k):
@@ -108,7 +109,7 @@ def category_policy(o,k):
 
 def public_policy(db):
     o=org(db);result={}
-    for k in CATEGORIES:
+    for k in category_labels(db):
         rule=category_policy(o,k)
         p=db.get(PriceItem,rule.get('diagnosis_price_id')) if rule.get('diagnosis_price_id') else None
         if p and (not p.active or p.category!=k or p.line_kind!='labor'):p=None
@@ -218,10 +219,10 @@ def patch_extra(oid:int,body:ExtraPatch,db:Session=Depends(db_session),u=Depends
 @router.get('/api/intake-settings')
 def settings_get(db:Session=Depends(db_session),u=Depends(require('forms'))):
     o=org(db)
-    return {'categories':{k:category_policy(o,k) for k in CATEGORIES if k in o.intake_policy or k in ADDITIONAL_CATEGORIES},'printing':o.intake_policy.get('_printing',PrintingPolicy().model_dump()),'locations':o.storage_locations,'phrase_defaults':{k:phrases_for(k,{}) for k in CATEGORIES},'model_defaults':{k:reference_models(k) for k in CATEGORIES}}
+    return {'categories':{k:category_policy(o,k) for k in category_labels(db) if k in o.intake_policy or k in ADDITIONAL_CATEGORIES},'printing':o.intake_policy.get('_printing',PrintingPolicy().model_dump()),'locations':o.storage_locations,'phrase_defaults':{k:phrases_for(k,{}) for k in category_labels(db)},'model_defaults':{k:reference_models(k) for k in category_labels(db)}}
 @router.put('/api/intake-settings')
 def settings_put(body:IntakePolicy,db:Session=Depends(db_session),u=Depends(require('forms'))):
-    if set(body.categories)-set(CATEGORIES):raise HTTPException(422,'Неизвестная категория')
+    if set(body.categories)-set(category_labels(db)):raise HTTPException(422,'Неизвестная категория')
     if len({x.key for x in body.locations})!=len(body.locations) or len({x.label.casefold() for x in body.locations})!=len(body.locations):
         raise HTTPException(422,'Места хранения должны быть уникальными')
     o=lock_org(db)
@@ -234,11 +235,14 @@ def settings_put(body:IntakePolicy,db:Session=Depends(db_session),u=Depends(requ
                 p=get(db,PriceItem,price_id)
                 if not p.active or p.category!=k or p.line_kind!='labor':raise HTTPException(422,'Выберите активную работу той же категории')
     before=o.intake_policy
+    from .equipment_catalog import ICONS
+    if any(t.icon not in ICONS for r in body.categories.values() for t in r.equipment_types):raise HTTPException(422,'Неизвестная иконка')
     revised={k:v.model_dump() for k,v in body.categories.items()}
+    if '_equipment_catalog' in before:revised['_equipment_catalog']=before['_equipment_catalog']
     # Rebuild the search projection only for categories with changed search visibility.
     def searchable_keys(policy):
         return {f['key'] for f in policy.get('fields',[]) if f.get('active',True) and f.get('searchable',True)}
-    for category in CATEGORIES:
+    for category in category_labels(db):
         old=before.get(category,{})
         new=revised.get(category,{})
         if not searchable_keys(old) and not searchable_keys(new):continue

@@ -61,6 +61,8 @@ from .staff_profiles import router as staff_profiles_router
 app.include_router(staff_profiles_router)
 app.include_router(operations_router)
 app.include_router(intake_config_router)
+from .equipment_catalog import router as equipment_catalog_router
+app.include_router(equipment_catalog_router)
 from .intake_suggestions import router as intake_suggestions_router
 app.include_router(intake_suggestions_router)
 from .label_reader import router as label_reader_router
@@ -170,7 +172,7 @@ def logout(request:Request,response:Response,db:Session=Depends(db_session),u=De
     db.execute(delete(LoginSession).where(LoginSession.token_hash==sha(request.cookies[COOKIE]))); db.commit(); response.delete_cookie(COOKIE,path='/'); return {'ok':True}
 @app.get('/api/meta')
 def meta(db:Session=Depends(db_session),u=Depends(current)):
-    o=org(db); return {'categories':CATEGORIES,'statuses':status_labels(db),'status_variants':status_variants(db),'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name,'timezone':o.timezone,'today':business_date(db),'intake_policy':public_policy(db),'storage_locations':o.storage_locations,'journal_layout':layout_snapshot(db) if can(u,'orders') else None,'device_library_enabled':o.device_library_enabled}
+    o=org(db); return {'categories':category_labels(db),'equipment_catalog':equipment_catalog(db),'statuses':status_labels(db),'status_variants':status_variants(db),'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name,'timezone':o.timezone,'today':business_date(db),'intake_policy':public_policy(db),'storage_locations':o.storage_locations,'journal_layout':layout_snapshot(db) if can(u,'orders') else None,'device_library_enabled':o.device_library_enabled}
 def text_matches(column, q):
     return func.lower(column).contains(q.lower(), autoescape=True)
 
@@ -328,6 +330,7 @@ def intake(body:s.Intake,db:Session=Depends(db_session),u=Depends(require('intak
         evidence={'issued_on':source.issued_on.isoformat() if source.issued_on else None,
                   'lines':[{'id':x.id,'title':x.title,'months':x.warranty_months,'until':warranty_until(source.issued_on,x.warranty_months)} for x in candidates],
                   'selected_line_id':body.return_line_id}
+    validate_category(db,body.category,active=not bool(source))
     base_policy=public_policy(db)[body.category]
     selected_type=select_equipment_type(base_policy,body.equipment_type,source.attributes.get('_equipment_type') if source else None)
     policy=policy_for_type(base_policy,body.equipment_type)
@@ -507,12 +510,14 @@ def prices(q:str='',category:str='',all:bool=False,db:Session=Depends(db_session
     return result[:500]
 @app.post('/api/prices',status_code=201)
 def price_create(body:s.PriceIn,db:Session=Depends(db_session),u=Depends(require('pricing'))):
+    validate_category(db,body.category,active=True)
     if body.wage_mode=='percent' and body.wage_value>100 or body.wage_mode in ('inherit','none') and body.wage_value:raise HTTPException(422,'Некорректное правило начисления')
     p=PriceItem(**body.model_dump()); db.add(p); db.flush(); event(db,u,'price.created','price',p.id); db.commit(); return price_dict(p,u)
 @app.put('/api/prices/{pid}')
 def price_update(pid:int,body:s.PriceIn,db:Session=Depends(db_session),u=Depends(require('pricing'))):
     if body.wage_mode=='percent' and body.wage_value>100 or body.wage_mode in ('inherit','none') and body.wage_value:raise HTTPException(422,'Некорректное правило начисления')
     p=get(db,PriceItem,pid)
+    validate_category(db,body.category,active=body.category!=p.category)
     for k,v in body.model_dump().items(): setattr(p,k,v)
     event(db,u,'price.updated','price',p.id); db.commit(); return price_dict(p,u)
 def editable(o):
@@ -558,6 +563,7 @@ def remove_line(oid:int,lid:int,version:int,db:Session=Depends(db_session),u=Dep
     if x.order_id!=oid: raise HTTPException(404,'Позиция не найдена')
     event(db,u,'line.removed','order',oid,{'title':x.title}); db.delete(x); touch(o); db.commit(); return order_dict(db,o,u,True)
 def rule_values(body,db):
+    if body.category:validate_category(db,body.category)
     d=body.model_dump(exclude={'revision'},mode='json'); d['starts']=d['starts'] or ''; d['ends']=d['ends'] or ''
     if d['starts'] and d['ends'] and d['starts']>d['ends']: raise HTTPException(422,'Неверный период действия')
     if d['item_id']:

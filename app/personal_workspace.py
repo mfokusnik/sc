@@ -49,7 +49,7 @@ class Preferences(Strict):
         allowed={'pinned':ROUTES,'menu_order':ROUTES,'tabs':TABS,'columns':COLUMNS,'quick_actions':ACTIONS}[info.field_name]
         if info.field_name=='columns':
             import re
-            if any(x not in BASE and x not in OPTIONAL and not re.fullmatch(r'extra:(pc|laptop|phone|tablet|printer|cartridge|tv|navigation|monitor|console|audio|network|ups|other):[a-zA-Z0-9_-]{1,36}',x) for x in v):raise ValueError('Недопустимая колонка')
+            if any(x not in BASE and x not in OPTIONAL and not re.fullmatch(r'extra:[a-z][a-z0-9-]{0,35}:[a-zA-Z0-9_-]{1,36}',x) for x in v):raise ValueError('Недопустимая колонка')
         elif any(x not in allowed for x in v):raise ValueError('Недопустимые разделы')
         if len(set(v))!=len(v):raise ValueError('Повторяющиеся разделы')
         if info.field_name=='tabs':

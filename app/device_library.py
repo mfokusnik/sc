@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from .db import db_session
-from .domain import CATEGORIES, org, event
+from .domain import CATEGORIES, org, event, category_labels
 from .schemas import Strict
 from .security import current, require, can
 from .device_packages import catalog, norm
@@ -39,6 +39,6 @@ def set_settings(body:SettingsIn,db:Session=Depends(db_session),u=Depends(requir
 def lookup(category:str,q:str=Query(default='',max_length=240),db:Session=Depends(db_session),u=Depends(current)):
     if not (can(u,'orders') or can(u,'intake') or can(u,'buy')):raise HTTPException(403,'Недостаточно прав')
     if not org(db).device_library_enabled:return {'enabled':False,'items':[]}
-    if category not in CATEGORIES:raise HTTPException(422,'Неизвестная категория')
+    if category not in category_labels(db):raise HTTPException(422,'Неизвестная категория')
     rows=catalog().find(category,q,exact=True,limit=7)
     return {'enabled':True,'items':rows[:6],'more':len(rows)>6}

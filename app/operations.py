@@ -8,7 +8,7 @@ from sqlalchemy import select,func,update,or_,insert
 from sqlalchemy.orm import Session
 from .db import db_session
 from .models import Order,Organization,PriceItem,AuditEvent,now
-from .domain import org,get,event,touch,check_version,business_date,CATEGORIES,STATUSES
+from .domain import org,get,event,touch,check_version,business_date,CATEGORIES,STATUSES,category_labels
 from .security import require,current,can
 from .schemas import Strict,Version
 
@@ -131,14 +131,14 @@ class WagePolicy(Strict):
     trigger:Literal['paid_issued','paid','completed']|None=None
     default_percent:int|None=Field(default=None,ge=0,le=100)
     refill_fixed:int|None=Field(default=None,ge=0,le=100000000)
-    rules:dict[str,WageRule]=Field(default_factory=dict,max_length=len(CATEGORIES))
+    rules:dict[str,WageRule]=Field(default_factory=dict,max_length=100)
 @router.get('/api/wage-policy')
 def wage_get(db:Session=Depends(db_session),u=Depends(require('wages'))):
     o=org(db)
     return {'rules':o.wage_rules,'trigger':o.wage_trigger,'default_percent':o.wage_default_percent,'refill_fixed':o.wage_refill_fixed}
 @router.put('/api/wage-policy')
 def wage_put(body:WagePolicy,db:Session=Depends(db_session),u=Depends(require('wages'))):
-    if set(body.rules)-set(CATEGORIES):raise HTTPException(422,'Неизвестная категория')
+    if set(body.rules)-set(category_labels(db)):raise HTTPException(422,'Неизвестная категория')
     o=lock_org(db)
     before={'rules':o.wage_rules,'trigger':o.wage_trigger,'default_percent':o.wage_default_percent,'refill_fixed':o.wage_refill_fixed}
     o.wage_rules={k:v.model_dump() for k,v in body.rules.items()}

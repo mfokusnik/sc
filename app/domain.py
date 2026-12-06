@@ -34,6 +34,18 @@ def check_version(obj,version):
 def touch(order): order.updated_at=now(); order.version+=1
 
 def org(db): return get(db,Organization,1)
+
+def equipment_catalog(db):
+    from .equipment_catalog import catalog_rows
+    return catalog_rows(org(db).intake_policy)
+
+def category_labels(db):
+    return {r['key']:r['label'] for r in equipment_catalog(db)}
+
+def validate_category(db,key,active=False):
+    row=next((r for r in equipment_catalog(db) if r['key']==key),None)
+    if not row or active and not row['active']:raise HTTPException(422,'Категория оборудования недоступна')
+    return row
 def status_labels(db):
     custom=org(db).status_labels or {}
     return {k:custom.get(k,v) for k,v in STATUSES.items()}
@@ -62,7 +74,7 @@ def public_snapshot(db,order,kind,revision,actor):
     from .order_payments import summary
     all_lines=lines(db,order.id)
     payment=summary(db,order,total_for(all_lines),bool(all_lines))
-    return {'payment':payment,'print_options':o.intake_policy.get('_printing',{}),'extra_fields':extras,'schema':1,'intake_kind':'refill' if refill else 'repair','order_id':order.id,'order_number':order_number(order),'kind':kind,'revision':revision,'issued_at':now().isoformat()+'Z','local_date':business_date(db),'employee':actor.name,'organization':{k:getattr(o,k) for k in ('name','inn','ogrn','address','phone','terms')},'client':{'name':c.name,'phone':c.phone},'category':equipment.get('label') or CATEGORIES[order.category],'device':order.device,'serial_number':order.attributes.get('serial_number',''),'issue':order.issue,'kit':order.kit,'condition':order.condition,'diagnosis_fee':order.diagnosis_fee,'diagnosis_conditional':order.diagnosis_conditional,'diagnosis':order.diagnosis if kind!='intake' else '', 'lines':items,'total':sum(x['total'] for x in items),'paid':(order.paid_at is not None or order.attributes.get('legacy_payment_state')=='paid') if kind=='completion' else None,'paid_total':order.paid_total if kind=='completion' else None,'issued_on':order.issued_on.isoformat() if order.issued_on else None,'return_order_id':order.return_order_id}
+    return {'payment':payment,'print_options':o.intake_policy.get('_printing',{}),'extra_fields':extras,'schema':1,'intake_kind':'refill' if refill else 'repair','order_id':order.id,'order_number':order_number(order),'kind':kind,'revision':revision,'issued_at':now().isoformat()+'Z','local_date':business_date(db),'employee':actor.name,'organization':{k:getattr(o,k) for k in ('name','inn','ogrn','address','phone','terms')},'client':{'name':c.name,'phone':c.phone},'category':equipment.get('label') or category_labels(db).get(order.category,order.category),'device':order.device,'serial_number':order.attributes.get('serial_number',''),'issue':order.issue,'kit':order.kit,'condition':order.condition,'diagnosis_fee':order.diagnosis_fee,'diagnosis_conditional':order.diagnosis_conditional,'diagnosis':order.diagnosis if kind!='intake' else '', 'lines':items,'total':sum(x['total'] for x in items),'paid':(order.paid_at is not None or order.attributes.get('legacy_payment_state')=='paid') if kind=='completion' else None,'paid_total':order.paid_total if kind=='completion' else None,'issued_on':order.issued_on.isoformat() if order.issued_on else None,'return_order_id':order.return_order_id}
 
 def create_document(db,order,kind,actor):
     last=db.scalar(select(func.max(Document.revision)).where(Document.order_id==order.id,Document.kind==kind)) or 0

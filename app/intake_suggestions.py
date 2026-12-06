@@ -7,7 +7,7 @@ from sqlalchemy import select,func,case
 from pydantic import Field
 from sqlalchemy.orm import Session
 from .db import db_session
-from .domain import CATEGORIES,org,order_number,warranty_until
+from .domain import CATEGORIES,org,order_number,warranty_until,category_labels,equipment_catalog
 from .models import Order,Client,PriceItem,OrderLine
 from .schemas import Strict
 from .cartridge_models import model_candidate,search_key,exact_tariff_model
@@ -77,7 +77,7 @@ def cartridge_models(db,q):
 
 @router.get('/api/intake/models')
 def models(category:str,q:str=Query(default='',max_length=240),db:Session=Depends(db_session),u=Depends(require('intake'))):
-    if category not in CATEGORIES:raise HTTPException(422,'Неизвестная категория')
+    if category not in category_labels(db):raise HTTPException(422,'Неизвестная категория')
     if category=='cartridge':return library_suggestions(db,category,q,cartridge_models(db,q))
     q=' '.join(q.strip().lower().split())
     if len(q)==1:return []
@@ -115,7 +115,7 @@ def models(category:str,q:str=Query(default='',max_length=240),db:Session=Depend
 
 @router.get('/api/intake/phrases')
 def phrases(category:str,device:str=Query(default='',max_length=240),db:Session=Depends(db_session),u=Depends(require('intake'))):
-    if category not in CATEGORIES:raise HTTPException(422,'Неизвестная категория')
+    if category not in category_labels(db):raise HTTPException(422,'Неизвестная категория')
     values=phrases_for(category,org(db).intake_policy.get(category,{}))
     # Rank only known/administrator-approved phrases. No arbitrary historical
     # symptom, password, personal note, or condition text leaves this endpoint.
@@ -157,7 +157,7 @@ def usable_serial(value):
 
 @router.post('/api/intake/device-history')
 def device_history(body:DeviceHistoryIn,db:Session=Depends(db_session),u=Depends(require('orders'))):
-    if body.category not in CATEGORIES:raise HTTPException(422,'Неизвестная категория')
+    if body.category not in category_labels(db):raise HTTPException(422,'Неизвестная категория')
     if not usable_serial(body.serial_number):return {'items':[],'limited':False,'usable':False}
     serial=body.serial_number.strip().lower()
     # Deliberately exact, preserving punctuation; identical serials may still
@@ -182,7 +182,8 @@ def category_hint(device:str=Query(default='',max_length=240),db:Session=Depends
     empty={'category':None,'source':None,'examples':0}
     device=device.strip()
     if not safe_model(device):return empty
-    hints=category_candidates(device)
+    active={r['key'] for r in equipment_catalog(db) if r['active']}
+    hints=[k for k in category_candidates(device) if k in active]
     if len(hints)>1:return empty
     if len(hints)==1:return {'category':hints[0],'source':'rule','examples':0}
     # A generic manufacturer is not a model. Infer from repeated exact
@@ -192,10 +193,10 @@ def category_hint(device:str=Query(default='',max_length=240),db:Session=Depends
     rows=db.execute(select(Order.category,func.count(Order.id))
         .where(func.lower(func.trim(Order.device))==device.lower())
         .group_by(Order.category)).all()
-    if len(rows)==1 and rows[0][0] in CATEGORIES and rows[0][0]!='other' and rows[0][1]>=2:
+    if len(rows)==1 and rows[0][0] in active and rows[0][0]!='other' and rows[0][1]>=2:
         return {'category':rows[0][0],'source':'history','examples':rows[0][1]}
     if rows:return empty  # Never override ambiguous or insufficient exact history.
     prediction=configured_prediction(device)
-    if prediction in CATEGORIES and prediction!='other':
+    if prediction in active and prediction!='other':
         return {'category':prediction,'source':'classifier','examples':0}
     return empty

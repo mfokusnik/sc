@@ -6,7 +6,7 @@ from .db import db_session
 from .domain import org, event
 from .schemas import Strict
 from .security import require
-from .domain import CATEGORIES
+from .domain import CATEGORIES,category_labels
 
 router=APIRouter(prefix='/api/journal-layout')
 BASE={'id':'Номер','device':'Оборудование / неисправность','client.name':'Клиент','status':'Статус','total':'Сумма','created_at':'Принято'}
@@ -17,15 +17,15 @@ def catalog(db):
     choices={**BASE,**OPTIONAL}
     policies=org(db).intake_policy or {}
     for category,policy in policies.items():
-        if category not in CATEGORIES:continue
+        if category not in category_labels(db):continue
         for f in policy.get('fields',[]):
             if f.get('active',True):
-                choices[f"extra:{category}:{f['key']}"]=f"{f['label']} · {CATEGORIES.get(category,category)}"
+                choices[f"extra:{category}:{f['key']}"]=f"{f['label']} · {category_labels(db).get(category,category)}"
     return choices
 
 def standard_columns(db):
     columns=list(BASE)
-    if any(f.get('active',True) and f.get('show_in_journal') for k,p in (org(db).intake_policy or {}).items() if k in CATEGORIES for f in p.get('fields',[])):
+    if any(f.get('active',True) and f.get('show_in_journal') for k,p in (org(db).intake_policy or {}).items() if k in category_labels(db) for f in p.get('fields',[])):
         columns.append('custom-fields')
     return columns
 

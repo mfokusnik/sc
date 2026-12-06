@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from pydantic import Field, ValidationError
 from .db import db_session
-from .domain import CATEGORIES, STATUSES, phone_key, event, org
+from .domain import CATEGORIES, STATUSES, phone_key, event, org, category_labels
 from .models import Client, Order, OrderLine, LegacyImport, now
 from .schemas import Strict
 from .security import require
@@ -79,7 +79,7 @@ def read_sheet(book,sheet,header_row):
         rows.append((n,tuple(c.value for c in row),{i for i,c in enumerate(row) if c.data_type in ('f','e')}))
     return headers,rows
 @router.post('/inspect')
-async def inspect(file:UploadFile=File(...),sheet:str=Form(''),header_row:int=Form(1),kind:Literal['clients','orders']=Form('orders'),u=Depends(require('settings'))):
+async def inspect(file:UploadFile=File(...),sheet:str=Form(''),header_row:int=Form(1),kind:Literal['clients','orders']=Form('orders'),db:Session=Depends(db_session),u=Depends(require('settings'))):
     book,_=await workbook(file)
     try:
         selected=sheet or book.sheetnames[0]
@@ -100,7 +100,7 @@ async def inspect(file:UploadFile=File(...),sheet:str=Form(''),header_row:int=Fo
         return {'sheets':book.sheetnames,'sheet':selected,'headers':headers,'fields':FIELDS[kind],
                 'required':sorted(REQUIRED[kind]),'suggestions':suggestions,'count':len(rows),
                 'sample':[[cell_text(x)[:150] for x in row] for _,row,_ in rows[:5]],
-                'values':values,'categories':CATEGORIES,'statuses':STATUSES}
+                'values':values,'categories':category_labels(db),'statuses':STATUSES}
     finally:book.close()
 
 class ImportConfig(Strict):
@@ -145,7 +145,7 @@ def code(value,custom,labels,default=None):
     for k,v in labels.items():
         if norm(s) in (norm(k),norm(v)):return k
     raise ValueError('Не сопоставлено значение: '+s[:100])
-def parse_row(row,bad,cfg,tz):
+def parse_row(row,bad,cfg,tz,categories=None):
     def val(k):
         if k not in cfg.mapping:return None
         i=int(cfg.mapping[k])
@@ -170,7 +170,7 @@ def parse_row(row,bad,cfg,tz):
     warranty=text(val('warranty'),10)
     if warranty:
         if not warranty.isdigit() or not 1<=int(warranty)<=1200 or amount is None:raise ValueError('Гарантия: целые месяцы от 1 до 1200, с указанной стоимостью')
-    result.update(device=text(val('device'),240,True),category=code(val('category'),cfg.categories,CATEGORIES,'other'),
+    result.update(device=text(val('device'),240,True),category=code(val('category'),cfg.categories,categories or CATEGORIES,'other'),
                   issue=text(val('issue'),4000),status=status,created_at=created,issued_on=issued,amount=amount,paid_at=paid,
                   serial=text(val('serial'),160),diagnosis=text(val('diagnosis'),8000),note=text(val('note'),8000),
                   warranty=int(warranty) if warranty else None)
@@ -190,7 +190,7 @@ def plan(db,cfg,headers,rows,file_hash):
     parsed=[];errors=[]
     def error(n,message):errors.append({'row':n,'message':message})
     for n,row,bad in rows:
-        try:parsed.append((n,parse_row(row,bad,cfg,tz)))
+        try:parsed.append((n,parse_row(row,bad,cfg,tz,category_labels(db))))
         except ValueError as e:error(n,str(e))
     keys={v['phone_key'] for _,v in parsed}
     for key_chunk in [list(keys)[i:i+500] for i in range(0,len(keys),500)]:

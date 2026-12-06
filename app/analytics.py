@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import Session
 from .db import db_session
-from .domain import org,CATEGORIES,STATUSES
+from .domain import org,CATEGORIES,STATUSES,category_labels
 from .models import Order,OrderLine,PartRequest,User
 from .security import require
 from .order_payments import cash_events
@@ -53,7 +53,7 @@ def analytics(start:date|None=None,end:date|None=None,category:str='',assignee:s
         raise HTTPException(422,'Выберите период до 366 дней, не позже сегодняшнего дня')
     filters=[]
     if category:
-        if category not in CATEGORIES:raise HTTPException(422,'Неизвестная категория')
+        if category not in category_labels(db):raise HTTPException(422,'Неизвестная категория')
         filters.append(Order.category==category)
     if assignee=='unassigned':filters.append(Order.assignee_id.is_(None))
     elif assignee:
@@ -111,7 +111,7 @@ def analytics(start:date|None=None,end:date|None=None,category:str='',assignee:s
     missing_issued=db.scalar(select(func.count(Order.id)).where(*filters,Order.status=='issued',Order.issued_on.is_(None)))
     return {'start':start,'end':end,'previous_start':prior_start,'previous_end':prior_end,'today':today,'timezone':str(tz),
         'current':current,'previous':previous,'trend':list(buckets.values()),'weekday':weekday,
-        'categories':breakdown(bycat,lambda k:CATEGORIES.get(k,k)),
+        'categories':breakdown(bycat,lambda k:category_labels(db).get(k,k)),
         'staff':breakdown(byperson,lambda k:users.get(k,'Без исполнителя')),
         'staff_options':[{'value':str(k),'label':v} for k,v in sorted(users.items(),key=lambda x:x[1])],
         'models':breakdown(models,str)[:15],
