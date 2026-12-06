@@ -340,6 +340,8 @@ def intake(body:s.Intake,db:Session=Depends(db_session),u=Depends(require('intak
         evidence={'issued_on':source.issued_on.isoformat() if source.issued_on else None,
                   'lines':[{'id':x.id,'title':x.title,'months':x.warranty_months,'until':warranty_until(source.issued_on,x.warranty_months)} for x in candidates],
                   'selected_line_id':body.return_line_id}
+    from .assignment import validate_assignee
+    validate_assignee(db,body.assignee_id)
     validate_category(db,body.category,active=not bool(source))
     base_policy=public_policy(db)[body.category]
     selected_type=select_equipment_type(base_policy,body.equipment_type,source.attributes.get('_equipment_type') if source else None)
@@ -347,10 +349,13 @@ def intake(body:s.Intake,db:Session=Depends(db_session),u=Depends(require('intak
     validate_location(db,body.storage_key)
     details=extra_details(policy,body.extra_fields)
     c=resolve_intake_client(db,body.client_id,body.name,body.phone)
-    o=Order(client_id=c.id,created_by=u.id,category=body.category,device=body.device,issue=body.issue,kit=body.kit,condition=body.condition,attributes={**body.attributes,**extra_projection(base_policy,details),**({'_equipment_type':{'key':selected_type['key'],'label':selected_type['label']}} if selected_type else {})},diagnosis_fee=body.diagnosis_fee if body.diagnosis_fee is not None else policy['diagnosis_fee'],diagnosis_conditional=body.diagnosis_conditional if body.diagnosis_conditional is not None else policy['diagnosis_conditional'],storage_key=body.storage_key,intake_details=details,diagnosis_price_id=policy['diagnosis_price_id'],diagnosis_title=policy['diagnosis_title'])
+    o=Order(client_id=c.id,created_by=u.id,assignee_id=body.assignee_id,category=body.category,device=body.device,issue=body.issue,kit=body.kit,condition=body.condition,attributes={**body.attributes,**extra_projection(base_policy,details),**({'_equipment_type':{'key':selected_type['key'],'label':selected_type['label']}} if selected_type else {})},diagnosis_fee=body.diagnosis_fee if body.diagnosis_fee is not None else policy['diagnosis_fee'],diagnosis_conditional=body.diagnosis_conditional if body.diagnosis_conditional is not None else policy['diagnosis_conditional'],storage_key=body.storage_key,intake_details=details,diagnosis_price_id=policy['diagnosis_price_id'],diagnosis_title=policy['diagnosis_title'])
     if source:
         o.return_order_id=source.id; o.return_evidence=evidence; o.warranty_decision='pending'
     assign_number(db,o);db.add(o); db.flush(); event(db,u,'order.created','order',o.id)
+    if o.assignee_id is not None:
+        event(db,u,'order.updated','order',o.id,{'assignee_id':[None,o.assignee_id]})
+        notify_staff(db,u,{o.assignee_id},o,'order_assigned','Назначен ремонт: '+o.device)
     if source: event(db,u,'warranty.return_created','order',o.id,{'source_order_id':source.id,'line_id':body.return_line_id})
     doc=create_document(db,o,'intake',u); db.commit()
     return {'order':order_dict(db,o,u,True),'document_id':doc.id}
@@ -407,8 +412,8 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
             changes['extra_fields']=[previous,revised]
     if 'assignee_id' in body.model_fields_set and body.assignee_id!=o.assignee_id:
         if body.assignee_id is not None:
-            assignee=get(db,User,body.assignee_id)
-            if not assignee.active or 'engineer' not in assignee.roles: raise HTTPException(422,'Назначьте активного инженера')
+            from .assignment import validate_assignee
+            validate_assignee(db,body.assignee_id)
         changes['assignee_id']=[o.assignee_id,body.assignee_id]; o.assignee_id=body.assignee_id
     if changes:
         if 'status' in changes and o.status in ('issued','cancelled'):
@@ -422,6 +427,16 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
         if ('status' in changes or 'assignee_id' in changes and o.status=='ready' and o.wage_trigger) and o.status in ('ready','issued'):accrue_on_close(db,u,o)
         touch(o); event(db,u,'order.updated','order',oid,changes); db.commit()
     return order_dict(db,o,u,True)
+@app.post('/api/orders/{oid}/claim')
+def claim_order(oid:int,body:s.Version,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    from .assignment import validate_claim
+    o=get(db,Order,oid)
+    check_version(o,body.version)
+    validate_claim(o,u)
+    # Use the same optimistic version, notification, audit and financial rules
+    # as a normal assignment. No implicit transition of the repair status.
+    return order_patch(oid,s.OrderPatch(version=body.version,assignee_id=u.id),db,u)
+
 @app.patch('/api/orders/{oid}/warranty-decision')
 def warranty_decision(oid:int,body:s.WarrantyDecision,db:Session=Depends(db_session),u=Depends(require('orders'))):
     o=get(db,Order,oid); check_version(o,body.version)

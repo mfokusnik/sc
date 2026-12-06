@@ -22,6 +22,7 @@ class UserUpdate(Strict):
     password:str|None=Field(default=None,min_length=12,max_length=256)
 class Intake(Strict):
     client_id:int|None=None
+    assignee_id:int|None=Field(default=None,ge=1)
     return_order_id:int|None=Field(default=None,ge=1)
     return_line_id:int|None=Field(default=None,ge=1)
     name:str=Field(default='',max_length=200)

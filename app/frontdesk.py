@@ -18,6 +18,7 @@ from .print_layouts import selected_layout
 from .client_lookup import resolve_intake_client
 from .operations import assign_number
 from .domain import order_number
+from .assignment import validate_assignee
 from .cartridge_models import clean_model
 from .intake_config import public_policy, extra_details, extra_projection, select_equipment_type, policy_for_type
 
@@ -56,6 +57,7 @@ class RefillRow(Strict):
 
 class RefillBatch(Strict):
     client_id:int|None=Field(default=None,ge=1)
+    assignee_id:int|None=Field(default=None,ge=1)
     name:str=Field(default='',max_length=200)
     phone:str=Field(default='',max_length=50)
     rows:list[RefillRow]=Field(min_length=1,max_length=20)
@@ -64,6 +66,8 @@ class RefillBatch(Strict):
 def cartridge_intake(body:RefillBatch,db:Session=Depends(db_session),u=Depends(require('intake'))):
     if sum(r.quantity for r in body.rows)>20:
         raise HTTPException(422,'Не более 20 картриджей за один приём')
+    assignee=validate_assignee(db,body.assignee_id)
+    from .collaboration import notify_staff
     # Resolve every tariff before writing anything; reject a stale quote.
     prepared=[]
     policy=public_policy(db)['cartridge']
@@ -86,7 +90,7 @@ def cartridge_intake(body:RefillBatch,db:Session=Depends(db_session),u=Depends(r
     for row,tariff,details,equipment,extras in prepared:
         for _ in range(row.quantity):
             title=tariff.title if tariff else ('Обслуживание фотобарабана' if row.equipment_type=='drum' else 'Обслуживание расходника' if row.equipment_type in ('ink','other') else 'Заправка')
-            o=Order(client_id=c.id,created_by=u.id,category='cartridge',device=row.model,
+            o=Order(client_id=c.id,created_by=u.id,assignee_id=body.assignee_id,category='cartridge',device=row.model,
                     issue=title+(' · '+row.note if row.note else ''),
                     attributes={'intake_kind':'refill','cartridge_batch':batch,**extra_projection(policy,details),**({'_equipment_type':{'key':equipment['key'],'label':equipment['label']}} if equipment else {})},
                     intake_details=details,
@@ -102,12 +106,15 @@ def cartridge_intake(body:RefillBatch,db:Session=Depends(db_session),u=Depends(r
                     unit_cost=item.cost if item else 0,line_kind=item.line_kind if item else extra.line_kind))
             db.flush()
             event(db,u,'order.created','order',o.id,{'intake_kind':'refill','batch':batch})
+            if assignee:
+                event(db,u,'order.updated','order',o.id,{'assignee_id':[None,assignee.id]})
+                notify_staff(db,u,{assignee.id},o,'order_assigned','Назначена заправка: '+o.device)
             if tariff and row.price is not None and row.price!=tariff.price:
                 event(db,u,'line.price_override','order',o.id,{'title':title,'catalog_price':tariff.price,'unit_price':row.price})
             for extra,item in extras:
                 event(db,u,'line.added','order',o.id,{'title':item.title if item else extra.title,'qty':extra.qty,'unit_price':extra.price})
             doc=create_document(db,o,'intake',u)
-            result.append({'id':o.id,'number':order_number(o),'device':o.device,'service':title,'price':None if row.price is None else row.price+sum(x.qty*x.price for x,_ in extras),'known_price':(row.price or 0)+sum(x.qty*x.price for x,_ in extras),'document_id':doc.id})
+            result.append({'id':o.id,'number':order_number(o),'device':o.device,'assignee_id':o.assignee_id,'assignee_name':assignee.name if assignee else None,'service':title,'price':None if row.price is None else row.price+sum(x.qty*x.price for x,_ in extras),'known_price':(row.price or 0)+sum(x.qty*x.price for x,_ in extras),'document_id':doc.id})
     db.commit()
     return {'batch_id':batch,'client':client_dict(c),'orders':result}
 
