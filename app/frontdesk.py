@@ -23,12 +23,21 @@ from .intake_config import public_policy, extra_details, extra_projection, selec
 
 router=APIRouter()
 
+class RefillExtra(Strict):
+    price_item_id:int|None=Field(default=None,ge=1)
+    title:str=Field(min_length=1,max_length=200)
+    qty:int=Field(default=1,ge=1,le=20)
+    price:int=Field(ge=0,le=100000000)
+    line_kind:Literal['labor','part','outsource','unclassified']='part'
+
 class RefillRow(Strict):
     model:str=Field(min_length=1,max_length=240)
     equipment_type:str=Field(default='',max_length=36)
     quantity:int=Field(default=1,ge=1,le=20)
     service_id:int|None=Field(default=None,ge=1)
     price:int|None=Field(default=None,ge=0,le=100000000)
+    price_override:bool=False
+    extras:list[RefillExtra]=Field(default_factory=list,max_length=20)
     note:str=Field(default='',max_length=1000)
     extra_fields:dict[str,str]=Field(default_factory=dict,max_length=40)
 
@@ -62,13 +71,19 @@ def cartridge_intake(body:RefillBatch,db:Session=Depends(db_session),u=Depends(r
         tariff=get(db,PriceItem,row.service_id) if row.service_id else None
         if tariff and (not tariff.active or tariff.category!='cartridge'):
             raise HTTPException(422,'Выберите действующую услугу заправки')
-        if tariff and row.price!=tariff.price:
+        if tariff and row.price!=tariff.price and not row.price_override:
             raise HTTPException(409,'Цена услуги изменилась. Выберите услугу заново.')
+        extras=[]
+        for extra in row.extras:
+            item=get(db,PriceItem,extra.price_item_id) if extra.price_item_id else None
+            if item and (not item.active or item.category!='cartridge'):
+                raise HTTPException(422,'Дополнительная позиция недоступна')
+            extras.append((extra,item))
         equipment=select_equipment_type(policy,row.equipment_type)
-        prepared.append((row,tariff,extra_details(policy_for_type(policy,row.equipment_type),row.extra_fields),equipment))
+        prepared.append((row,tariff,extra_details(policy_for_type(policy,row.equipment_type),row.extra_fields),equipment,extras))
     c=resolve_intake_client(db,body.client_id,body.name,body.phone)
     batch=str(uuid4()); result=[]
-    for row,tariff,details,equipment in prepared:
+    for row,tariff,details,equipment,extras in prepared:
         for _ in range(row.quantity):
             title=tariff.title if tariff else ('Обслуживание фотобарабана' if row.equipment_type=='drum' else 'Обслуживание расходника' if row.equipment_type in ('ink','other') else 'Заправка')
             o=Order(client_id=c.id,created_by=u.id,category='cartridge',device=row.model,
@@ -81,9 +96,18 @@ def cartridge_intake(body:RefillBatch,db:Session=Depends(db_session),u=Depends(r
                 db.add(OrderLine(order_id=o.id,price_item_id=tariff.id if tariff else None,
                     title=title,qty=1,unit_price=row.price,unit_cost=tariff.cost if tariff else 0,line_kind=tariff.line_kind if tariff else ('labor' if title=='Заправка' else 'unclassified')))
                 db.flush()
+            for extra,item in extras:
+                db.add(OrderLine(order_id=o.id,price_item_id=item.id if item else None,
+                    title=item.title if item else extra.title,qty=extra.qty,unit_price=extra.price,
+                    unit_cost=item.cost if item else 0,line_kind=item.line_kind if item else extra.line_kind))
+            db.flush()
             event(db,u,'order.created','order',o.id,{'intake_kind':'refill','batch':batch})
+            if tariff and row.price is not None and row.price!=tariff.price:
+                event(db,u,'line.price_override','order',o.id,{'title':title,'catalog_price':tariff.price,'unit_price':row.price})
+            for extra,item in extras:
+                event(db,u,'line.added','order',o.id,{'title':item.title if item else extra.title,'qty':extra.qty,'unit_price':extra.price})
             doc=create_document(db,o,'intake',u)
-            result.append({'id':o.id,'number':order_number(o),'device':o.device,'service':title,'price':row.price,'document_id':doc.id})
+            result.append({'id':o.id,'number':order_number(o),'device':o.device,'service':title,'price':None if row.price is None else row.price+sum(x.qty*x.price for x,_ in extras),'known_price':(row.price or 0)+sum(x.qty*x.price for x,_ in extras),'document_id':doc.id})
     db.commit()
     return {'batch_id':batch,'client':client_dict(c),'orders':result}
 

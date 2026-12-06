@@ -7,7 +7,9 @@ def test_exact_phone_large_directory_and_reuse(env):
     with factory.begin() as db:
         db.add_all(Client(name=f'Контакт {i}',phone=f'7901{i:07d}',phone_key=f'7901{i:07d}') for i in range(20000))
         db.add(Client(name='Иван Петров',phone='8 (900) 123-45-67',phone_key='79001234567'))
-    assert ok(staff.get('/api/clients/phone-match?q=8900'))['complete'] is False
+    partial=ok(staff.get('/api/clients/phone-match?q=8900'))
+    assert partial['complete'] is False and any(x['name']=='Иван Петров' for x in partial['items'])
+    assert any(x['name']=='Иван Петров' for x in ok(staff.get('/api/clients/name-match?q=Пет%20Ив')))
     for value in ('89001234567','+7 (900) 123-45-67','9001234567'):
         m=ok(staff.get('/api/clients/phone-match',params={'q':value}))
         assert len(m['items'])==1 and not m['multiple'] and m['items'][0]['name']=='Иван Петров'

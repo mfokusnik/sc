@@ -26,6 +26,20 @@ def test_batch_refill_and_price_snapshot(env):
     assert '650,00 ₽' in printed.text
     assert buyer.get('/print/cartridges/'+batch['batch_id']).status_code==403
 
+def test_refill_price_override_and_extras(env):
+    from test_workflows import ok
+    make,_=env;a=make();e=make('engineer')
+    tariff=ok(a.post('/api/prices',json={'category':'cartridge','model':'HP 85A','title':'Заправка','price':65000,'cost':20000,'line_kind':'labor'}),201)
+    blade=ok(a.post('/api/prices',json={'category':'cartridge','title':'Ракель','price':10000,'cost':4000,'line_kind':'part'}),201)
+    batch=ok(e.post('/api/cartridge-intake',json={'name':'Клиент','phone':'89001234567','rows':[{'model':'HP 85A','quantity':2,'service_id':tariff['id'],'price':70000,'price_override':True,'extras':[{'price_item_id':blade['id'],'title':'Ракель','price':12000},{'title':'Чистка','price':5000,'line_kind':'labor'}]}]}),201)
+    assert len(batch['orders'])==2
+    for item in batch['orders']:
+        order=ok(e.get('/api/orders/'+str(item['id'])))
+        assert order['total']==87000 and item['price']==87000
+        assert {x['title']:x['unit_price'] for x in order['lines']}=={'Заправка':70000,'Ракель':12000,'Чистка':5000}
+        assert next(x for x in order['lines'] if x['title']=='Ракель')['price_item_id']==blade['id']
+    assert next(x for x in ok(a.get('/api/prices?category=cartridge')) if x['id']==tariff['id'])['price']==65000
+
 def test_showcase_roles_search_and_conflict(env):
     client,factory=env
     admin=client();eng=client('engineer');buyer=client('buyer')
