@@ -106,8 +106,16 @@ def test_private_photos_and_exact_text_matches(env):
     assert len(m['photo_ids'])==1 and m['detected'][0]['matches'][0]['id']==o['id']
     assert ok(admin.post(url+'/with-photos',data={'payload':json.dumps(body)},files=files),201)['id']==m['id']
     photo='/api/messages/photo/'+str(m['photo_ids'][0])
-    assert eng.get(photo).content==img()
+    assert eng.get(photo).content==files[0][1][1]
     assert buyer.get(photo).status_code==404
     assert ok(eng.get('/api/messages/'+str(aid),params={'shared':True}))['items'][0]['id']==m['id']
     bad={'body':'','request_key':str(uuid4())}
     assert admin.post(url+'/with-photos',data={'payload':json.dumps(bad)},files=[('photos',('fake.png',b'not an image','image/png'))]).status_code==422
+
+
+def test_identity_token_boundaries():
+    from app.chat_detection import candidates
+    assert list(candidates('Привет, глянь 5401.'))==['5401']
+    assert list(candidates('Заявка #0005401, S/N AB5401!'))==['0005401','AB5401']
+    assert list(candidates('https://sc.test/?order=5401 06.12.2026 +7 900 123-45-67 10:30'))==[]
+    assert list(candidates('5401 5401 AB5401 ab5401'))==['5401','AB5401']

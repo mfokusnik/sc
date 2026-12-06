@@ -7,13 +7,15 @@ from .domain import order_number
 from .personal_notes import resolve_ref
 
 # Skip URLs, dates/phone-like punctuation, and purely alphabetic words.
-TOKEN=re.compile(r'(?<![\w./:+-])#?[\w-]{3,64}(?![\w./:+-])',re.UNICODE)
+TOKEN=re.compile(r'(?<![\w./:+-])#?[\w-]{3,64}(?![\w/:+-]|\.\w)',re.UNICODE)
+NOISE=re.compile(r'https?://\S+|www\.\S+|(?<!\w)(?:\+?\d[\s()-]*){10,15}(?!\w)|\b\d{1,4}[./-]\d{1,2}[./-]\d{1,4}\b',re.IGNORECASE)
 def candidates(text):
     seen=set()
-    for match in TOKEN.finditer(text[:12000]):
+    for match in TOKEN.finditer(NOISE.sub(' ',text[:12000])):
         token=match.group().lstrip('#')
         if not any(c.isdigit() for c in token) or not token.strip('-'):continue
         if token.isdigit() and not re.fullmatch(r'[0-9]{3,9}',token):continue
+        if not any(c.isalpha() for c in token) and not token.isdigit():continue
         if token.casefold() in seen:continue
         seen.add(token.casefold());yield token
         if len(seen)>=8:return
