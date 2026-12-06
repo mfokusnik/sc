@@ -1,5 +1,4 @@
 """Cold-start regression: useful references with no invented business records."""
-from types import SimpleNamespace
 from fastapi.testclient import TestClient
 from sqlalchemy import select,delete,func
 from app.main import app
@@ -17,11 +16,12 @@ def test_starter_data_has_no_ambiguous_exact_tariffs_or_fake_prices():
             key=exact_model_key(alias)
             assert key not in keys or keys[key]==model,(alias,keys.get(key),model)
             keys[key]=model
-    for name in ('Brother DR-1075','Brother TN-1075','DR-2275','CF219A','CF232A','TK-5240','TK-5240C','Xerox 3140','Xerox 3100'):
+    for name in ('Brother DR-1075','Brother TN-1075','DR-2275','CF219A','CF232A','TK-5240','TK-5240C','Xerox 3140','Xerox 3100','Xerox 3119'):
         assert not any(exact_tariff_model(name,m,a) for c,m,t,p,a,k,e in ROWS if c=='cartridge'),name
     assert cartridge_suggestions('TN 1075')[0]['value']=='Brother TN-1075'
     assert cartridge_suggestions('DR-1075')[0]['value']=='Brother DR-1075'
     assert cartridge_suggestions('Canon 052H')[0]['value']=='Canon 052H'
+    assert {x['value'] for x in cartridge_suggestions('Xerox 3140')}=={'Xerox 108R00908','Xerox 108R00909'}
     assert all('DR-' not in row['value'] for row in cartridge_suggestions('TN1075'))
     for category in TYPES:
         assert WORKS[category] and PARTS[category] and PRESETS[category]
