@@ -55,7 +55,7 @@ def serialize(db,u,m):
     parent=db.get(DirectMessage,m.reply_to_id) if m.reply_to_id else None
     quote=None
     if parent and {parent.sender_id,parent.recipient_id}=={m.sender_id,m.recipient_id}:
-        quote={'id':parent.id,'sender_id':parent.sender_id,'excerpt':parent.body[:180] or 'Прикреплённые записи'}
+        quote={'id':parent.id,'sender_id':parent.sender_id,'excerpt':parent.body[:180] or 'Вложения'}
     return {'id':m.id,'sender_id':m.sender_id,'recipient_id':m.recipient_id,'body':m.body,
             'refs':[resolve_ref(db,u,r['kind'],r['id']) or {'kind':r['kind'],'id':r['id'],'unavailable':True,'label':'Объект недоступен'} for r in m.refs],
             'created_at':m.created_at,'read_at':m.read_at,'accepted_at':m.accepted_at,'reply':quote,
@@ -82,7 +82,7 @@ def people(db:Session=Depends(db_session),u=Depends(current)):
         last=last_rows.get(latest.get(x.id))
         result.append({'id':x.id,'name':x.name,'active':x.active,'unread':unread.get(x.id,0),
                        'last_id':last.id if last else 0,'last_at':last.created_at if last else None,
-                       'preview':(last.body[:120] or 'Прикреплённые записи') if last else '',
+                       'preview':(last.body[:120] or 'Вложения') if last else '',
                        'last_mine':bool(last and last.sender_id==u.id)})
     return sorted(result,key=lambda r:(not bool(r['unread']),-r['last_id'],not r['active'],r['name'].casefold(),r['id']))
 

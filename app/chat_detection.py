@@ -13,7 +13,7 @@ def candidates(text):
     for match in TOKEN.finditer(text[:12000]):
         token=match.group().lstrip('#')
         if not any(c.isdigit() for c in token) or not token.strip('-'):continue
-        if token.isdigit() and not 3<=len(token)<=9:continue
+        if token.isdigit() and not re.fullmatch(r'[0-9]{3,9}',token):continue
         if token.casefold() in seen:continue
         seen.add(token.casefold());yield token
         if len(seen)>=8:return
@@ -50,8 +50,8 @@ def visible_matches(db,user,groups,refs=()):
             attrs=o.attributes or {}
             reasons=[]
             if str(attrs.get('serial_number','')).casefold()==token:reasons.append('серийный номер')
-            if str(attrs.get('legacy_number','')).casefold()==token or (token.isdigit() and str(attrs.get('legacy_number',''))==str(int(token))):reasons.append('старый номер заявки')
-            if order_number(o).casefold()==token or token.isdigit() and int(token) in (o.id,o.sequence):reasons.append('номер заявки')
+            if str(attrs.get('legacy_number','')).casefold()==token or (re.fullmatch(r'[0-9]{3,9}',token) and str(attrs.get('legacy_number',''))==str(int(token))):reasons.append('старый номер заявки')
+            if order_number(o).casefold()==token or re.fullmatch(r'[0-9]{3,9}',token) and int(token) in (o.id,o.sequence):reasons.append('номер заявки')
             matches.append({**ref,'reason':', '.join(reasons) or 'точное совпадение при отправке'})
         if matches:result.append({'token':group['token'],'matches':matches,'more':group['more'],'ambiguous':len(group['ids'])>1 or group['more']})
     return result
