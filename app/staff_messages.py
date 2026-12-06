@@ -45,11 +45,16 @@ class MessageIn(Strict):
     body:str=Field(default='',max_length=12000)
     refs:list[Reference]=Field(default_factory=list,max_length=20)
     request_key:UUID
+    reply_to_id:int|None=Field(default=None,gt=0)
 
 def serialize(db,u,m):
+    parent=db.get(DirectMessage,m.reply_to_id) if m.reply_to_id else None
+    quote=None
+    if parent and {parent.sender_id,parent.recipient_id}=={m.sender_id,m.recipient_id}:
+        quote={'id':parent.id,'sender_id':parent.sender_id,'excerpt':parent.body[:180] or 'Прикреплённые записи'}
     return {'id':m.id,'sender_id':m.sender_id,'recipient_id':m.recipient_id,'body':m.body,
             'refs':[resolve_ref(db,u,r['kind'],r['id']) or {'kind':r['kind'],'id':r['id'],'unavailable':True,'label':'Объект недоступен'} for r in m.refs],
-            'created_at':m.created_at,'read_at':m.read_at}
+            'created_at':m.created_at,'read_at':m.read_at,'accepted_at':m.accepted_at,'reply':quote}
 
 def conversation(uid,peer):
     return or_(and_(DirectMessage.sender_id==uid,DirectMessage.recipient_id==peer),
@@ -59,17 +64,46 @@ def conversation(uid,peer):
 def people(db:Session=Depends(db_session),u=Depends(current)):
     unread=dict(db.execute(select(DirectMessage.sender_id,func.count(DirectMessage.id)).where(
         DirectMessage.recipient_id==u.id,DirectMessage.read_at.is_(None)).group_by(DirectMessage.sender_id)).all())
-    peers=set(db.scalars(select(DirectMessage.sender_id).where(DirectMessage.recipient_id==u.id).distinct()))
-    peers.update(db.scalars(select(DirectMessage.recipient_id).where(DirectMessage.sender_id==u.id).distinct()))
-    return [{'id':x.id,'name':x.name,'active':x.active,'unread':unread.get(x.id,0)} for x in
-            db.scalars(select(User).where(User.id!=u.id,or_(User.active==True,User.id.in_(peers))).order_by(User.name,User.id))]
+    from sqlalchemy import case
+    peer_key=case((DirectMessage.sender_id==u.id,DirectMessage.recipient_id),else_=DirectMessage.sender_id)
+    latest=dict(db.execute(select(peer_key,func.max(DirectMessage.id)).where(
+        or_(DirectMessage.sender_id==u.id,DirectMessage.recipient_id==u.id)).group_by(peer_key)).all())
+    last_rows={m.id:m for m in db.scalars(select(DirectMessage).where(DirectMessage.id.in_(latest.values())))} if latest else {}
+    result=[]
+    for x in db.scalars(select(User).where(User.id!=u.id,or_(User.active==True,User.id.in_(latest.keys())))):
+        last=last_rows.get(latest.get(x.id))
+        result.append({'id':x.id,'name':x.name,'active':x.active,'unread':unread.get(x.id,0),
+                       'last_id':last.id if last else 0,'last_at':last.created_at if last else None,
+                       'preview':(last.body[:120] or 'Прикреплённые записи') if last else '',
+                       'last_mine':bool(last and last.sender_id==u.id)})
+    return sorted(result,key=lambda r:(not bool(r['unread']),-r['last_id'],r['name'].casefold(),r['id']))
+
+def text_match(q,term):
+    return q.where(func.lower(DirectMessage.body).contains(term.strip().lower(),autoescape=True))
+
+@router.get('/api/messages/search')
+def search_messages(q:str='',before:int=0,db:Session=Depends(db_session),u=Depends(current)):
+    if not q.strip():return {'items':[],'next_before':None}
+    query=text_match(select(DirectMessage).where(or_(DirectMessage.sender_id==u.id,DirectMessage.recipient_id==u.id)),q[:200])
+    if before:query=query.where(DirectMessage.id<before)
+    rows=list(db.scalars(query.order_by(DirectMessage.id.desc()).limit(51)))
+    return {'items':[serialize(db,u,r) for r in rows[:50]],'next_before':rows[49].id if len(rows)>50 else None}
 
 @router.get('/api/messages/{peer}')
-def messages(peer:int,before:int=0,db:Session=Depends(db_session),u=Depends(current)):
+def messages(peer:int,before:int=0,q:str='',shared:bool=False,focus:int=0,db:Session=Depends(db_session),u=Depends(current)):
     get(db,User,peer)
-    q=select(DirectMessage).where(conversation(u.id,peer))
-    if before:q=q.where(DirectMessage.id<before)
-    rows=list(db.scalars(q.order_by(DirectMessage.id.desc()).limit(51)))
+    query=select(DirectMessage).where(conversation(u.id,peer))
+    if focus:
+        target=db.scalar(query.where(DirectMessage.id==focus))
+        if not target:raise HTTPException(404,'Сообщение не найдено')
+        earlier=list(db.scalars(query.where(DirectMessage.id<=focus).order_by(DirectMessage.id.desc()).limit(26)))
+        later=list(db.scalars(query.where(DirectMessage.id>focus).order_by(DirectMessage.id).limit(26)))
+        return {'items':[serialize(db,u,r) for r in [*reversed(earlier[:25]),*later[:25]]],
+                'next_before':earlier[24].id if len(earlier)>25 else None,'has_newer':len(later)>25}
+    if before:query=query.where(DirectMessage.id<before)
+    if q.strip():query=text_match(query,q[:200])
+    if shared:query=query.where(func.json_array_length(DirectMessage.refs)>0)
+    rows=list(db.scalars(query.order_by(DirectMessage.id.desc()).limit(51)))
     return {'items':[serialize(db,u,r) for r in reversed(rows[:50])],'next_before':rows[49].id if len(rows)>50 else None}
 
 @router.post('/api/messages/{peer}',status_code=201)
@@ -77,6 +111,8 @@ def send(peer:int,body:MessageIn,db:Session=Depends(db_session),u=Depends(curren
     target=get(db,User,peer)
     if target.id==u.id or not target.active:raise HTTPException(422,'Сотрудник недоступен')
     lock_owner(db,u)
+    if body.reply_to_id and not db.scalar(select(DirectMessage.id).where(conversation(u.id,peer),DirectMessage.id==body.reply_to_id)):
+        raise HTTPException(422,'Ответ возможен только на сообщение из этой переписки')
     refs=[];seen=set()
     for ref in body.refs:
         key=(ref.kind,ref.id)
@@ -88,9 +124,9 @@ def send(peer:int,body:MessageIn,db:Session=Depends(db_session),u=Depends(curren
     key=str(body.request_key)
     old=db.scalar(select(DirectMessage).where(DirectMessage.sender_id==u.id,DirectMessage.request_key==key))
     if old:
-        if (old.recipient_id,old.body,old.refs)!=(peer,text,refs):raise HTTPException(409,'Ключ отправки уже использован')
+        if (old.recipient_id,old.body,old.refs,old.reply_to_id)!=(peer,text,refs,body.reply_to_id):raise HTTPException(409,'Ключ отправки уже использован')
         return serialize(db,u,old)
-    m=DirectMessage(sender_id=u.id,recipient_id=peer,body=text,refs=refs,request_key=key)
+    m=DirectMessage(sender_id=u.id,recipient_id=peer,body=text,refs=refs,request_key=key,reply_to_id=body.reply_to_id)
     db.add(m);db.flush()
     # Do not copy the private text or reference labels into the audit log.
     event(db,u,'message.sent','message',m.id);db.commit()
@@ -104,3 +140,15 @@ def mark_read(peer:int,body:ReadIn,db:Session=Depends(db_session),u=Depends(curr
     db.execute(update(DirectMessage).where(DirectMessage.sender_id==peer,
         DirectMessage.recipient_id==u.id,DirectMessage.id<=body.through,DirectMessage.read_at.is_(None)).values(read_at=now()))
     db.commit();return {'ok':True}
+
+class AcceptIn(Strict):
+    accepted:bool=True
+
+@router.put('/api/messages/{peer}/{mid}/accept')
+def accept_message(peer:int,mid:int,body:AcceptIn,db:Session=Depends(db_session),u=Depends(current)):
+    # Only the recipient may acknowledge; acknowledgment is not repair completion.
+    m=db.scalar(select(DirectMessage).where(DirectMessage.id==mid,DirectMessage.sender_id==peer,DirectMessage.recipient_id==u.id))
+    if not m:raise HTTPException(404,'Сообщение не найдено')
+    m.accepted_at=(m.accepted_at or now()) if body.accepted else None
+    if body.accepted and not m.read_at:m.read_at=now()
+    db.commit();return serialize(db,u,m)

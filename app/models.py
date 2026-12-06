@@ -442,6 +442,8 @@ class DirectMessage(Base):
     request_key: Mapped[str] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
     read_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
+    reply_to_id: Mapped[int|None] = mapped_column(ForeignKey('direct_messages.id'),nullable=True)
+    accepted_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
     __table_args__=(UniqueConstraint('sender_id','request_key'),CheckConstraint('sender_id != recipient_id'),)
 
 class BackupSchedule(Base):

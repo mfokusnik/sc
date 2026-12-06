@@ -19,3 +19,22 @@ def test_private_message_and_shared_filters(env):
     assert eng.delete('/api/shared-journals/'+token).status_code==404
     ok(admin.delete('/api/shared-journals/'+token))
     assert eng.get('/api/shared-journals/'+token).status_code==404
+
+def test_reply_search_and_acknowledge_are_participant_scoped(env):
+    make,_=env;admin=make();eng=make('engineer');buyer=make('buyer')
+    aid=ok(admin.get('/api/me'))['user']['id'];uid=ok(eng.get('/api/me'))['user']['id'];bid=ok(buyer.get('/api/me'))['user']['id']
+    def send(client,peer,text,reply=None):
+        return client.post('/api/messages/'+str(peer),json={'body':text,'request_key':str(uuid4()),'reply_to_id':reply})
+    first=ok(send(admin,uid,'Проверить КАРТРИДЖ'),201)
+    assert send(buyer,uid,'Недоступная цитата',first['id']).status_code==422
+    answer=ok(send(eng,aid,'Проверю',first['id']),201)
+    assert answer['reply']['id']==first['id']
+    assert ok(admin.get('/api/messages/search',params={'q':'картридж'}))['items'][0]['id']==first['id']
+    assert not ok(buyer.get('/api/messages/search',params={'q':'картридж'}))['items']
+    assert buyer.get('/api/messages/'+str(aid),params={'focus':first['id']}).status_code==404
+    assert ok(eng.get('/api/messages/'+str(aid),params={'focus':first['id']}))['items'][0]['id']==first['id']
+    assert admin.put('/api/messages/'+str(uid)+'/'+str(first['id'])+'/accept',json={'accepted':True}).status_code==404
+    ack=ok(eng.put('/api/messages/'+str(aid)+'/'+str(first['id'])+'/accept',json={'accepted':True}))
+    assert ack['accepted_at'] and ack['read_at']
+    assert ok(admin.get('/api/messages/'+str(uid)))['items'][0]['accepted_at']
+    assert ok(admin.get('/api/messages/people'))[0]['id']==uid
