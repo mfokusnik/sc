@@ -10,7 +10,8 @@ from .db import db_session
 from .domain import CATEGORIES,org,order_number,warranty_until
 from .models import Order,Client,PriceItem,OrderLine
 from .schemas import Strict
-from .cartridge_models import model_candidate,search_key
+from .cartridge_models import model_candidate,search_key,exact_tariff_model
+from .starter_catalog import model_suggestions,cartridge_suggestions
 from .security import require
 from .local_assist import category_candidates
 from .search_index import device_key,postgres,similar_device
@@ -54,14 +55,19 @@ def cartridge_models(db,q):
         if safe_model(raw):
             value=model_candidate(raw)
             if value:counts[value]+=count
-    for model in db.scalars(select(PriceItem.model).where(PriceItem.category=='cartridge',PriceItem.active==True).limit(500)):
+    aliases=set()
+    for model,names in db.execute(select(PriceItem.model,PriceItem.aliases).where(PriceItem.category=='cartridge',PriceItem.active==True).limit(500)):
         if safe_model(model):
             value=model_candidate(model)
-            if value:counts.setdefault(value,0)
+            if value:
+                counts.setdefault(value,0)
+                if q and exact_tariff_model(q,model,names):aliases.add(value)
     query=search_key(q)
-    matches=[(v,n) for v,n in counts.items() if all(word in search_key(v) for word in query.split())]
+    matches=[(v,n) for v,n in counts.items() if v in aliases or all(word in search_key(v) for word in query.split())]
     matches.sort(key=lambda item:(not search_key(item[0]).startswith(query),-item[1],item[0].casefold()))
-    return [{'value':v,'uses':n} for v,n in matches[:8]]
+    result=[{'value':v,'uses':n} for v,n in matches[:8]]
+    # If an exact code has no historical or priced match, show a reference only.
+    return result or cartridge_suggestions(q)
 
 @router.get('/api/intake/models')
 def models(category:str,q:str=Query(default='',max_length=240),db:Session=Depends(db_session),u=Depends(require('intake'))):
@@ -99,7 +105,7 @@ def models(category:str,q:str=Query(default='',max_length=240),db:Session=Depend
             if re.findall(r'\d+',q)!=re.findall(r'\d+',value):continue
             seen.add(k);results.append({'value':value,'uses':count})
             if len(results)==8:break
-    return results
+    return results or model_suggestions(category,q)
 
 @router.get('/api/intake/phrases')
 def phrases(category:str,device:str=Query(default='',max_length=240),db:Session=Depends(db_session),u=Depends(require('intake'))):
