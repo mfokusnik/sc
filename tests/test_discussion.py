@@ -172,3 +172,17 @@ def test_unicode_comment_json_and_multipart_with_staff_avatar(env):
     assert edit['body']==text+' ✅'
     assert eng.post(path+'/text',json={**body,'request_key':uuid4().hex,'body':'bad\x00text'}).status_code==422
     assert len(ok(a.get(path))['items'])==2
+
+
+def test_discussion_unexpected_error_has_safe_diagnostic_code(env,monkeypatch,caplog):
+    import app.discussion as discussion_module
+    make,_=env;a=make()
+    o=intake(a)['order'];path=f"/api/orders/{o['id']}/discussion"
+    def fail(*args,**kwargs):
+        raise RuntimeError('private message must not be logged')
+    monkeypatch.setattr(discussion_module,'create_comment',fail)
+    response=a.post(path+'/text',json={'body':'private message must not be logged','request_key':uuid4().hex})
+    assert response.status_code==500
+    code=response.json()['detail'].split('Код: ')[1]
+    assert len(code)==10 and code in caplog.text
+    assert 'RuntimeError' in caplog.text and 'private message must not be logged' not in caplog.text

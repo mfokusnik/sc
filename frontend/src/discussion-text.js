@@ -1,5 +1,5 @@
 // Preserve visible Unicode and Markdown; remove NUL and malformed surrogate halves only.
-export function discussionText(value){return String(value??'').replace(/\u0000/g,'').toWellFormed()}
+export function discussionText(value){const s=String(value??'').replace(/\u0000/g,'');return typeof s.toWellFormed==='function'?s.toWellFormed():s.replace(/[\ud800-\udfff]/gu,'�')}
 export function activeMention(value,pos,refs=[],part=false){
  const left=value.slice(0,pos),m=left.match(/(?:^|\s)([@#])([^@#\n]{0,80})$/u);
  if(!m||part&&m[1]==='#')return null;

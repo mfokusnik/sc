@@ -98,8 +98,8 @@ export function Discussion({orderId,partId,active,initialFocus,onDraftChange}){
  const refresh=async row=>{if(row)O(old=>old.map(x=>x.id===row.id?row:x));await Promise.all([qc.invalidateQueries({queryKey:['discussion',orderId]}),qc.invalidateQueries({queryKey:['inbox']}),qc.invalidateQueries({queryKey:['order',orderId]})])};
  const reset=()=>{SE('');SP(false);B('');R([]);P([]);RP(null);E(null);S(null);requestKey.current=token()};
  const switchDraft=async()=>!dirty||await confirmDialog({title:'Черновик комментария',message:'Заменить текущий несохранённый текст?',confirmLabel:'Заменить',color:'orange'});
- const startReply=async row=>{if(editing&&!await switchDraft())return;if(editing)reset();RP(row);composer.current?.scrollIntoView({block:'nearest'});editor.current?.focus()};
- const startEdit=async row=>{if(!await switchDraft())return;reset();B(row.body);R(row.refs);E(row);composer.current?.scrollIntoView({block:'nearest'});editor.current?.focus()};
+ const startReply=async row=>{if(busy||photoBusy)return;if(editing&&!await switchDraft())return;if(editing)reset();RP(row);composer.current?.scrollIntoView({block:'nearest'});editor.current?.focus()};
+ const startEdit=async row=>{if(busy||photoBusy)return;if(!await switchDraft())return;reset();B(row.body);R(row.refs);E(row);composer.current?.scrollIntoView({block:'nearest'});editor.current?.focus()};
  const detect=(value,pos)=>{S(activeMention(value,pos,refs,!!partId));CH(0)};
  const change=value=>{SE('');const clean=discussionText(value);B(clean);detect(clean,Math.min(editor.current?.selectionStart??clean.length,clean.length))};
  const replaceSelection=(before,after='',fallback='')=>{
@@ -130,7 +130,7 @@ export function Discussion({orderId,partId,active,initialFocus,onDraftChange}){
   try{
    if(editing)row=await call('/'+editing.id,'PATCH',{version:editing.version,body:text,refs:selected});
    else {const payload={body:text,refs:selected,reply_to_id:reply?.id||null,request_key:requestKey.current};if(!photos.length)row=await call('/text','POST',payload);else{const fd=new FormData();fd.append('payload',JSON.stringify(payload));photos.forEach(file=>fd.append('photos',file));row=await call('','POST',fd)}}
-  }catch(e){SE((e.message||'Не удалось отправить')+(e.status?' · HTTP '+e.status:'')+'. Черновик сохранён для повторной попытки.');throw e}
+  }catch(e){SE((e.message||'Не удалось отправить')+(e.status?' · HTTP '+e.status:'')+'. Текст и вложения остались в редакторе. Повторная отправка не создаст дубль.');throw e}
   reset();Query('');pendingFocus.current=row.id;F(row.id);await refresh(row);
  });
  const pin=row=>run(async()=>refresh(await call('/'+row.id+'/pin','PATCH',{version:row.version,pinned:!row.pinned})));
@@ -144,7 +144,7 @@ export function Discussion({orderId,partId,active,initialFocus,onDraftChange}){
  useScopedEscape(!!link,'discussion-link-dialog',()=>Link(''));
  const movePhoto=delta=>G(g=>g&&({...g,index:(g.index+delta+g.ids.length)%g.ids.length}));
  useEffect(()=>{if(!gallery)return;const handler=e=>{if(e.key==='ArrowLeft')movePhoto(-1);if(e.key==='ArrowRight')movePhoto(1)};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)},[!!gallery]);
- const keyDown=e=>{if(suggest&&matches.length&&['ArrowDown','ArrowUp','Enter'].includes(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){e.preventDefault();if(e.key==='Enter')pick(matches[Math.min(choice,matches.length-1)]);else CH(v=>(v+(e.key==='ArrowDown'?1:-1)+matches.length)%matches.length);return}if(e.key==='Escape'&&suggest){e.stopPropagation();S(null)}if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();submit()}};
+ const keyDown=e=>{if(e.nativeEvent?.isComposing)return;if(suggest&&matches.length&&['ArrowDown','ArrowUp','Enter'].includes(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){e.preventDefault();if(e.key==='Enter')pick(matches[Math.min(choice,matches.length-1)]);else CH(v=>(v+(e.key==='ArrowDown'?1:-1)+matches.length)%matches.length);return}if(e.key==='Escape'&&suggest){e.stopPropagation();S(null)}if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();submit()}};
  return <Stack className="discussion" gap="md">
   <Group justify="space-between"><Box><Title order={4}>{partId?'Обсуждение закупки':'Обсуждение заявки'}</Title><Text size="xs" c="dimmed">Внутренние сообщения сотрудников · не печатаются для клиента</Text></Box><Group gap={5}>{q.data?.unread>0&&<Button size="xs" variant="light" disabled={busy||!!term} onClick={read}>Прочитать ({q.data.unread})</Button>}{q.data&&<Button size="xs" variant="default" disabled={busy} onClick={subscription}>{q.data.subscribed?'Отписаться':'Подписаться'}</Button>}</Group></Group>
   <TextInput aria-label="Поиск по обсуждению" placeholder="Поиск по сообщениям" value={query} onChange={e=>Query(e.currentTarget.value)} />
@@ -161,7 +161,7 @@ export function Discussion({orderId,partId,active,initialFocus,onDraftChange}){
     {!!refs.length&&<Group gap={5}>{refs.filter(r=>body.includes(labelRef(r))).map(r=><ReferenceChip key={refKey(r)} r={r} remove={()=>{R(old=>old.filter(x=>refKey(x)!==refKey(r)));B(old=>old.replace(labelRef(r),r.label))}}/>)}</Group>}
     {photoBusy&&<Group gap={5}><Loader size="xs"/><Text size="xs" c="dimmed">Подготовка фотографий…</Text></Group>}{!!photos.length&&<Group gap="xs">{photos.map((file,i)=><PhotoPreview key={i+':'+file.name+':'+file.lastModified} file={file} remove={()=>{if(!photoBusy&&!busy)P(old=>old.filter((_,j)=>j!==i))}}/>)}</Group>}
     {editing?.photo_ids.length>0&&<Text size="xs" c="dimmed">При редактировании исходные фотографии сохраняются. Новые фото можно отправить ответом.</Text>}
-    {sendError&&<Alert color="red" title="Сообщение не отправлено" withCloseButton onClose={()=>SE('')}>{sendError}</Alert>}
+    {sendError&&<Alert color="red" title="Не удалось подтвердить сохранение" withCloseButton onClose={()=>SE('')}>{sendError}</Alert>}
     <Group justify="space-between"><Text size="xs" c={storageError?'orange':'dimmed'}>{storageError?'Черновик не сохранён в браузере':dirty&&saved?'Черновик сохранён на этом устройстве':'Ctrl+Enter · до 5 фото'}</Text><Group gap="xs">{dirty&&<Button variant="subtle" color="gray" disabled={busy} size="xs" onClick={async()=>{if(await confirmDialog('Очистить черновик комментария?'))reset()}}>Отмена</Button>}<Button leftSection={<IconSend size={16}/>} onClick={submit} loading={busy} disabled={!ready||photoBusy||!body.trim()&&!photos.length&&!editing?.photo_ids.length}>{editing?'Сохранить':'Отправить'}</Button></Group></Group>
    </Stack>
   </Paper>

@@ -1,12 +1,18 @@
 """Internal order discussion. Independent revisions do not conflict with repair forms."""
 import io
+import logging
 import re
+import secrets
+import traceback
 from typing import Literal
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 from pydantic import Field, ValidationError, field_validator
 from sqlalchemy import select, func, update, delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 from PIL import Image, UnidentifiedImageError
 from .db import db_session
 from .models import Attachment, Order, OrderComment, PriceItem, StaffNotification, User, now, PartRequest, DiscussionSubscription, CommentReaction, StaffProfile
@@ -16,7 +22,22 @@ from .collaboration import accessible
 from fastapi.responses import Response
 from .domain import get, check_version, event
 
-router=APIRouter()
+class DiscussionRoute(APIRoute):
+    def get_route_handler(self):
+        handle=super().get_route_handler()
+        async def guarded(request):
+            try:return await handle(request)
+            except (HTTPException,RequestValidationError,IntegrityError,StaleDataError):raise
+            except Exception as exc:
+                # Trace locations and class only: SQL exceptions can include
+                # private message bodies in their string representations.
+                code=secrets.token_hex(5)
+                frames=' > '.join(f'{frame.name}:{frame.lineno}' for frame in traceback.extract_tb(exc.__traceback__)[-8:])
+                logging.getLogger('uvicorn.error').error('SC discussion failure %s %s %s %s',code,self.path,type(exc).__name__,frames)
+                raise HTTPException(500,f'Ошибка обсуждения на сервере. Код: {code}') from None
+        return guarded
+
+router=APIRouter(route_class=DiscussionRoute)
 MAX_PHOTOS=5
 MAX_IMAGE=10*1024*1024
 MAX_TOTAL=30*1024*1024
