@@ -13,6 +13,7 @@ def test_new_database_and_restart_preserve_settings(tmp_path,monkeypatch):
         row=session.get(models.Organization,1)
         assert row.name=='ООО «Меркурий»'
         assert row.brand_name=='Альфа-М' and row.brand_icon.startswith(b'\x89PNG')
+        assert row.accent=='#FF9D32'
         assert row.inn=='5404362809'
         assert row.ogrn=='1085404015729'
         assert row.timezone=='Asia/Novosibirsk'

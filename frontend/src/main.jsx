@@ -11,8 +11,9 @@ import {App} from './workspace.jsx';
 import {isCompactPath} from './mobile-model.js';
 import {ConfirmHost} from './dialogs.jsx';
 import {ApiError,api,setBusinessTimezone} from './api.js';
+import {palette} from './brand-theme.js';
 const queryClient=new QueryClient({queryCache:new QueryCache({onError:(error,query)=>{if(error.status===401&&query.queryKey[0]!=='session'){queryClient.removeQueries({predicate:q=>q.queryKey[0]!=='session'});queryClient.setQueryData(['session'],null)}}}),defaultOptions:{queries:{retry:(n,e)=>!(e instanceof ApiError&&e.status<500)&&n<1,staleTime:10000,refetchOnWindowFocus:true},mutations:{retry:false}}});
-const makeTheme=primaryColor=>createTheme({primaryColor,primaryShade:{light:8,dark:5},defaultRadius:'sm',fontSizes:{xs:'12px',sm:'13px',md:'14px',lg:'16px',xl:'20px'},fontFamily:'system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif',components:{Tooltip:{defaultProps:{withinPortal:true,zIndex:3000,openDelay:200,closeDelay:80,events:{hover:true,focus:true,touch:false}}},Button:{defaultProps:{size:'sm'}},TextInput:{defaultProps:{size:'sm'}},Select:{defaultProps:{size:'sm'}},Textarea:{defaultProps:{size:'sm'}},Paper:{defaultProps:{radius:'md'}}}});
+const makeTheme=accent=>createTheme({colors:{brand:palette(accent)},primaryColor:'brand',primaryShade:{light:8,dark:8},defaultRadius:'sm',fontSizes:{xs:'12px',sm:'13px',md:'14px',lg:'16px',xl:'20px'},fontFamily:'system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif',components:{Tooltip:{defaultProps:{withinPortal:true,zIndex:3000,openDelay:200,closeDelay:80,events:{hover:true,focus:true,touch:false}}},Button:{defaultProps:{size:'sm'}},TextInput:{defaultProps:{size:'sm'}},Select:{defaultProps:{size:'sm'}},Textarea:{defaultProps:{size:'sm'}},Paper:{defaultProps:{radius:'md'}}}});
 function BrandedApp(){
  const {data:brand}=useQuery({queryKey:['branding'],queryFn:()=>api('/branding')});
  const color=brand?.accent||'teal';

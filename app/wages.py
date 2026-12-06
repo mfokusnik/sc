@@ -106,7 +106,7 @@ def detail(db,employee,offset):
 
 @router.get('/api/wages')
 def staff(db:Session=Depends(db_session),u=Depends(require('wages'))):
-    employees=[e for e in db.scalars(select(User).order_by(User.name)) if 'engineer' in e.roles or e.commission_percent is not None or db.scalar(select(WageEntry.id).where(WageEntry.user_id==e.id).limit(1))]
+    employees=[e for e in db.scalars(select(User).order_by(User.name)) if e.active or 'engineer' in e.roles or e.commission_percent is not None or db.scalar(select(WageEntry.id).where(WageEntry.user_id==e.id).limit(1))]
     return {'accounts':[account(db,e) for e in employees],
         'requests':[request_dict(r) for r in db.scalars(select(WageRequest).where(WageRequest.state=='pending').order_by(WageRequest.id))]}
 
@@ -132,7 +132,6 @@ class RequestIn(Strict):
 @router.post('/api/wages/requests',status_code=201)
 def request_money(body:RequestIn,db:Session=Depends(db_session),u=Depends(require('own_wages'))):
     lock_user(db,u.id)
-    if body.amount>balance(db,u.id):raise HTTPException(422,'Запрошенная сумма превышает текущий баланс')
     existing=db.scalar(select(WageRequest).where(WageRequest.user_id==u.id,WageRequest.state=='pending').limit(1))
     if existing:raise HTTPException(409,'Уже есть запрос на выплату')
     r=WageRequest(user_id=u.id,amount=body.amount,note=body.note)
@@ -151,11 +150,12 @@ def payout(uid:int,body:PayoutIn,db:Session=Depends(db_session),u=Depends(requir
         return entry_dict(old)
     req=get(db,WageRequest,body.request_id) if body.request_id else None
     if req and (req.user_id!=uid or req.state!='pending'):raise HTTPException(409,'Запрос уже обработан')
-    if body.amount>balance(db,uid):raise HTTPException(422,'Сумма превышает доступный баланс')
+    # Real cash disbursement may exceed accrued wages; negative balance is an advance.
+    before=balance(db,uid)
     e=WageEntry(user_id=uid,actor_id=u.id,kind='payout',amount=-body.amount,note=body.note,request_key=str(body.request_key))
     db.add(e);db.flush()
     if req:req.state='paid' if body.amount>=req.amount else 'partial';req.decided_at=now();req.decided_by=u.id;req.entry_id=e.id
-    event(db,u,'wage.paid','wage',uid,{'entry_id':e.id});db.commit();return entry_dict(e)
+    event(db,u,'wage.paid','wage',uid,{'entry_id':e.id,'amount':body.amount,'balance_before':before,'balance_after':before-body.amount});db.commit();return entry_dict(e)
 
 @router.post('/api/wages/requests/{rid}/dismiss')
 def dismiss(rid:int,db:Session=Depends(db_session),u=Depends(require('wages'))):

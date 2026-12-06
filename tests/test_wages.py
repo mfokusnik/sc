@@ -67,3 +67,28 @@ def test_outsource_daily_and_old_unclassified(env):
     assert sum(r['difference'] for r in report['rows'])==100000
     detail=ok(admin.get('/api/daily-report/'+str(report['end'])))
     assert any(r.get('order_id')==o['id'] and r['kind']=='Оплата аутсорса' for r in detail['items'])
+
+
+def test_advance_payout_negative_balance_and_cash_report(env):
+    make,factory=env;admin=make();eng=make('engineer')
+    uid=ok(eng.get('/api/me'))['user']['id'];path=f'/api/wages/staff/{uid}'
+    req=ok(eng.post('/api/wages/requests',json={'amount':50000,'note':'Аванс'}),201)
+    assert ok(eng.get('/api/wages/mine/balance'))['balance']==0
+    body={'amount':50000,'request_key':str(uuid4()),'request_id':req['id']}
+    assert eng.post(path+'/payout',json=body).status_code==403
+    entry=ok(admin.post(path+'/payout',json=body),201)
+    assert entry['amount']==-50000
+    assert ok(admin.post(path+'/payout',json=body),201)['id']==entry['id']
+    assert ok(eng.get('/api/wages/mine/balance'))['balance']==-50000
+    from app.domain import business_date
+    with factory() as db:today=business_date(db)
+    report=ok(admin.get('/api/daily-report',params={'start':today,'end':today}))
+    assert report['rows'][0]['payouts']==50000
+    ok(admin.put(path+'/rate',json={'percent':50}))
+    o=ok(eng.post('/api/orders',json={'name':'Клиент','phone':'89001234567','category':'pc','device':'ПК','issue':'Ремонт'}),201)['order']
+    url='/api/orders/'+str(o['id'])
+    o=ok(eng.patch(url,json={'version':o['version'],'assignee_id':uid}))
+    o=ok(eng.post(url+'/lines',json={'version':o['version'],'title':'Ремонт','line_kind':'labor','unit_price':160000}),201)
+    o=ok(eng.patch(url,json={'version':o['version'],'status':'ready'}))
+    o=ok(eng.patch(url+'/payment',json={'version':o['version'],'paid':True,'issue':True}))
+    assert ok(eng.get('/api/wages/mine/balance'))['balance']==30000

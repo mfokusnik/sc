@@ -53,3 +53,11 @@ def test_brand_name_is_separate_from_legal_name(env):
     settings['brand_name']=''
     assert admin.put('/api/settings',json=settings).status_code==200
     assert public.get('/api/branding').json()['name']=='ООО «Меркурий»'
+
+
+def test_custom_brand_color(env):
+    make,_=env;admin=make();settings=admin.get('/api/settings').json()
+    assert admin.put('/api/settings',json={**settings,'accent':'#FF9D32'}).status_code==200
+    assert TestClient(app).get('/api/branding').json()['accent']=='#FF9D32'
+    for invalid in ('#123','#GGGGGG','red;display:none','url(x)'):
+        assert admin.put('/api/settings',json={**settings,'accent':invalid}).status_code==422

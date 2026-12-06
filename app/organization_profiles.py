@@ -15,6 +15,7 @@ def initial_organization():
     return {
         'name':'ООО «Меркурий»',
         'brand_name':ALFA_NAME,
+        'accent':'#FF9D32',
         'brand_icon':alfa_icon(),
         'inn':'5404362809',
         'ogrn':'1085404015729',

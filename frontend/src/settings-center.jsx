@@ -4,7 +4,7 @@ import {IconSearch,IconChevronRight} from '@tabler/icons-react';
 import {Heading} from './shared.jsx';
 export const descriptions={
  'device-library':'Готовые каталоги моделей, характеристики и включение модуля',
- settings:'Название, оформление, реквизиты, часовой пояс, условия приёма',
+ settings:'Логотип, фирменная палитра, реквизиты, часовой пояс, условия приёма',
  'intake-settings':'Поля, диагностика, частые неисправности, комплектация и места хранения',
  'print-templates':'Бланки A4 и A5, размеры шрифтов, порядок полей и предпросмотр',
  'status-settings':'Названия этапов, назначение и количество заявок',
