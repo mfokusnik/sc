@@ -10,7 +10,7 @@ import './styles.css';
 import {App} from './workspace.jsx';
 import {isCompactPath} from './mobile-model.js';
 import {ConfirmHost} from './dialogs.jsx';
-import {ApiError,api,setBusinessTimezone} from './api.js';
+import {api,setBusinessTimezone} from './api.js';
 import {palette} from './brand-theme.js';
 import {RecoveryBoundary} from './recovery-boundary.jsx';
 import {shouldRetryRead,retryDelay} from './recovery-model.js';
