@@ -6,6 +6,7 @@ export const descriptions={
  'device-library':'Готовые каталоги моделей, характеристики и включение модуля',
  settings:'Название, оформление, реквизиты, часовой пояс, условия приёма',
  'intake-settings':'Поля, диагностика, частые неисправности, комплектация и места хранения',
+ 'print-templates':'Бланки A4 и A5, размеры шрифтов, порядок полей и предпросмотр',
  'status-settings':'Названия этапов, назначение и количество заявок',
  'journal-layout':'Видимые колонки, порядок и дополнительные поля журнала',
  operations:'Нумерация, годовой архив, повторные звонки и контроль сроков',
@@ -22,8 +23,8 @@ export const descriptions={
  'staff-access':'Логины, пароли и восстановление доступа инженеров'
 };
 const sections={
- administration:[['Рабочие процессы',['intake-settings','status-settings','journal-layout','operations']],['Услуги и расчёты',['prices','rules','wage-policy']],['Организация и доступ',['settings','users','mail']],['Данные',['device-library','import','backup']]],
- management:[['Рабочие процессы',['intake-settings','status-settings','journal-layout']],['Результаты работы',['reports','daily-report']],['Сотрудники',['wages','staff-access','wage-policy']],['Прайс и коммерция',['prices','rules']]]
+ administration:[['Рабочие процессы',['intake-settings','print-templates','status-settings','journal-layout','operations']],['Услуги и расчёты',['prices','rules','wage-policy']],['Организация и доступ',['settings','users','mail']],['Данные',['device-library','import','backup']]],
+ management:[['Рабочие процессы',['intake-settings','print-templates','status-settings','journal-layout']],['Результаты работы',['reports','daily-report']],['Сотрудники',['wages','staff-access','wage-policy']],['Прайс и коммерция',['prices','rules']]]
 };
 export function SettingsCenter({kind,allowed,items,go}){
  const [search,S]=useState('');const q=search.trim().toLocaleLowerCase();

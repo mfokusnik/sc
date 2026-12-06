@@ -10,6 +10,7 @@ import {ClientFields} from './client-intake.jsx';
 import {SaleEditor} from './sales.jsx';
 import {BookmarkToggle} from './personal-desk.jsx';
 import {DeviceLibraryCard} from './device-library.jsx';
+import {PrintButton,PrintTemplateSelect} from './print-templates.jsx';
 import {ExtraIntakeFields,fieldDefaults,intakePolicy,equipmentOptions,retainFieldValues} from './intake-settings.jsx';
 
 const cleanModel=v=>v.trim().replace(/\s+/g,' ').replace(/[ ,.;]+$/g,'');
@@ -40,7 +41,7 @@ export function CartridgeIntake({meta={},initialClient,dirty,openOrder,preferenc
  const fields=intakePolicy(meta,'cartridge').fields;
  const first=useRef(null);const observe=kind=>{if(!first.current&&!initialClient){first.current=kind;track('intake',kind)}};
  const [name,N]=useState(initialClient?.name||''),[phone,P]=useState(initialClient?.phone||''),[selected,S]=useState(initialClient||null);
- const [rows,R]=useState([newRow(1,fields)]),[receipt,RE]=useState(null);const serial=useRef(1),action=useAction();
+ const [rows,R]=useState([newRow(1,fields)]),[receipt,RE]=useState(null),[printTemplate,PT]=useState('');const serial=useRef(1),action=useAction();
  const mark=()=>{dirty.current=true};
  useEffect(()=>()=>{dirty.current=false},[dirty]);
  const change=(id,patch)=>{mark();R(old=>old.map(r=>r.id===id?{...r,...patch}:r))};
@@ -48,7 +49,7 @@ export function CartridgeIntake({meta={},initialClient,dirty,openOrder,preferenc
  let total=0,unknown=0,validPrices=true;
  for(const r of rows){try{if(!r.price.trim())unknown++;else total+=cents(r.price)*(Number.isInteger(r.quantity)?r.quantity:0)}catch{validPrices=false}}
  const save=e=>{e.preventDefault();action.run(()=>api('/cartridge-intake','POST',{client_id:selected?.id??null,name,phone,rows:rows.map(r=>({model:cleanModel(r.model),equipment_type:r.equipment_type,quantity:r.quantity,service_id:r.service_id,price:r.price.trim()?cents(r.price):null,note:r.note,extra_fields:r.extra_fields}))}),r=>{dirty.current=false;RE(r)})};
- if(receipt)return <Stack gap="md"><Heading title="Картриджи приняты" sub={receipt.client.name}/><Button component="a" href={'/print/cartridges/'+receipt.batch_id+'?auto=1'} target="_blank" rel="noopener" leftSection={<IconPrinter size={18}/>}>Печать квитанций</Button><Paper withBorder>{receipt.orders.map(o=><Group key={o.id} className="directory-row" wrap="wrap" justify="space-between"><Box><Anchor component="button" onClick={()=>openOrder(o.id)}>#{o.number||number(o.id)} · {o.device}</Anchor><Text c="dimmed" size="xs">{o.service}</Text></Box><Group gap={5}><Text fw={600}>{o.price===null?'Уточняется':rub(o.price)}</Text><BookmarkToggle orderId={o.id}/></Group></Group>)}</Paper><Button variant="light" onClick={()=>{first.current=null;RE(null);N('');P('');S(null);R([newRow(++serial.current,fields)]);dirty.current=false}}>Следующий приём</Button></Stack>;
+ if(receipt)return <Stack gap="md"><Heading title="Картриджи приняты" sub={receipt.client.name}/><PrintButton path={'/print/cartridges/'+receipt.batch_id} preferred={printTemplate} label="Печать квитанций" variant="filled"/><Paper withBorder>{receipt.orders.map(o=><Group key={o.id} className="directory-row" wrap="wrap" justify="space-between"><Box><Anchor component="button" onClick={()=>openOrder(o.id)}>#{o.number||number(o.id)} · {o.device}</Anchor><Text c="dimmed" size="xs">{o.service}</Text></Box><Group gap={5}><Text fw={600}>{o.price===null?'Уточняется':rub(o.price)}</Text><BookmarkToggle orderId={o.id}/></Group></Group>)}</Paper><Button variant="light" onClick={()=>{first.current=null;RE(null);N('');P('');S(null);R([newRow(++serial.current,fields)]);dirty.current=false}}>Следующий приём</Button></Stack>;
  const clientSection=<Paper key="client" withBorder p="md" onChangeCapture={()=>observe("client")}><Stack gap="xs"><ClientFields autofocus={preferences.intake_first!=='device'} allowSelectedWithoutContact name={name} phone={phone} selected={selected} onValues={(v,c)=>{mark();S(c);N(v.name);P(v.phone)}} onSelect={c=>{mark();S(c);N(c.name);P(c.phone)}}/></Stack></Paper>;
  const deviceSection=<Stack key="device" gap="xs" onChangeCapture={()=>observe("device")}><Text size="sm" c="dimmed">Для одинаковых моделей измените количество, для разных добавьте строку. На каждый картридж будет отдельная заявка.</Text>
   <Stack gap="xs">{rows.map((r,i)=><RefillRow key={r.id} autofocus={i===0&&preferences.intake_first==='device'} row={r} meta={meta} change={patch=>change(r.id,patch)} removable={rows.length>1} remove={()=>{mark();R(old=>old.filter(x=>x.id!==r.id))}}/>)}</Stack>
@@ -56,7 +57,7 @@ export function CartridgeIntake({meta={},initialClient,dirty,openOrder,preferenc
  return <form className="refill-form" onSubmit={save}><Stack gap="md">
   <Heading title="Приём на заправку"/>
   {(preferences.intake_first==="device")?[deviceSection,clientSection]:[clientSection,deviceSection]}
-  <Group className="refill-footer" justify="space-between" align="center"><Box><Text size="xs" c="dimmed">{units} шт.</Text><Text fw={700} size="lg">{!validPrices?'—':unknown===rows.length?'Сумма уточняется':rub(total)}{validPrices&&unknown>0&&unknown<rows.length&&<Text span size="xs" c="dimmed"> + уточняется</Text>}</Text></Box><Button type="submit" loading={action.busy} disabled={!validPrices||units<1||units>20||rows.some(r=>r.lookupPending||!cleanModel(r.model)||!Number.isInteger(r.quantity)||r.quantity<1)} leftSection={<IconCheck size={18}/>}>Принять картриджи</Button></Group>
+  <PrintTemplateSelect value={printTemplate} onChange={PT}/><Group className="refill-footer" justify="space-between" align="center"><Box><Text size="xs" c="dimmed">{units} шт.</Text><Text fw={700} size="lg">{!validPrices?'—':unknown===rows.length?'Сумма уточняется':rub(total)}{validPrices&&unknown>0&&unknown<rows.length&&<Text span size="xs" c="dimmed"> + уточняется</Text>}</Text></Box><Button type="submit" loading={action.busy} disabled={!validPrices||units<1||units>20||rows.some(r=>r.lookupPending||!cleanModel(r.model)||!Number.isInteger(r.quantity)||r.quantity<1)} leftSection={<IconCheck size={18}/>}>Принять картриджи</Button></Group>
  </Stack></form>
 }
 

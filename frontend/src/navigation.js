@@ -1,12 +1,13 @@
 // Stable route keys, permission-driven primary and secondary navigation.
 export const workRoutes=['overview','orders','clients','showcase','sales','parts','my-wages','messages'];
-export const adminRoutes=['settings','device-library','intake-settings','status-settings','journal-layout','operations','prices','rules','wage-policy','users','mail','import','backup'];
-export const managerRoutes=['reports','daily-report','wages','staff-access','prices','rules','wage-policy','intake-settings','status-settings','journal-layout'];
-export const routePermission={messages:null,overview:'orders',orders:'orders',mine:'orders',accepted:'orders',clients:'orders',showcase:'orders',sales:'orders',parts:null,'my-wages':'own_wages',reports:'reports','daily-report':'reports',wages:'wages','staff-access':'wages',prices:'pricing',rules:'pricing','wage-policy':'wages',settings:'settings','device-library':'settings','intake-settings':'settings','status-settings':'settings','journal-layout':'forms',operations:'settings',users:'users',mail:'settings',import:'settings',backup:'settings',intake:'intake',cartridges:'intake',order:'orders',client:'orders',scan:'orders',guide:null,'mobile-home':null};
+export const adminRoutes=['settings','device-library','intake-settings','print-templates','status-settings','journal-layout','operations','prices','rules','wage-policy','users','mail','import','backup'];
+export const managerRoutes=['reports','daily-report','wages','staff-access','prices','rules','wage-policy','intake-settings','print-templates','status-settings','journal-layout'];
+export const routePermission={messages:null,overview:'orders',orders:'orders',mine:'orders',accepted:'orders',clients:'orders',showcase:'orders',sales:'orders',parts:null,'my-wages':'own_wages',reports:'reports','daily-report':'reports',wages:'wages','staff-access':'wages',prices:'pricing',rules:'pricing','wage-policy':'wages',settings:'settings','device-library':'settings','intake-settings':'settings','print-templates':'forms','status-settings':'settings','journal-layout':'forms',operations:'settings',users:'users',mail:'settings',import:'settings',backup:'settings',intake:'intake',cartridges:'intake',order:'orders',client:'orders',scan:'orders',guide:null,'mobile-home':null};
 export function mayOpen(page,has){
  if(page==='administration')return has('settings');
  if(page==='management')return managerRoutes.some(p=>mayOpen(p,has));
  if(!Object.hasOwn(routePermission,page))return false;
+ if(page==='print-templates')return has('settings')||has('forms');
  if(page==='intake-settings'||page==='status-settings'||page==='journal-layout')return has('settings')||has('forms');
  if(page==='parts')return has('orders')||has('buy');
  return !routePermission[page]||has(routePermission[page]);
