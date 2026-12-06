@@ -1,14 +1,12 @@
 """Organization defaults for the order journal, independent from personal overrides."""
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
-from sqlalchemy import update
 from sqlalchemy.orm import Session
 from .db import db_session
-from .models import Organization
 from .domain import org, event
 from .schemas import Strict
 from .security import require
-from .intake_config import public_policy
+from .domain import CATEGORIES
 
 router=APIRouter(prefix='/api/journal-layout')
 BASE={'id':'Номер','device':'Оборудование / неисправность','client.name':'Клиент','status':'Статус','total':'Сумма','created_at':'Принято'}
@@ -16,10 +14,10 @@ OPTIONAL={'assignee_name':'Ответственный','category':'Катего�
 REQUIRED={'id','device','status'}
 
 def catalog(db):
-    from .domain import CATEGORIES
     choices={**BASE,**OPTIONAL}
-    policies=public_policy(db)
+    policies=org(db).intake_policy or {}
     for category,policy in policies.items():
+        if category not in CATEGORIES:continue
         for f in policy.get('fields',[]):
             if f.get('active',True):
                 choices[f"extra:{category}:{f['key']}"]=f"{f['label']} · {CATEGORIES.get(category,category)}"
@@ -27,7 +25,7 @@ def catalog(db):
 
 def standard_columns(db):
     columns=list(BASE)
-    if any(f.get('active',True) and f.get('show_in_journal') for p in public_policy(db).values() for f in p.get('fields',[])):
+    if any(f.get('active',True) and f.get('show_in_journal') for p in (org(db).intake_policy or {}).values() for f in p.get('fields',[])):
         columns.append('custom-fields')
     return columns
 
@@ -52,7 +50,7 @@ def save_layout(body:LayoutIn,db:Session=Depends(db_session),u=Depends(require('
         if len(set(body.columns))!=len(body.columns) or not REQUIRED<=set(body.columns) or any(c not in choices for c in body.columns):
             raise HTTPException(422,'Проверьте колонки: номер, оборудование и статус обязательны; недоступные поля нельзя добавить.')
     o=org(db)
-    db.execute(update(Organization).where(Organization.id==o.id).values(journal_layout=body.columns or []))
+    o.journal_layout=body.columns or []
     event(db,u,'organization.journal_layout','organization',o.id,{'columns':body.columns})
     db.commit()
     return layout_snapshot(db)
