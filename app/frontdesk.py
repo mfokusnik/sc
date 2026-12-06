@@ -68,7 +68,7 @@ def cartridge_intake(body:RefillBatch,db:Session=Depends(db_session),u=Depends(r
     batch=str(uuid4()); result=[]
     for row,tariff,details,equipment in prepared:
         for _ in range(row.quantity):
-            title=tariff.title if tariff else 'Заправка'
+            title=tariff.title if tariff else ('Обслуживание фотобарабана' if row.equipment_type=='drum' else 'Обслуживание расходника' if row.equipment_type in ('ink','other') else 'Заправка')
             o=Order(client_id=c.id,created_by=u.id,category='cartridge',device=row.model,
                     issue=title+(' · '+row.note if row.note else ''),
                     attributes={'intake_kind':'refill','cartridge_batch':batch,**extra_projection(policy,details),**({'_equipment_type':{'key':equipment['key'],'label':equipment['label']}} if equipment else {})},
