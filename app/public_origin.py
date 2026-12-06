@@ -43,11 +43,18 @@ def origin_allowed(origin,base_url,fetch_site=None):
     # Browser-controlled Fetch Metadata must attest same-origin; explicit or
     # discovered public origin remains authoritative when configured.
     port=os.getenv('APP_PORT','9232')
+    base=normalize_origin(base_url)
+    # Codespaces can rewrite the browser Origin to HTTPS localhost while
+    # forwarding the request to HTTP localhost. Only accept this exact pair
+    # on the configured Codespaces port and with browser same-origin metadata.
+    if (configured and re.fullmatch(r'https://[a-z0-9-]+-'+re.escape(port)+r'\.app\.github\.dev',configured)
+            and fetch_site=='same-origin' and value=='https://localhost:'+port
+            and base=='http://localhost:'+port):
+        return True
     if configured is not None:return False
     if not re.fullmatch(r'https://[a-z0-9-]+-'+re.escape(port)+r'\.app\.github\.dev',value):return False
     # If the proxy kept the exact public Host but terminated TLS, an HTTP
     # base URL is expected. Do not trust arbitrary X-Forwarded-* headers.
-    base=normalize_origin(base_url)
     if base=='http://'+urlsplit(value).netloc:return fetch_site in (None,'same-origin')
     return fetch_site=='same-origin'
 
