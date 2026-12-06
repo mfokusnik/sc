@@ -46,6 +46,8 @@ app.include_router(collaboration_router)
 app.include_router(discussion_router)
 app.include_router(sales_router)
 app.include_router(wages_router)
+from .refill_economics import router as refill_economics_router, snapshot_refill
+app.include_router(refill_economics_router)
 app.include_router(legacy_sd_router)
 app.include_router(access_router)
 app.include_router(operations_router)
@@ -374,6 +376,7 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
             notify_staff(db,u,{o.created_by},o,'order_ready' if o.status=='ready' else 'order_approval','Ремонт готов: '+o.device if o.status=='ready' else 'Требуется согласование: '+o.device)
         if 'assignee_id' in changes and o.assignee_id:
             notify_staff(db,u,{o.assignee_id},o,'order_assigned','Назначен ремонт: '+o.device)
+        if 'status' in changes and o.status in ('ready','issued'):snapshot_refill(db,u,o)
         if ('status' in changes or 'assignee_id' in changes and o.status=='ready' and o.wage_trigger) and o.status in ('ready','issued'):accrue_on_close(db,u,o)
         touch(o); event(db,u,'order.updated','order',oid,changes); db.commit()
     return order_dict(db,o,u,True)

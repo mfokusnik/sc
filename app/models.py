@@ -382,3 +382,42 @@ class PasswordRecovery(Base):
     token_hash: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
+
+# Consumables are independent of retail goods and order-specific part requests.
+class TonerMaterial(Base):
+    __tablename__='toner_materials'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(200),unique=True)
+    grams: Mapped[int] = mapped_column(BigInteger,default=0)
+    stock_cost: Mapped[int] = mapped_column(BigInteger,default=0)
+    minimum: Mapped[int] = mapped_column(BigInteger,default=0)
+    __table_args__=(CheckConstraint('grams >= 0'),CheckConstraint('stock_cost >= 0'),CheckConstraint('minimum >= 0'),)
+
+class TonerNorm(Base):
+    __tablename__='toner_norms'
+    price_item_id: Mapped[int] = mapped_column(ForeignKey('price_items.id'),primary_key=True)
+    material_id: Mapped[int] = mapped_column(ForeignKey('toner_materials.id'))
+    grams: Mapped[int] = mapped_column(BigInteger)
+    __table_args__=(CheckConstraint('grams > 0'),)
+
+class TonerMovement(Base):
+    __tablename__='toner_movements'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    material_id: Mapped[int] = mapped_column(ForeignKey('toner_materials.id'),index=True)
+    order_id: Mapped[int|None] = mapped_column(ForeignKey('orders.id'),nullable=True,index=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    kind: Mapped[str] = mapped_column(String(20))
+    grams: Mapped[int] = mapped_column(BigInteger)
+    cost: Mapped[int] = mapped_column(BigInteger)
+    supplier: Mapped[str] = mapped_column(String(200),default='')
+    note: Mapped[str] = mapped_column(Text,default='')
+    request_key: Mapped[str|None] = mapped_column(String(36),nullable=True,unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=now,index=True)
+
+class RefillCost(Base):
+    __tablename__='refill_costs'
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id'),primary_key=True)
+    cost: Mapped[int] = mapped_column(BigInteger,default=0)
+    complete: Mapped[bool] = mapped_column(Boolean)
+    details: Mapped[list] = mapped_column(JSON,default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=now,index=True)
