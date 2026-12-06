@@ -10,7 +10,7 @@ from .db import db_session
 from .models import SharedJournal, DirectMessage, User, now
 from .personal_workspace import JournalFilters
 from .personal_notes import Reference, resolve_ref, lock_owner
-from .security import current, require
+from .security import current, require, can
 from .schemas import Strict
 from .domain import get, event
 
@@ -70,13 +70,17 @@ def people(db:Session=Depends(db_session),u=Depends(current)):
         or_(DirectMessage.sender_id==u.id,DirectMessage.recipient_id==u.id)).group_by(peer_key)).all())
     last_rows={m.id:m for m in db.scalars(select(DirectMessage).where(DirectMessage.id.in_(latest.values())))} if latest else {}
     result=[]
-    for x in db.scalars(select(User).where(User.id!=u.id,or_(User.active==True,User.id.in_(latest.keys())))):
+    directory=select(User).where(User.id!=u.id)
+    # Only staff administrators can discover disabled accounts without a prior conversation.
+    if not can(u,'users'):
+        directory=directory.where(or_(User.active==True,User.id.in_(latest.keys())))
+    for x in db.scalars(directory):
         last=last_rows.get(latest.get(x.id))
         result.append({'id':x.id,'name':x.name,'active':x.active,'unread':unread.get(x.id,0),
                        'last_id':last.id if last else 0,'last_at':last.created_at if last else None,
                        'preview':(last.body[:120] or 'Прикреплённые записи') if last else '',
                        'last_mine':bool(last and last.sender_id==u.id)})
-    return sorted(result,key=lambda r:(not bool(r['unread']),-r['last_id'],r['name'].casefold(),r['id']))
+    return sorted(result,key=lambda r:(not bool(r['unread']),-r['last_id'],not r['active'],r['name'].casefold(),r['id']))
 
 def text_match(q,term):
     return q.where(func.lower(DirectMessage.body).contains(term.strip().lower(),autoescape=True))
