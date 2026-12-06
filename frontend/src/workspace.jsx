@@ -113,7 +113,7 @@ function Workspace({session,brand,personal}){
  const [route,R]=useState(initial.current.route);
  const shareToken=route.page==='orders'&&String(route.id||'').startsWith('shared:')?route.id.slice(7):null;
  const shareQuery=useData(['shared-journal',session.user.id,shareToken],'/shared-journals/'+shareToken,!!shareToken);
- const historyIndex=useRef(0),historyReady=useRef(false),restoring=useRef(false);
+ const historyIndex=useRef(Number.isInteger(history.state?.scIndex)?history.state.scIndex:0),historyReady=useRef(false),restoring=useRef(false);
  const syncHistory=(next,record=null,replace=false)=>{
   const url=workspaceUrl(location.pathname,next,record);
   if(!historyReady.current||replace||url===location.pathname+location.search){

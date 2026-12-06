@@ -1,14 +1,14 @@
 import {BackupSchedule} from './backup-schedule.jsx';
 import {WageBonuses} from './wage-bonuses.jsx';
 import {confirmDialog} from './dialogs.jsx';
-import React,{useState} from 'react';
+import React,{useState,useRef,useMemo} from 'react';
 import {Alert,Anchor,Badge,Button,Checkbox,Group,NumberInput,Paper,Select,SimpleGrid,Stack,Text,TextInput,Textarea,Title} from '@mantine/core';
 import {Heading,Load,Panel,useData,useAction} from './shared.jsx';
 import {api,options,rub,dateTime} from './api.js';
 export const wageModes=[{value:'inherit',label:'По общему правилу'},{value:'percent',label:'Процент от работы'},{value:'fixed',label:'Сумма за единицу'},{value:'none',label:'Не начислять'}];
 export function WageFields({mode,value,onMode,onValue}){return <Group align="end" grow><Select label="Вознаграждение" data={wageModes} allowDeselect={false} value={mode} onChange={v=>{onMode(v);onValue(0)}}/>{['percent','fixed'].includes(mode)&&<NumberInput label={mode==='percent'?'Процент':'За единицу, ₽'} value={value} onChange={onValue} min={0} max={mode==='percent'?100:1000000} allowDecimal={mode==='fixed'} decimalScale={mode==='fixed'?2:0}/>}</Group>}
 export const wageTriggers=[{value:'paid',label:'После выполнения и оплаты'},{value:'completed',label:'После выполнения, независимо от оплаты'},{value:'paid_issued',label:'После оплаты и выдачи'}];
-export function WagePolicy({meta,dirty}){const q=useData(['wage-policy'],'/wage-policy');return <Stack maw={980}><Heading title="Зарплата и премирование"/><Load query={q}>{data=><WagePolicyForm data={data} meta={meta} dirty={dirty}/>}</Load><WageBonuses dirty={dirty}/></Stack>}
+export function WagePolicy({meta,dirty}){const q=useData(['wage-policy'],'/wage-policy'),flags=useRef([false,false]);const [baseDirty,bonusDirty]=useMemo(()=>[0,1].map(i=>({get current(){return flags.current[i]},set current(v){flags.current[i]=!!v;if(dirty)dirty.current=flags.current.some(Boolean)}})),[dirty]);return <Stack maw={980}><Heading title="Зарплата и премирование"/><Load query={q}>{data=><WagePolicyForm data={data} meta={meta} dirty={baseDirty}/>}</Load><WageBonuses dirty={bonusDirty}/></Stack>}
 function WagePolicyForm({data,meta,dirty}){
  const [trigger,T]=useState(data.trigger),[percent,P]=useState(data.default_percent??''),[refill,RF]=useState(data.refill_fixed==null?'':data.refill_fixed/100),[rules,R]=useState(()=>Object.fromEntries(Object.keys(meta.categories).map(k=>[k,{mode:data.rules?.[k]?.mode||'inherit',value:(data.rules?.[k]?.value||0)/(data.rules?.[k]?.mode==='fixed'?100:1)}]))),[advanced,A]=useState(false),a=useAction();
  const mark=()=>{if(dirty)dirty.current=true};
