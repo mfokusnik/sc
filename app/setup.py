@@ -87,6 +87,7 @@ def finish_setup(body, response, db, raw=None):
     if body.timezone is not None:settings_row.timezone=body.timezone
     settings_row.wage_trigger=body.wage_trigger
     settings_row.wage_default_percent=body.wage_default_percent
+    settings_row.wage_refill_fixed=5000
     restored=restore_seed(db,u,body.seed_token,body.completed_status,raw) if body.restore else None
     token,session=new_session(db,u,settings.session_hours)
     db.commit()

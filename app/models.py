@@ -192,6 +192,7 @@ class Organization(Base):
     review_rules: Mapped[list] = mapped_column(JSON,default=list)
     wage_trigger: Mapped[str] = mapped_column(String(20),default='paid_issued',server_default='paid_issued')
     wage_default_percent: Mapped[int|None] = mapped_column(Integer,nullable=True)
+    wage_refill_fixed: Mapped[int|None] = mapped_column(BigInteger,nullable=True)
     wage_rules: Mapped[dict] = mapped_column(JSON,default=dict)
 
 class Document(Base):

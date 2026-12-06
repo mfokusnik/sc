@@ -8,8 +8,9 @@ def test_refill_costs_wages_and_no_duplicate_consumption(env):
     base='/api/refill-economics'
     assert eng.get(base).status_code==403
     uid=ok(eng.get('/api/me'))['user']['id']
+    ok(admin.put('/api/wage-policy',json={'rules':{},'refill_fixed':5000}))
     with factory.begin() as db:
-        p=PriceItem(category='cartridge',model='Test 85',title='Заправка Test 85',price=65000,cost=0,line_kind='labor',wage_mode='fixed',wage_value=5000)
+        p=PriceItem(category='cartridge',model='Test 85',title='Заправка Test 85',price=65000,cost=0,line_kind='labor',wage_mode='inherit',wage_value=0)
         db.add(p);db.flush();pid=p.id
     m=ok(admin.post(base+'/materials',json={'title':'Тестовый тонер','minimum':200}),201)['id']
     receipt={'material_id':m,'grams':1000,'cost':150000,'request_key':str(uuid4())}

@@ -54,7 +54,10 @@ def accrue_on_close(db,actor,o):
         if x.line_kind!='labor':continue
         net=x.qty*x.unit_price-x.discount
         p=db.get(PriceItem,x.price_item_id) if x.price_item_id else None
-        mode,value=(p.wage_mode,p.wage_value) if p and p.wage_mode!='inherit' else (policy.get('mode','inherit'),policy.get('value',0))
+        if p and p.wage_mode!='inherit':mode,value=p.wage_mode,p.wage_value
+        elif o.category=='cartridge' and (p.title if p else x.title).casefold().startswith('заправка') and settings.wage_refill_fixed is not None:
+            mode,value='fixed',settings.wage_refill_fixed
+        else:mode,value=policy.get('mode','inherit'),policy.get('value',0)
         if mode=='inherit':mode,value='percent',employee.commission_percent if employee.commission_percent is not None else settings.wage_default_percent
         if value is None or mode=='none' or net<=0:continue
         accrued=(net*value+50)//100 if mode=='percent' else x.qty*value

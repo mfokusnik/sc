@@ -85,9 +85,7 @@ def price_evidence(item):
 
 def seed_prices(db):
     if db.scalar(select(PriceItem.id).limit(1)):return 0
-    items=[PriceItem(category=c,model=m,title=t,price=p*100,cost=0,aliases=a,line_kind=k,
-                     wage_mode='fixed' if c=='cartridge' else 'inherit',
-                     wage_value=5000 if c=='cartridge' else 0) for c,m,t,p,a,k,_ in ROWS]
+    items=[PriceItem(category=c,model=m,title=t,price=p*100,cost=0,aliases=a,line_kind=k) for c,m,t,p,a,k,_ in ROWS]
     db.add_all(items);db.flush()
     from .models import Organization
     o=db.get(Organization,1)
