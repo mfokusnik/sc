@@ -7,8 +7,8 @@ export async function api(path,method='GET',data,signal){
  if(data instanceof FormData) body=data;
  else if(data!==undefined){headers['Content-Type']='application/json';body=JSON.stringify(data)}
  let response;try{response=await fetch('/api'+path,{method,headers,body,signal,credentials:'same-origin'})}catch(e){if(e.name==='AbortError')throw e;throw new ApiError(0,'Нет связи с сервисом. Повторите попытку.')} 
- const payload=await response.json().catch(()=>({detail:'Некорректный ответ сервера'}));
- if(!response.ok){const d=payload.detail;throw new ApiError(response.status,typeof d==='string'?d:Array.isArray(d)?'Проверьте заполнение полей':'Не удалось выполнить действие')}
+ let payload;try{payload=await response.json()}catch(e){if(e.name==='AbortError')throw e;if(response.ok)throw new ApiError(502,'Сервер вернул некорректный ответ. Повторите загрузку.');payload={detail:'Некорректный ответ сервера'}}
+ if(!response.ok){const d=payload?.detail;throw new ApiError(response.status,typeof d==='string'?d:Array.isArray(d)?'Проверьте заполнение полей':'Не удалось выполнить действие')}
  return payload;
 }
 export const rub=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format((n??0)/100);

@@ -4,8 +4,9 @@ const positive=s=>/^\d+$/.test(s||'')&&Number.isSafeInteger(Number(s))&&Number(s
 const overlayPages=new Set(['order','client','intake','cartridges','purchase-context']);
 export function readWorkspace(search,has,compact,home){
  const p=new URLSearchParams(search),view=p.get('view'),order=positive(p.get('order')),client=positive(p.get('client')),part=positive(p.get('part')),comment=positive(p.get('comment'));
- const fallback=compact?'mobile-home':home&&mayOpen(home,has)?home:has('reports')?'overview':has('orders')?'orders':'parts';
- const route={page:mayOpen(view,has)&&!overlayPages.has(view)&&(view!=='mobile-home'||compact)?view:fallback};
+ const validPage=p=>mayOpen(p,has)&&!overlayPages.has(p)&&(p!=='mobile-home'||compact);
+ const fallback=compact?'mobile-home':validPage(home)?home:has('orders')?(has('reports')?'overview':'orders'):has('buy')?'parts':'messages';
+ const route={page:validPage(view)?view:fallback};
  if(p.get('scan')&&has('orders')){route.page='scan';route.id=p.get('scan').slice(0,80)}
  else if(has('orders')&&/^[A-Za-z0-9_-]{43}$/.test(p.get('journal')||'')){route.page='orders';route.id='shared:'+p.get('journal')}
  else if(route.page==='parts'){route.id=p.get('queue')||undefined;route.part=mobilePart('part:'+p.get('purchase'))}

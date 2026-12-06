@@ -10,7 +10,7 @@ export function MessagesShortcut({unread=0,onClick}){
 }
 export function BalanceShortcut({query,onClick}){
  const amount=query.data?.balance;
- if(!Number.isSafeInteger(amount))return null;
+ if(!Number.isSafeInteger(amount))return <HintIcon color="gray" variant="subtle" aria-label="Мои начисления" onClick={onClick}><IconCreditCard size={19} stroke={1.7}/></HintIcon>;
  const label='Мой баланс: '+rub(amount)+(query.isError?' · не удалось обновить':'');
  return <Tooltip label={label}><Button type="button" variant="subtle" color="gray" size="compact-sm" className="sc-header-balance" leftSection={<IconCreditCard size={19} stroke={1.7}/>} aria-label={label} onClick={onClick}><Text span size="xs" fw={650} className="money" c={query.isError?'dimmed':amount<0?'orange':undefined}>{rub(amount)}</Text></Button></Tooltip>;
 }
