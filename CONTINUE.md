@@ -9,6 +9,7 @@
 - Архитектура: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Эксплуатация и резервные копии: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 - Подготовка версии 1.0: [docs/RELEASE_1_0.md](docs/RELEASE_1_0.md). Не расширять объём до завершения проверок.
+- Мобильный интерфейс и будущая Android-оболочка: [docs/MOBILE.md](docs/MOBILE.md).
 - Первичная установка с восстановлением: [seed/README.md](seed/README.md).
 
 Перед изменением бизнес-логики проверьте существующую реализацию и добавьте регрессионные тесты. Не изменяйте применённые миграции; при изменении схемы создайте новую. Проверки: `python -m pytest -q`, `cd frontend && npm test && npm run build`; интеграционные проверки Docker и браузера выполняет GitHub Actions. Не запускайте тесты на рабочей базе, не публикуйте реальные клиентские данные в логах и не удаляйте рабочий том.
@@ -22,7 +23,7 @@
 | quick (по умолчанию) | Python compileall, встроенные Node.js тесты без установки зависимостей |
 | backend | Полный серверный pytest и миграции чистой SQLite |
 | frontend | Node.js тесты и полноценная сборка Vite, без Docker |
-| navigation / personal-workspace / collaboration-sales / frontdesk / intake-suggestions / intake-settings / archive-dialog / wages / client-knowledge / import-analytics / price-navigation / settings / ui-smoke | Сборка frontend и только выбранный браузерный сценарий с отдельной SQLite |
+| navigation / personal-workspace / mobile-pocket / collaboration-sales / frontdesk / intake-suggestions / intake-settings / archive-dialog / wages / client-knowledge / import-analytics / price-navigation / settings / ui-smoke | Сборка frontend и только выбранный браузерный сценарий с отдельной SQLite |
 | restore | Docker/PostgreSQL, первый запуск, большой синтетический импорт, поиск, резервная копия и изолированное восстановление |
 | full | Все серверные, сборочные, интеграционные и браузерные проверки |
 
