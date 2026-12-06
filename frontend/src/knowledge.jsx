@@ -1,7 +1,8 @@
+import {HintIcon} from './ui-actions.jsx';
 import React,{useState,useMemo,useEffect,useRef,useId} from 'react';
 import ReactMarkdown from 'react-markdown';
 import staffGuide from '../../app/static/staff-guide.md?raw';
-import {ActionIcon,Anchor,Badge,Box,Button,Group,Modal,Paper,ScrollArea,Stack,Text,TextInput,Title,UnstyledButton,SimpleGrid,SegmentedControl} from '@mantine/core';
+import {Anchor,Badge,Box,Button,Group,Modal,Paper,ScrollArea,Stack,Text,TextInput,Title,UnstyledButton,SimpleGrid,SegmentedControl} from '@mantine/core';
 import {useMediaQuery} from '@mantine/hooks';
 import {IconBook,IconSearch,IconExternalLink,IconArrowRight,IconArrowLeft,IconChevronRight,IconX} from '@tabler/icons-react';
 import {Heading,Load,useData} from './shared.jsx';
@@ -55,7 +56,7 @@ function GuideLibrary({markdown,has,go,canOpen,initialArticle,contextPage,compac
  const articleCard=a=><UnstyledButton key={a.id} className="guide-topic" onClick={()=>choose(a.id)}><Box flex={1} miw={0}><Text fw={650} size="sm">{a.title}</Text><Text size="xs" c="dimmed" mt={4}>{a.summary}</Text></Box><IconChevronRight size={17}/></UnstyledButton>;
  return <Box className={'guide-root'+(compact?' guide-compact':'')} ref={top} tabIndex={-1}>
   {!compact&&<Heading title="Руководство сотрудника"/>}
-  <div className="guide-searchbar"><TextInput ref={searchRef} aria-label="Поиск по руководству" placeholder="Что случилось? Например: ошибся в IMEI" data-autofocus={compact||undefined} leftSection={<IconSearch size={19}/>} rightSection={filter?<ActionIcon aria-label="Очистить поиск" variant="subtle" color="gray" onClick={()=>{F('');searchRef.current?.focus()}}><IconX size={17}/></ActionIcon>:null} value={filter} onChange={e=>F(e.currentTarget.value)} size="md" flex={1}/><SegmentedControl aria-label="Область справочника" value={scope} onChange={v=>{S(v);A('')}} data={[{value:'relevant',label:'Для моей роли'},{value:'all',label:'Все темы'}]}/></div>
+  <div className="guide-searchbar"><TextInput ref={searchRef} aria-label="Поиск по руководству" placeholder="Что случилось? Например: ошибся в IMEI" data-autofocus={compact||undefined} leftSection={<IconSearch size={19}/>} rightSection={filter?<HintIcon aria-label="Очистить поиск" variant="subtle" color="gray" onClick={()=>{F('');searchRef.current?.focus()}}><IconX size={17}/></HintIcon>:null} value={filter} onChange={e=>F(e.currentTarget.value)} size="md" flex={1}/><SegmentedControl aria-label="Область справочника" value={scope} onChange={v=>{S(v);A('')}} data={[{value:'relevant',label:'Для моей роли'},{value:'all',label:'Все темы'}]}/></div>
   <div className="guide-layout">
    <Box className="guide-sidebar"><Button className="guide-mobile-nav" variant="default" fullWidth onClick={()=>M(v=>!v)} aria-expanded={menu} rightSection={<IconChevronRight size={16}/>}>{menu?'Скрыть оглавление':'Оглавление'}</Button><Box className="guide-nav-wrap" data-open={menu||undefined}>{nav}</Box></Box>
    <Box className="guide-main" ref={bodyRef}>
