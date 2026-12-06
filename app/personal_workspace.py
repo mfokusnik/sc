@@ -13,6 +13,7 @@ from .db import db_session
 from .models import User, UserWorkspace, now
 from .schemas import Strict
 from .security import current, can, require
+from .journal_layout import BASE, OPTIONAL
 
 router=APIRouter(prefix='/api/workspace')
 ROUTES=('overview','orders','clients','showcase','sales','parts','my-wages')
@@ -33,7 +34,8 @@ class Preferences(Strict):
     category:Literal['all','repair','cartridge']='all'
     status:Literal['all','received','diagnostics','approval','repair','waiting_parts','outsource','ready','issued','cancelled']='all'
     tabs:list[str]=Field(default_factory=lambda:list(TABS),min_length=len(TABS)-1,max_length=len(TABS))
-    columns:list[str]=Field(default_factory=lambda:list(COLUMNS),min_length=3,max_length=len(COLUMNS))
+    columns:list[str]=Field(default_factory=lambda:list(COLUMNS),min_length=3,max_length=80)
+    follow_journal_layout:bool|None=None
     intake_first:Literal['client','device']='client'
     quick_actions:list[str]=Field(default_factory=lambda:list(ACTIONS),min_length=2,max_length=2)
     learning:bool=False
@@ -43,7 +45,11 @@ class Preferences(Strict):
     def valid_list(cls,v,info):
         if v is None:return v
         allowed={'pinned':ROUTES,'tabs':TABS,'columns':COLUMNS,'quick_actions':ACTIONS}[info.field_name]
-        if len(set(v))!=len(v) or any(x not in allowed for x in v):raise ValueError('Недопустимые или повторяющиеся разделы')
+        if info.field_name=='columns':
+            import re
+            if any(x not in BASE and x not in OPTIONAL and not re.fullmatch(r'extra:(pc|laptop|phone|tablet|printer|cartridge|other):[a-zA-Z0-9_-]{1,36}',x) for x in v):raise ValueError('Недопустимая колонка')
+        elif any(x not in allowed for x in v):raise ValueError('Недопустимые разделы')
+        if len(set(v))!=len(v):raise ValueError('Повторяющиеся разделы')
         if info.field_name=='tabs':
             if set(v)==set(TABS)-{'discussion'}:return [*v,'discussion']
             if set(v)!=set(TABS):raise ValueError('Все вкладки карточки должны быть указаны')
