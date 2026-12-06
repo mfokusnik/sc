@@ -92,3 +92,27 @@ def test_clean_setup_reference_and_editable_prices_without_history(env,tmp_path,
     assert result.status_code==201,result.text
     assert result.json()['orders'][0]['service']=='Обслуживание фотобарабана'
     assert result.json()['orders'][0]['price'] is None
+
+
+def test_extended_equipment_on_existing_installation(env):
+    from app.domain import CATEGORIES
+    from app.starter_catalog import ADDITIONAL_CATEGORIES
+    make,_=env
+    admin=make()
+    meta=admin.get('/api/meta').json()
+    config=admin.get('/api/intake-settings').json()
+    assert set(ADDITIONAL_CATEGORIES)<=set(meta['categories'])
+    for category in ADDITIONAL_CATEGORIES:
+        policy=meta['intake_policy'][category]
+        assert policy['equipment_types'] and policy['templates'] and policy['quick_phrases']['issue']
+        assert config['categories'][category]['equipment_types']
+        response=admin.post('/api/orders',json={'name':'Клиент','phone':'89001234567','category':category,'device':CATEGORIES[category],'equipment_type':policy['equipment_types'][0]['key'],'issue':'Не включается'})
+        assert response.status_code==201,response.text
+        row=response.json()['order']
+        assert row['category']==category and row['equipment_type']['key']==policy['equipment_types'][0]['key']
+        assert item_templates(category,'line','') and item_templates(category,'part','')
+    payload={k:config[k] for k in ('categories','locations','printing')}
+    payload['categories']['tv']['equipment_types'][0]['active']=False
+    response=admin.put('/api/intake-settings',json=payload)
+    assert response.status_code==200,response.text
+    assert admin.get('/api/meta').json()['intake_policy']['tv']['equipment_types'][0]['active'] is False

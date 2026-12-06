@@ -6,6 +6,8 @@ confirmed diagnostics or tariffs. No customer text, serials or personal data.
 """
 from .cartridge_models import exact_model_key
 
+ADDITIONAL_CATEGORIES=["tv","navigation","monitor","console","audio","network","ups"]
+
 MODELS = {
     'pc': (
         'Системный блок', 'Моноблок', 'Мини-ПК',
@@ -38,6 +40,7 @@ MODELS = {
     'other': ('Монитор', 'Источник бесперебойного питания', 'Блок питания', 'Роутер',
               'Монитор DNS V2756', 'ViewSonic VA2216W-4', 'Samsung T27A750'),
 }
+MODELS.update({"tv":["Телевизор Samsung","Телевизор LG","Телевизор Sony","Телевизор Haier","Телевизор Philips"],"navigation":["Garmin nüvi","Navitel","Prestigio GeoVision","Prology iMap","Видеорегистратор Xiaomi 70mai"],"monitor":["Монитор Samsung","Монитор LG","Монитор AOC","Монитор BenQ","ViewSonic VA2216W-4","DNS V2756"],"console":["Sony PlayStation 4","Sony PlayStation 5","Xbox One","Xbox Series X","Nintendo Switch","DualSense"],"audio":["JBL Charge","JBL Flip","Sony WH-1000XM","Edifier","Sven"],"network":["TP-Link Archer","Keenetic","MikroTik hAP","ASUS RT","D-Link DIR"],"ups":["APC Back-UPS","Ippon Back Power Pro","Powercom","CyberPower","Eaton"]})
 # Explicit codes, never an alias between toner and drum or different capacities.
 # TN-1075, TN-1095, TN-2080: old positive entries (2022–23) are insufficient
 # evidence for a current tariff. TN-2335 appears in the repairs export.
@@ -188,6 +191,8 @@ PARTS = {
   ('Кабель питания','шнур'),
  ),
 }
+WORKS.update({"tv":[["Ремонт блока питания","питание"],["Замена LED-подсветки","подсветка светодиоды"],["Ремонт основной платы","main board"],["Замена разъёма HDMI","hdmi"]],"navigation":[["Замена аккумулятора","акб батарея"],["Ремонт разъёма питания","зарядка usb"],["Замена сенсорного стекла","сенсор экран"],["Восстановление программного обеспечения","прошивка"]],"monitor":[["Ремонт блока питания","питание"],["Замена подсветки","led"],["Ремонт платы управления","плата"],["Замена разъёма","hdmi displayport"]],"console":[["Чистка системы охлаждения","пыль перегрев"],["Замена разъёма HDMI","изображение"],["Ремонт геймпада","стики кнопки"],["Замена вентилятора","кулер"]],"audio":[["Ремонт питания","блок питания"],["Замена динамика","звук"],["Замена аккумулятора","батарея"],["Ремонт разъёма","зарядка"]],"network":[["Ремонт питания","блок питания"],["Восстановление прошивки","прошивка"],["Ремонт сетевого разъёма","lan ethernet"],["Настройка сети","wifi"]],"ups":[["Замена аккумулятора ИБП","акб батарея"],["Ремонт зарядной цепи","зарядка"],["Ремонт блока питания","питание"],["Проверка под нагрузкой","тест"]]})
+PARTS.update({"tv":[["Комплект LED-подсветки","светодиоды"],["Блок питания телевизора","питание"],["Основная плата телевизора","main board"],["Пульт ДУ","пульт"]],"navigation":[["Аккумулятор навигатора","акб"],["Сенсорное стекло","тачскрин"],["Разъём питания","usb"],["GPS-антенна","спутники"]],"monitor":[["Блок питания монитора","питание"],["Матрица монитора","дисплей"],["LED-подсветка","светодиоды"],["Плата управления","плата"]],"console":[["Вентилятор консоли","кулер"],["Разъём HDMI","изображение"],["Модуль стика","геймпад"],["Блок питания консоли","питание"]],"audio":[["Динамик","звук"],["Аккумулятор","акб"],["Разъём зарядки","usb"],["Блок питания","питание"]],"network":[["Блок питания роутера","адаптер"],["Разъём RJ45","lan ethernet"],["Антенна Wi-Fi","wifi"],["Разъём питания","питание"]],"ups":[["Аккумулятор ИБП","акб"],["Предохранитель","питание"],["Вентилятор","кулер"],["Реле","переключение"]]})
 def normalize(value):
     return ' '.join(value.casefold().replace('ё','е').split())
 
@@ -243,6 +248,8 @@ PRESETS = {
  'cartridge': [('refill','Заправка','Заправка'),('restore','Восстановление','Восстановление картриджа'),('quality','Проверка печати','Проверка качества печати')],
  'other': [('power','Нет питания','Не включается'),('unstable','Нестабильная работа','Работает нестабильно')],
 }
+TYPES.update({"tv":[["led","LED / LCD"],["oled","OLED"],["smart","Smart TV"]],"navigation":[["gps","GPS-навигатор"],["dashcam","Видеорегистратор"],["combo","Навигатор / регистратор"]],"monitor":[["lcd","ЖК-монитор"],["gaming","Игровой монитор"]],"console":[["console","Игровая консоль"],["portable","Портативная консоль"],["controller","Геймпад"]],"audio":[["speaker","Колонка / акустика"],["headphones","Наушники"],["amplifier","Усилитель / ресивер"],["soundbar","Саундбар"]],"network":[["router","Роутер / маршрутизатор"],["switch","Коммутатор"],["access-point","Точка доступа"],["modem","Модем"]],"ups":[["offline","Резервный ИБП"],["line-interactive","Линейно-интерактивный ИБП"],["online","Онлайн-ИБП"]]})
+PRESETS.update({"tv":[["power","Нет питания","Не включается"],["picture","Нет изображения","Нет изображения, звук есть"]],"navigation":[["power","Нет питания","Не включается"],["gps","Проблема навигации","Не находит спутники"]],"monitor":[["power","Нет питания","Не включается"],["picture","Нет изображения","Нет изображения"]],"console":[["power","Нет питания","Не включается"],["heat","Перегрев","Перегревается"]],"audio":[["sound","Проблема звука","Нет звука"],["power","Нет питания","Не включается"]],"network":[["power","Нет питания","Не включается"],["network","Нет связи","Не работает Wi-Fi"]],"ups":[["battery","Проблема аккумулятора","Не держит нагрузку"],["power","Нет питания","Не включается"]]})
 def initial_policies(items):
     diagnosis={p.category:p.id for p in items if p.title.startswith('Диагностика')}
     return {category:{'diagnosis_price_id':diagnosis.get(category),'diagnosis_conditional':True,'fields':[],

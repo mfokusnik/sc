@@ -13,6 +13,13 @@ CATEGORY_PATTERNS = {
     'tablet': r'\b(?:планшет(?:а|ы)?|tablet|ipad|galaxy\s+tab)\b',
     'printer': r'\b(?:принтер(?:а|ы)?|мфу|printer|laserjet|deskjet|pixma|ecotank)\b',
     'cartridge': r'\b(?:картридж(?:а|и)?|cartridge)\b',
+    'tv': r'\b(?:телевизор(?:а|ы)?|smart\s*tv|oled\s*tv)\b',
+    'navigation': r'\b(?:gps[ -]?навигатор|навигатор(?:а|ы)?|видеорегистратор(?:а|ы)?|garmin\s+nüvi)\b',
+    'monitor': r'\b(?:монитор(?:а|ы)?|monitor)\b',
+    'console': r'\b(?:игровая\s+приставка|игровая\s+консоль|playstation|xbox|nintendo\s+switch|геймпад|dualsense)\b',
+    'audio': r'\b(?:наушники|саундбар|аудиоколонка|bluetooth[ -]?колонка|акустическая\s+система)\b',
+    'network': r'\b(?:роутер(?:а|ы)?|маршрутизатор|коммутатор|router|модем)\b',
+    'ups': r'\b(?:ибп|бесперебойник|источник\s+бесперебойного\s+питания|back[ -]?ups)\b',
 }
 
 def category_candidates(device):

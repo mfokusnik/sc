@@ -131,7 +131,7 @@ class WagePolicy(Strict):
     trigger:Literal['paid_issued','paid','completed']|None=None
     default_percent:int|None=Field(default=None,ge=0,le=100)
     refill_fixed:int|None=Field(default=None,ge=0,le=100000000)
-    rules:dict[str,WageRule]=Field(default_factory=dict,max_length=7)
+    rules:dict[str,WageRule]=Field(default_factory=dict,max_length=len(CATEGORIES))
 @router.get('/api/wage-policy')
 def wage_get(db:Session=Depends(db_session),u=Depends(require('wages'))):
     o=org(db)

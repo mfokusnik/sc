@@ -14,7 +14,7 @@ from .security import require
 from .schemas import Strict,Version
 from .operations import lock_org
 from .intake_suggestions import phrases_for,DEFAULTS,safe_model
-from .starter_catalog import reference_models
+from .starter_catalog import reference_models, initial_policies, ADDITIONAL_CATEGORIES
 
 router=APIRouter()
 class ExtraField(Strict):
@@ -99,13 +99,17 @@ class PrintingPolicy(Strict):
         if any(not v or len(v)>100 for v in self.titles.values()):raise ValueError('Название документа должно содержать от 1 до 100 символов')
         return self
 class IntakePolicy(Strict):
-    categories:dict[str,CategoryPolicy]=Field(default_factory=dict,max_length=7)
+    categories:dict[str,CategoryPolicy]=Field(default_factory=dict,max_length=len(CATEGORIES))
     locations:list[Location]=Field(default_factory=list,max_length=150)
     printing:PrintingPolicy|None=None
+def category_policy(o,k):
+    if k in o.intake_policy:return o.intake_policy[k]
+    return initial_policies([]).get(k,{}) if k in ADDITIONAL_CATEGORIES else {}
+
 def public_policy(db):
     o=org(db);result={}
     for k in CATEGORIES:
-        rule=o.intake_policy.get(k,{})
+        rule=category_policy(o,k)
         p=db.get(PriceItem,rule.get('diagnosis_price_id')) if rule.get('diagnosis_price_id') else None
         if p and (not p.active or p.category!=k or p.line_kind!='labor'):p=None
         types=[]
@@ -214,7 +218,7 @@ def patch_extra(oid:int,body:ExtraPatch,db:Session=Depends(db_session),u=Depends
 @router.get('/api/intake-settings')
 def settings_get(db:Session=Depends(db_session),u=Depends(require('forms'))):
     o=org(db)
-    return {'categories':{k:v for k,v in o.intake_policy.items() if k in CATEGORIES},'printing':o.intake_policy.get('_printing',PrintingPolicy().model_dump()),'locations':o.storage_locations,'phrase_defaults':{k:phrases_for(k,{}) for k in CATEGORIES},'model_defaults':{k:reference_models(k) for k in CATEGORIES}}
+    return {'categories':{k:category_policy(o,k) for k in CATEGORIES if k in o.intake_policy or k in ADDITIONAL_CATEGORIES},'printing':o.intake_policy.get('_printing',PrintingPolicy().model_dump()),'locations':o.storage_locations,'phrase_defaults':{k:phrases_for(k,{}) for k in CATEGORIES},'model_defaults':{k:reference_models(k) for k in CATEGORIES}}
 @router.put('/api/intake-settings')
 def settings_put(body:IntakePolicy,db:Session=Depends(db_session),u=Depends(require('forms'))):
     if set(body.categories)-set(CATEGORIES):raise HTTPException(422,'Неизвестная категория')

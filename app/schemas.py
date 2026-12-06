@@ -26,7 +26,7 @@ class Intake(Strict):
     return_line_id:int|None=Field(default=None,ge=1)
     name:str=Field(default='',max_length=200)
     phone:str=Field(default='',max_length=50)
-    category:Literal['pc','laptop','phone','tablet','printer','cartridge','other']
+    category:Literal['pc','laptop','phone','tablet','printer','cartridge','tv','navigation','monitor','console','audio','network','ups','other']
     equipment_type:str=Field(default='',max_length=36)
     device:str=Field(min_length=1,max_length=240)
     issue:str=Field(min_length=1,max_length=4000)
@@ -82,7 +82,7 @@ class PriceIn(Strict):
     wage_mode:Literal['inherit','percent','fixed','none']='inherit'
     wage_value:int=Field(default=0,ge=0,le=100000000)
     line_kind:LineKind='unclassified'
-    category:Literal['pc','laptop','phone','tablet','printer','cartridge','other']
+    category:Literal['pc','laptop','phone','tablet','printer','cartridge','tv','navigation','monitor','console','audio','network','ups','other']
     model:str=Field(default='',max_length=160)
     aliases:list[str]=Field(default_factory=list,max_length=30)
     title:str=Field(min_length=1,max_length=200)
@@ -111,7 +111,7 @@ class LinePatch(Version):
 
 class RuleIn(Strict):
     name:str=Field(min_length=1,max_length=200)
-    category:Literal['','pc','laptop','phone','tablet','printer','cartridge','other']=''
+    category:Literal['','pc','laptop','phone','tablet','printer','cartridge','tv','navigation','monitor','console','audio','network','ups','other']=''
     message:str=Field(min_length=1,max_length=2000)
     starts:date|None=None
     ends:date|None=None

@@ -8,7 +8,7 @@ import React,{useState,useEffect,useMemo,useRef} from 'react';
 import {Accordion,Avatar,Image,Timeline,Tooltip,SegmentedControl,Alert,Anchor,Badge,Box,Button,Checkbox,Divider,FileInput,Group,NumberInput,Modal,Menu,Paper,Select,SimpleGrid,Stack,Table,Tabs,Text,TextInput,Textarea,Title,ThemeIcon,UnstyledButton} from '@mantine/core';
 import {useDebouncedValue} from '@mantine/hooks';
 import {useForm} from '@mantine/form';
-import {IconPlus,IconSearch,IconArrowLeft,IconPrinter,IconTrash,IconDeviceDesktop,IconDeviceLaptop,IconDeviceMobile,IconDeviceTablet,IconQuestionMark,IconFileText,IconCheck,IconChevronLeft,IconChevronRight,IconTools,IconPackage,IconUser,IconPhone,IconClock,IconHistory,IconListDetails,IconArrowUpRight,IconChevronDown,IconReceipt,IconCamera,IconPencil} from '@tabler/icons-react';
+import {IconPlus,IconSearch,IconArrowLeft,IconPrinter,IconTrash,IconDeviceDesktop,IconDeviceLaptop,IconDeviceMobile,IconDeviceTablet,IconQuestionMark,IconFileText,IconCheck,IconChevronLeft,IconChevronRight,IconTools,IconPackage,IconUser,IconPhone,IconClock,IconHistory,IconListDetails,IconArrowUpRight,IconChevronDown,IconReceipt,IconCamera,IconPencil,IconDeviceTv,IconMapPin,IconDeviceGamepad2,IconHeadphones,IconWifi,IconBattery} from '@tabler/icons-react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {api,rub,number,dateTime,options,cents} from './api.js';
 import {Heading,Panel,Status,GridTable,Load,useData,useAction,notify} from './shared.jsx';
@@ -25,7 +25,7 @@ import {lineKinds,lineOptions,OutsourcePanel} from './wages.jsx';
 import {ContactPanel} from './operations.jsx';
 import {confirmDialog} from './dialogs.jsx';
 import {intakePolicy,locationOptions,ExtraIntakeFields,StoragePanel,fieldDefaults,detailText,equipmentOptions,retainFieldValues} from './intake-settings.jsx';
-const deviceIcons={pc:IconDeviceDesktop,laptop:IconDeviceLaptop,phone:IconDeviceMobile,tablet:IconDeviceTablet,printer:IconPrinter,cartridge:IconPackage,other:IconQuestionMark};
+const deviceIcons={pc:IconDeviceDesktop,laptop:IconDeviceLaptop,phone:IconDeviceMobile,tablet:IconDeviceTablet,printer:IconPrinter,cartridge:IconPackage,tv:IconDeviceTv,navigation:IconMapPin,monitor:IconDeviceDesktop,console:IconDeviceGamepad2,audio:IconHeadphones,network:IconWifi,ups:IconBattery,other:IconQuestionMark};
 const estimateText=o=>o.has_estimate===false?'Уточняется':rub(o.total);
 const filters=['','received','diagnostics','approval','repair','waiting_parts','outsource','ready','issued','cancelled'];
 export function Orders(props){return <JournalGate>{(journal,cacheKey)=><JournalOrders {...props} journal={journal} cacheKey={cacheKey}/>}</JournalGate>}

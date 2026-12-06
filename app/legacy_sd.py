@@ -87,7 +87,7 @@ def phone_values(raw):
     return result
 def category(device):
     d=norm(device)
-    for prefix,k in [('ноутбук','laptop'),('нетбук','laptop'),('телефон','phone'),('смартфон','phone'),('планшет','tablet'),('мфу','printer'),('принтер','printer'),('картридж','cartridge'),('сб ','pc'),('системный блок','pc'),('компьютер','pc'),('пк ','pc')]:
+    for prefix,k in [('ноутбук','laptop'),('нетбук','laptop'),('телефон','phone'),('смартфон','phone'),('планшет','tablet'),('мфу','printer'),('принтер','printer'),('картридж','cartridge'),('телевизор','tv'),('навигатор','navigation'),('видеорегистратор','navigation'),('монитор','monitor'),('игровая приставка','console'),('геймпад','console'),('наушники','audio'),('саундбар','audio'),('роутер','network'),('маршрутизатор','network'),('ибп','ups'),('бесперебойник','ups'),('сб ','pc'),('системный блок','pc'),('компьютер','pc'),('пк ','pc')]:
         if d.startswith(prefix):return k
     return 'other'
 class Config(Strict):
