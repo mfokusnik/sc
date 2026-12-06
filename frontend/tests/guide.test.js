@@ -19,9 +19,11 @@ test('search ignores case, ё and punctuation; title matches outrank incidental 
 });
 test('role relevance separates operational, manager and admin articles',()=>{
  const buyer=p=>p==='buy',director=p=>['forms','orders','intake','reports','wages','pricing'].includes(p);
- assert.deepEqual(articles.filter(a=>isRelevant(a,buyer)).map(a=>a.id),['start','personal-desk','purchases','missing-action','connection','login-help']);
+ assert.deepEqual(articles.filter(a=>isRelevant(a,buyer)).map(a=>a.id),['start','personal-desk','purchases','missing-action','connection','login-help','private-messages']);
  assert.ok(isRelevant(articles.find(a=>a.id==='forms'),director));
  assert.ok(!isRelevant(articles.find(a=>a.id==='admin'),director));
+ assert.ok(isRelevant(articles.find(a=>a.id==='private-messages'),buyer));
+ assert.ok(!isRelevant(articles.find(a=>a.id==='device-reference'),buyer));
 });
 
 const scenarios=[

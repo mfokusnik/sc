@@ -29,9 +29,9 @@ export function ClientFields({name,phone,selected,onValues,onSelect,readOnly=fal
    <TextInput label="Клиент" aria-label="Клиент" autoComplete="off" readOnly={readOnly} required={!(allowSelectedWithoutContact&&selected)} value={name} error={nameError} onChange={e=>changeName(e.currentTarget.value)} rightSection={selected?<IconUser size={16} color="var(--mantine-color-teal-6)"/>:field==='name'&&name.trim().length>=2&&(n!==name.trim()||nameSearch.isFetching)?<Loader size="xs"/>:null}/>
   </SimpleGrid>
   {selected?<Text size="xs" c="teal">Клиент найден в базе</Text>:matches.length>0?<Box className="client-match-list" role="group" aria-label="Найденные клиенты">
-   {field==='phone'&&complete&&phoneSearch.data?.multiple&&<Text size="xs" p="xs">Этот номер указан у нескольких клиентов. Уточните имя или выберите по последней технике.</Text>}
+   {complete&&phoneSearch.data?.multiple&&<Text size="xs" p="xs">Этот номер указан у нескольких клиентов. Уточните имя или выберите по последней технике.</Text>}
    {matches.map(c=><UnstyledButton key={c.id} type="button" className="client-match" onClick={()=>pick(c)}><Group justify="space-between" wrap="wrap"><Text fw={600} size="sm">{c.name}</Text><Text c="dimmed" size="xs">{c.phone}</Text></Group>{c.last_device&&<Text size="xs" c="dimmed">Последняя техника · {c.last_device}</Text>}</UnstyledButton>)}
-   {field==='phone'&&phoneSearch.data?.more&&<Text size="xs" p="xs" c="dimmed">Показаны первые 8 совпадений. Введите имя клиента для уточнения.</Text>}
+   {phoneSearch.data?.more&&phoneReady&&<Text size="xs" p="xs" c="dimmed">Показаны первые 8 совпадений. Введите имя клиента для уточнения.</Text>}
   </Box>:!readOnly&&(field==='phone'&&phoneReady&&phoneSearch.isError||field==='name'&&nameSearch.isError)?<Text size="xs" c="red">Не удалось выполнить поиск клиента. Попробуйте ещё раз.</Text>:null}
  </Stack>
 }
