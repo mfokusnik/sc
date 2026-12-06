@@ -15,7 +15,7 @@ from .security import require
 router=APIRouter(prefix='/api/orders')
 
 def history_ids(model, order, words, *conditions, group_kind=False):
-    query=select(func.max(model.id)).join(Order,Order.id==model.order_id).where(
+    query=select(func.max(model.id)).select_from(model).join(Order,Order.id==model.order_id).where(
         Order.category==order.category,Order.id!=order.id,Order.status!='cancelled',
         func.trim(model.title)!='',*conditions)
     for word in words:
