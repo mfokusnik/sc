@@ -17,6 +17,9 @@ def test_refill_costs_wages_and_no_duplicate_consumption(env):
     first=ok(admin.post(base+'/receipts',json=receipt),201)
     assert ok(admin.post(base+'/receipts',json=receipt),201)['id']==first['id']
     ok(admin.put(base+'/norms/'+str(pid),json={'material_id':m,'grams':100}))
+    chip=ok(admin.post(base+'/materials',json={'title':'Чип','unit':'pcs'}),201)['id']
+    ok(admin.post(base+'/receipts',json={'material_id':chip,'grams':10,'cost':10000,'request_key':str(uuid4())}),201)
+    ok(admin.put(base+'/extra-norms/'+str(pid),json={'material_id':chip,'grams':1}))
     o=ok(eng.post('/api/orders',json={'name':'Тест','phone':'89001234567','category':'cartridge','device':'Test 85','issue':'Заправка'}),201)['order']
     url='/api/orders/'+str(o['id'])
     o=ok(eng.patch(url,json={'version':o['version'],'assignee_id':uid,'status':'repair'}))
@@ -26,14 +29,15 @@ def test_refill_costs_wages_and_no_duplicate_consumption(env):
     o=ok(eng.patch(url,json={'version':o['version'],'status':'ready'}))
     o=ok(eng.patch(url+'/payment',json={'version':o['version'],'paid':True,'issue':True}))
     result=ok(admin.get(base))
-    assert result['materials'][0]['grams']==800
-    assert result['materials'][0]['stock_cost']==120000
-    assert result['purchases']==150000 and result['used_cost']==30000
+    assert next(m for m in result['materials'] if m['id']!=chip)['grams']==800
+    assert next(m for m in result['materials'] if m['id']==chip)['grams']==8
+    assert next(m for m in result['materials'] if m['id']!=chip)['stock_cost']==120000
+    assert result['purchases']==160000 and result['used_cost']==32000
     assert result['covered_count']==1 and result['revenue']==130000
-    assert result['accrued']==10000 and result['contribution']==90000
+    assert result['accrued']==10000 and result['contribution']==88000
     assert ok(eng.get('/api/wages/mine'))['account']['balance']==10000
     with factory() as db:
-        assert db.scalar(select(func.count(TonerMovement.id)))==2
+        assert db.scalar(select(func.count(TonerMovement.id)))==4
         assert db.get(RefillCost,o['id']).complete
 
 def test_debit_rounding_preserves_remaining_value():

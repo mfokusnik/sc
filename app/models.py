@@ -388,6 +388,7 @@ class PasswordRecovery(Base):
 class TonerMaterial(Base):
     __tablename__='toner_materials'
     id: Mapped[int] = mapped_column(primary_key=True)
+    unit: Mapped[str] = mapped_column(String(8),default='g',server_default='g')
     title: Mapped[str] = mapped_column(String(200),unique=True)
     grams: Mapped[int] = mapped_column(BigInteger,default=0)
     stock_cost: Mapped[int] = mapped_column(BigInteger,default=0)
@@ -468,3 +469,10 @@ class BackupRun(Base):
     size: Mapped[int] = mapped_column(BigInteger,default=0)
     mail_status: Mapped[str] = mapped_column(String(24),default='not_requested')
     message: Mapped[str] = mapped_column(String(300),default='')
+
+class RefillExtraNorm(Base):
+    __tablename__='refill_extra_norms'
+    price_item_id: Mapped[int] = mapped_column(ForeignKey('price_items.id'),primary_key=True)
+    material_id: Mapped[int] = mapped_column(ForeignKey('toner_materials.id'),primary_key=True)
+    grams: Mapped[int] = mapped_column(BigInteger)
+    __table_args__=(CheckConstraint('grams > 0'),)
