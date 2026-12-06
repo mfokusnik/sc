@@ -32,3 +32,18 @@ def test_layouts_survive_intake_settings_save(env):
     assert ok(a.get('/api/print-templates/settings'))['templates'][0]['name']=='Мой бланк'
     data['templates'][0]['fields'][0]['visible']=False
     assert a.put('/api/print-templates/settings',json={'templates':data['templates']}).status_code==422
+
+
+def test_embedded_preview_is_only_same_origin_demo(env):
+    import json
+    make,_=env;a=make();e=make('engineer')
+    t=ok(a.get('/api/print-templates/settings'))['templates'][0]
+    params={'config':json.dumps(t),'embedded':'1'}
+    r=a.get('/print/template-preview',params=params)
+    assert r.status_code==200
+    assert r.headers['x-frame-options']=='SAMEORIGIN'
+    assert "script-src 'none'" in r.headers['content-security-policy']
+    assert 'Образец бланка' in r.text
+    assert e.get('/print/template-preview',params=params).status_code==403
+    did=intake(a)['document_id']
+    assert a.get('/print/'+str(did),params={'embedded':'1'}).headers['x-frame-options']=='DENY'

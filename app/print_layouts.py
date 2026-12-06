@@ -91,4 +91,7 @@ def preview(request:Request,config:str=Query(max_length=12000),db:Session=Depend
     o=org(db)
     snapshot={'organization':{k:getattr(o,k) for k in ('name','inn','ogrn','address','phone','terms')},'client':{'name':'Иван Иванов','phone':'+7 (900) 000-00-00'},'order_id':123,'order_number':'000123','kind':layout.kind,'revision':1,'issued_at':'2026-01-01T00:00:00Z','employee':'Сотрудник','category':'Принтер','device':'HP LaserJet Pro M1132','serial_number':'DEMO-123456','issue':'Не захватывает бумагу','kit':'Кабель питания','condition':'Следы эксплуатации','diagnosis_fee':50000,'diagnosis_conditional':True,'diagnosis':'Неисправность узла подачи' if layout.kind!='intake' else '', 'lines':[{'title':'Ремонт узла подачи','qty':1,'unit_price':150000,'discount':0,'total':150000,'warranty_months':3,'warranty_until':'2026-04-01'}] if layout.kind!='intake' else [],'total':150000 if layout.kind!='intake' else 0,'extra_fields':[{'label':'Дополнительное поле','value':'Пример'}],'paid':False,'print_options':o.intake_policy.get('_printing',{})}
     doc=SimpleNamespace(id=0,snapshot=snapshot,digest='Предпросмотр')
-    return HTMLResponse(render(doc,str(request.base_url).rstrip('/'),layout=layout))
+    html=render(doc,str(request.base_url).rstrip('/'),layout=layout)
+    if request.query_params.get('embedded')=='1':
+        html=html.replace('</head>','<style>.screenbar{display:none}.paper{margin:0 auto;box-shadow:none;width:100%}body{background:#fff}</style></head>',1)
+    return HTMLResponse(html)

@@ -109,6 +109,10 @@ async def security_headers(request, call_next):
         # Mantine and AG Grid generate styles at runtime. No inline scripts or eval.
         style="'self' 'unsafe-inline'" if request.url.path in ('/','/mobile','/mobile/') and (UI/'index.html').is_file() or request.url.path.startswith('/ui/') else "'self'"
         res.headers['Content-Security-Policy']=f"default-src 'self'; script-src 'self'; style-src {style}; img-src 'self' blob: data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    elif request.url.path=='/print/template-preview' and request.query_params.get('embedded')=='1' and res.status_code==200:
+        # Only the fictional, authorized preview may be embedded in the same SC origin.
+        res.headers['X-Frame-Options']='SAMEORIGIN'
+        res.headers['Content-Security-Policy']="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
     else: res.headers['Content-Security-Policy']="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; base-uri 'none'"
     return res
 
