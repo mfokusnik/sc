@@ -118,7 +118,14 @@ export const contextTopics={
  showcase:['sales','missing-action'],
  sales:['sales','missing-action'],
  prices:['rates','refill'],
- 'wage-policy':['rates','missing-wage']
+ 'wage-policy':['rates','missing-wage'],
+ rules:['commercial-rules','rates'],
+ users:['staff-accounts','staff-profiles'],
+ settings:['admin','staff-accounts'],
+ 'print-templates':['workflow','print-error'],
+ 'journal-layout':['journal-layout','journal-views'],
+ 'device-library':['device-reference','equipment-catalog'],
+ messages:['private-messages','my-profile']
 };
 export const helpTopics=(page,articles)=> (contextTopics[page]||['missing-action','connection','start']).map(id=>articles.find(a=>a.id===id)).filter(Boolean);
 
