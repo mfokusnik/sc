@@ -348,3 +348,6 @@ body{color:var(--sc-ink);background:var(--sc-canvas)}
 
 /* Keep the search label intact in the narrow sidebar; the shortcut is in the tooltip. */
 .search-trigger .search-trigger-label{white-space:nowrap;flex:1;min-width:0;line-height:1.3}.search-trigger svg{flex:none}.search-trigger{min-height:36px}@media(max-width:47.99em){.search-trigger{min-height:44px}}
+
+/* Keep the live print preview beside the editor on wide screens, not below it. */
+@media (min-width:75em){.sc-print-preview{position:sticky;top:76px;align-self:start;min-width:0}}
