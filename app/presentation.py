@@ -25,14 +25,17 @@ def line_dict(x,u):
 
 def order_dict(db,o,u,full=False,prepared=None):
     d=fields(o,'id','category','device','issue','kit','condition','attributes','status','diagnosis_fee','diagnosis_conditional','diagnosis','internal_note','assignee_id','created_by','created_at','updated_at','version','paid_at','paid_by','paid_total','issued_on','return_order_id','warranty_decision','outsource_vendor','outsource_note','outsource_cost','outsource_paid_at')
+    if prepared is not None and 'legacy_raw' in o.attributes:
+        d['attributes']={k:v for k,v in o.attributes.items() if k!='legacy_raw'}
     from .intake_config import location_label
     storage_label=location_label(db,o.storage_key) if prepared is None else (prepared['locations'].get(o.storage_key,o.storage_key) if o.storage_key else '')
     d.update(storage_key=o.storage_key,storage_label=storage_label,intake_details=o.intake_details,diagnosis_price_id=o.diagnosis_price_id,diagnosis_title=o.diagnosis_title)
     from .status_settings import order_variant
-    d['status_variant']=order_variant(db,o)
+    d['status_variant']=order_variant(db,o,prepared['variants'] if prepared is not None else None)
     saved_type=o.attributes.get('_equipment_type') or {}
     if saved_type:
-        current_type=next((x for x in org(db).intake_policy.get(o.category,{}).get('equipment_types',[]) if x['key']==saved_type.get('key')),None)
+        policy=prepared['policy'] if prepared is not None else org(db).intake_policy
+        current_type=next((x for x in policy.get(o.category,{}).get('equipment_types',[]) if x['key']==saved_type.get('key')),None)
         d['equipment_type']={'key':saved_type['key'],'label':current_type['label'] if current_type else saved_type['label']}
     else:d['equipment_type']=None
     d.update(number=order_number(o),archived=o.archived,callback_on=o.callback_on,ready_since=o.ready_since)
@@ -76,7 +79,8 @@ def order_list(db,orders,u):
     clients={c.id:c for c in db.scalars(select(Client).where(Client.id.in_({o.client_id for o in rows})))}
     uids={o.assignee_id for o in rows if o.assignee_id is not None}
     users={x.id:x for x in db.scalars(select(User).where(User.id.in_(uids)))} if uids else {}
-    locations={r['key']:r['label'] for r in org(db).storage_locations}
+    organization=org(db)
+    locations={r['key']:r['label'] for r in organization.storage_locations}
     unread=dict(db.execute(select(StaffNotification.order_id,func.count()).where(StaffNotification.order_id.in_(ids),StaffNotification.recipient_id==u.id,StaffNotification.comment_id.is_not(None),StaffNotification.read_at.is_(None)).group_by(StaffNotification.order_id)).all())
-    prepared={'lines':grouped,'clients':clients,'users':users,'locations':locations,'discussion_unread':unread}
+    prepared={'policy':organization.intake_policy,'variants':organization.status_labels.get('_variants',[]),'lines':grouped,'clients':clients,'users':users,'locations':locations,'discussion_unread':unread}
     return [order_dict(db,o,u,prepared=prepared) for o in rows]

@@ -170,26 +170,43 @@ def client_directory(q:str='',limit:int=50,offset:int=0,sort:s.Literal['new','na
     filters=[]
     if q:
         filters.append(or_(*client_search_conditions(q)))
-    counts=select(Order.client_id.label('cid'),func.count(Order.id).label('orders'),func.max(Order.created_at).label('last_order')).group_by(Order.client_id).subquery()
+    counts=select(Order.client_id.label('cid'),func.count(Order.id).label('orders'),func.max(case((Order.attributes['legacy_missing_intake'].as_boolean()==True,None),else_=Order.created_at)).label('last_order')).group_by(Order.client_id).subquery()
     ordering={'new':Client.id.desc(),'name':func.lower(Client.name).asc(),'visits':func.coalesce(counts.c.orders,0).desc(),'recent':counts.c.last_order.desc().nulls_last()}[sort]
     rows=db.execute(select(Client,counts.c.orders,counts.c.last_order).outerjoin(counts,counts.c.cid==Client.id).where(*filters).order_by(ordering,Client.id.desc()).offset(offset).limit(limit))
     return {'total':db.scalar(select(func.count(Client.id)).where(*filters)), 'items':[{**client_dict(c),'order_count':n or 0,'last_order':last} for c,n,last in rows]}
 
 @app.get('/api/client-directory/{cid}')
-def client_history(cid:int,limit:int=50,offset:int=0,db:Session=Depends(db_session),u=Depends(require('orders'))):
-    c=get(db,Client,cid); limit=min(100,max(1,limit)); offset=max(0,offset)
-    query=select(Order).where(Order.client_id==cid)
-    return {'client':client_dict(c),'total':db.scalar(select(func.count(Order.id)).where(Order.client_id==cid)), 'orders':order_list(db,db.scalars(query.order_by(Order.created_at.desc(),Order.id.desc()).offset(offset).limit(limit)),u)}
+def client_history(cid:int,limit:int=50,offset:int=0,q:str='',kind:s.Literal['all','repair','refill']='all',db:Session=Depends(db_session),u=Depends(require('orders'))):
+    client=get(db,Client,cid)
+    filters=[Order.client_id==cid]
+    term=q.strip()[:100]
+    if term:
+        filters.append(or_(*order_identity_matches(term)))
+    intake_kind=Order.attributes['intake_kind'].as_string()
+    if kind=='refill':
+        filters.append(intake_kind=='refill')
+    elif kind=='repair':
+        filters.append(or_(intake_kind.is_(None),intake_kind!='refill'))
+    missing=case((Order.attributes['legacy_missing_intake'].as_boolean()==True,1),else_=0)
+    total=db.scalar(select(func.count(Order.id)).where(*filters))
+    page=select(Order).where(*filters).order_by(*order_search_rank(term),missing,Order.created_at.desc(),Order.id.desc()).offset(max(0,offset)).limit(min(100,max(1,limit)))
+    return {'client':client_dict(client),'total':total,'orders':order_list(db,db.scalars(page),u)}
+
+def order_identity_matches(q):
+    conditions=[text_matches(Order.device,q),text_matches(Order.issue,q),serial_matches(q),text_matches(Order.attributes['custom_search'].as_string(),q)]
+    if q.lstrip('#'):
+        conditions.append(text_matches(Order.attributes['legacy_number'].as_string(),q.lstrip('#')))
+    if re.fullmatch(r'[A-Za-z0-9]+-\d{1,9}',q.lstrip('#')):
+        label,num=q.lstrip('#').rsplit('-',1);conditions.append((Order.series==label.upper()) & (Order.sequence==int(num)))
+    if q.lstrip('#').isdigit() and len(q.lstrip('#'))<10: conditions.extend([Order.id==int(q.lstrip('#')),Order.sequence==int(q.lstrip('#'))])
+    return conditions
 
 def order_search_filters(q: str):
     q=q.strip()[:100]
     if not q: return []
-    conditions=[text_matches(Order.device,q),text_matches(Order.issue,q),text_matches(Client.name,q),serial_matches(q),text_matches(Order.attributes['custom_search'].as_string(),q),text_matches(Order.attributes['legacy_number'].as_string(),q.lstrip('#'))]
+    conditions=[*order_identity_matches(q),text_matches(Client.name,q)]
     key=search_phone(q)
     if key: conditions.extend([Client.phone_key.contains(key,autoescape=True),Client.id.in_(select(Order.client_id).where(text_matches(Order.attributes['legacy_phones'].as_string(),key)))])
-    if re.fullmatch(r'[A-Za-z0-9]+-\d{1,9}',q.lstrip('#')):
-        label,num=q.lstrip('#').rsplit('-',1);conditions.append((Order.series==label.upper()) & (Order.sequence==int(num)))
-    if q.lstrip('#').isdigit() and len(q.lstrip('#'))<10: conditions.extend([Order.id==int(q.lstrip('#')),Order.sequence==int(q.lstrip('#'))])
     return [or_(*conditions)]
 
 def order_search_rank(q):
@@ -501,6 +518,18 @@ def apply_rule(oid:int,rid:int,body:s.Version,db:Session=Depends(db_session),u=D
     if not p.active or r.discount>p.price: raise HTTPException(422,'Цена изменилась. Проверьте правило в настройках')
     if p.id==o.diagnosis_price_id:raise HTTPException(422,'Добавьте диагностику отдельно по условиям приёма')
     db.add(OrderLine(order_id=oid,price_item_id=p.id,title=p.title,qty=1,unit_price=p.price,unit_cost=p.cost,line_kind=p.line_kind,discount=r.discount,rule_id=r.id,rule_revision=r.revision)); touch(o); event(db,u,'rule.applied','order',oid,{'rule_id':r.id,'revision':r.revision,'discount':r.discount}); db.commit(); return order_dict(db,o,u,True)
+@app.get('/api/parts/overview')
+def purchase_overview(db:Session=Depends(db_session),u=Depends(require('buy'))):
+    pending=select(PartAlternative.id).where(PartAlternative.part_id==PartRequest.id,PartAlternative.state=='pending').exists()
+    active=Order.status.not_in(('issued','cancelled'))
+    ready=active & (PartRequest.status=='approved') & ~pending
+    approval=active & ((PartRequest.status=='requested') | (pending & PartRequest.status.in_(('approved','ordered'))))
+    counts=select(func.count().filter(ready).label('approved'),func.count().filter(approval).label('requested'),
+                  func.count().filter(PartRequest.status=='ordered').label('ordered'),
+                  func.count().filter(PartRequest.status=='purchased').label('purchased')).select_from(PartRequest).join(Order,Order.id==PartRequest.order_id)
+    priority=select(PartRequest.id,PartRequest.title,PartRequest.qty,PartRequest.order_id,PartRequest.estimated,Order.device).join(Order,Order.id==PartRequest.order_id).where(ready).order_by(PartRequest.id).limit(5)
+    return {**db.execute(counts).mappings().one(),'priority':db.execute(priority).mappings().all()}
+
 @app.get('/api/parts')
 def parts(db:Session=Depends(db_session),u=Depends(current)):
     if not (can(u,'buy') or can(u,'orders')): raise HTTPException(403,'Недостаточно прав')

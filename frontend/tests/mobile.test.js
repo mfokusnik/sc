@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {isCompactPath,mobileActions,mobilePart,mobileQueue,purchaseOverview} from '../src/mobile-model.js';
+import {isCompactPath,mobileActions,mobilePart,mobileQueue} from '../src/mobile-model.js';
 import {filterParts} from '../src/procurement.js';
 
 test('compact route and part id do not accept arbitrary paths or invalid ids',()=>{
@@ -32,11 +32,9 @@ test('mobile purchase counts equal list filters and ready list excludes unresolv
  {id:8,status:'requested',order_status:'cancelled'},
  {id:9,status:'recommended',order_status:'repair'}
  ];
- const summary=purchaseOverview(rows);
- for(const [field,queue] of [['approved','ready-to-buy'],['requested','approval-needed'],['ordered','ordered'],['purchased','purchased']]){
-  assert.equal(summary[field],filterParts(rows,queue,'all','').length);
- }
- assert.deepEqual([summary.approved,summary.requested,summary.ordered,summary.purchased],[2,3,1,1]);
- assert.deepEqual(summary.priority.map(p=>p.id),[3,5]);
- assert.equal(rows[0].id,5);
+ const ids=queue=>filterParts(rows,queue,'all','').map(p=>p.id);
+ assert.deepEqual(ids('ready-to-buy'),[5,3]);
+ assert.deepEqual(ids('approval-needed'),[1,2,6]);
+ assert.deepEqual(ids('ordered'),[6]);
+ assert.deepEqual(ids('purchased'),[7]);
 });

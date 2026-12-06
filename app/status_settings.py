@@ -22,10 +22,10 @@ class StatusVariant(Strict):
 def status_variants(db):
     return org(db).status_labels.get('_variants',[])
 
-def order_variant(db,o):
+def order_variant(db,o,variants=None):
     saved=o.attributes.get('_status_variant')
     if not isinstance(saved,dict) or saved.get('base')!=o.status:return None
-    current=next((v for v in status_variants(db) if v['key']==saved.get('key') and v['base']==o.status),None)
+    current=next((v for v in (status_variants(db) if variants is None else variants) if v['key']==saved.get('key') and v['base']==o.status),None)
     return current or saved
 
 MEANINGS={

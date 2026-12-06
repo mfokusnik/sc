@@ -280,6 +280,27 @@ def check_import_analytics(origin):
         finally:browser.close()
 
 
+def check_repeat_visit(page,origin,order):
+    """Exercise the handoff from history to a refill on a narrow screen."""
+    page.goto(origin)
+    page.get_by_role('button',name='Меню',exact=True).click()
+    page.locator('.sidebar').get_by_text('Клиенты',exact=True).click()
+    page.get_by_label('Поиск клиентов').fill(order['client']['name'])
+    page.locator('button.directory-row').filter(has_text=order['client']['name']).click()
+    dialog=page.locator('.drawer-workspace')
+    lookup=dialog.get_by_label('Поиск в истории клиента')
+    lookup.fill(order['device'])
+    result=dialog.locator('.directory-row').filter(has_text=order['device'])
+    expect(result).to_have_count(1)
+    result.click()
+    page.get_by_role('button',name='К предыдущей записи').click()
+    expect(lookup).to_have_value(order['device'])
+    dialog.get_by_role('button',name='Принять картриджи').click()
+    expect(dialog.get_by_label('Клиент',exact=True)).to_have_value(order['client']['name'])
+    expect(dialog.get_by_label('Телефон',exact=True)).to_have_value(order['client']['phone'])
+    fits(page)
+
+
 def check_client_knowledge(origin):
     with sync_playwright() as p:
         browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None),args=['--no-sandbox'])
@@ -302,7 +323,7 @@ def check_client_knowledge(origin):
                 r=ctx.request.post(origin+path,headers={'X-CSRF-Token':csrf},data=data)
                 assert r.ok,r.text
                 return r.json()
-            call('/api/orders',{'name':'Иван Петров','phone':'89001234567','category':'laptop','device':'ThinkPad T480','issue':'Не включается'})
+            existing=call('/api/orders',{'name':'Иван Петров','phone':'89001234567','category':'laptop','device':'ThinkPad T480','issue':'Не включается'})['order']
             page.locator('.sidebar').get_by_text('Заявки',exact=True).click()
             page.get_by_role('button',name='Новая заявка',exact=True).click()
             drawer=page.locator('.drawer-workspace')
@@ -355,6 +376,9 @@ def check_client_knowledge(origin):
             assert len(ctx.pages)==1
             capture(page,'guide-desktop')
             page.set_viewport_size({'width':390,'height':844})
+            expect(page.get_by_role('button',name='Оглавление',exact=True)).to_be_visible()
+            page.wait_for_function("document.documentElement.scrollWidth <= window.innerWidth + 1",timeout=2000)
+            assert page.get_by_role('button',name='Профиль',exact=True).bounding_box()['x'] + page.get_by_role('button',name='Профиль',exact=True).bounding_box()['width'] <= 391
             fits(page)
             page.get_by_role('button',name='Оглавление',exact=True).click()
             expect(page.get_by_role('navigation',name='Темы документации')).to_be_visible()
@@ -378,6 +402,7 @@ def check_client_knowledge(origin):
             fits(page);capture(page,'guide-context-mobile')
             help_dialog.get_by_role('button',name='Закрыть помощь').click()
             expect(drawer.get_by_label('Клиент',exact=True)).to_have_value('Иван Петров')
+            check_repeat_visit(page,origin,existing)
             assert not errors,errors
         except Exception:
             capture(page,'client-knowledge-failure');raise

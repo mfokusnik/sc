@@ -37,3 +37,24 @@ def test_mobile_public_metadata_never_contains_account_data(env,monkeypatch,tmp_
         assert response.status_code==200 and 'SC test' in response.text
         assert response.headers['cache-control']=='no-store'
         assert "style-src 'self' 'unsafe-inline'" in response.headers['content-security-policy']
+
+def test_purchase_overview_is_bounded_and_role_scoped(env):
+    from app.models import PartRequest,Order
+    from test_workflows import intake
+    make,factory=env
+    order=intake(make())['order']
+    with factory.begin() as db:
+        o=db.get(Order,order['id'])
+        items=[PartRequest(order_id=o.id,created_by=o.created_by,title='Деталь',status=status) for status in ['approved']*7+['requested','ordered','purchased']]
+        db.add_all(items)
+        db.flush()
+        ids=[item.id for item in items]
+    overview=make('buyer').get('/api/parts/overview').json()
+    assert [overview[k] for k in ('approved','requested','ordered','purchased')]==[7,1,1,1]
+    assert [p['id'] for p in overview['priority']]==ids[:5]
+    assert make('reception').get('/api/parts/overview').status_code==403
+    with factory.begin() as db:
+        db.get(Order,order['id']).status='issued'
+    closed=make('buyer').get('/api/parts/overview').json()
+    assert not closed['priority'] and closed['requested']==closed['approved']==0
+    assert closed['purchased']==1

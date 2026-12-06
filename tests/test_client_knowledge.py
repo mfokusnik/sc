@@ -87,3 +87,26 @@ def test_knowledge_abbreviations_and_symptom_aliases(env):
     data=ok(eng.get('/api/knowledge',params={'category':'printer','symptom':'зажёвывает бумагу'}))
     assert data['cases'][0]['id']==printer
     assert any(g['key']=='paper_feed' for g in data['symptom_groups'])
+
+def test_shared_phone_and_scoped_history(env):
+    make,factory=env
+    staff=make('reception')
+    body={'phone':'89001234567','category':'printer','issue':'Шум'}
+    first=ok(staff.post('/api/orders',json={**body,'name':'Анна','device':'Принтер A'}),201)['order']
+    second=ok(staff.post('/api/orders',json={**body,'name':'Инна','device':'Принтер B'}),201)['order']
+    with factory.begin() as db:
+        order=db.get(Order,first['id'])
+        order.attributes={**order.attributes,'legacy_number':'N-900','legacy_raw':['исходная строка']}
+    matches=ok(staff.get('/api/clients/phone-match',params={'q':body['phone'],'name':'Анн'}))
+    assert matches['multiple'] and len(matches['items'])==1
+    assert matches['items'][0]['last_device']=='Принтер A'
+    path='/api/client-directory/'+str(first['client']['id'])
+    refill=ok(staff.post('/api/cartridge-intake',json={'client_id':first['client']['id'],'rows':[{'model':'85A'}]}),201)
+    assert refill['client']['id']==first['client']['id']
+    for term in ('N-900', 'Принтер', 'Шум'):
+        history=ok(staff.get(path,params={'q':term,'kind':'repair'}))
+        assert history['total']==1 and history['orders'][0]['id']==first['id']
+        assert 'legacy_raw' not in history['orders'][0]['attributes']
+    assert ok(staff.get(path,params={'kind':'refill'}))['total']==1
+    assert ok(staff.get(path,params={'q':second['device']}))['total']==0
+    assert ok(staff.get('/api/orders/'+str(first['id'])))['attributes']['legacy_raw']

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from .db import db_session
-from .models import Client
+from .models import Client, Order
 from .domain import phone_key, get
 from .presentation import client_dict
 from .security import require
@@ -21,11 +21,22 @@ def phone_variants(phone):
     return sorted(keys)
 
 @router.get('/api/clients/phone-match')
-def match_phone(q:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
+def match_phone(q:str='',name:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
     keys=phone_variants(q[:60])
     if not keys:return {'items':[],'multiple':False,'complete':False}
-    rows=list(db.scalars(select(Client).where(Client.phone_key.in_(keys)).order_by(Client.id.desc()).limit(9)))
-    return {'items':[client_dict(c) for c in rows[:8]],'multiple':len(rows)>1,'more':len(rows)>8,'complete':True}
+    query=select(Client).where(Client.phone_key.in_(keys))
+    multiple=db.scalar(select(query.with_only_columns(Client.id).offset(1).limit(1).exists()))
+    if name.strip():
+        query=query.where(func.lower(Client.name).contains(name.strip()[:100].lower(),autoescape=True))
+    rows=list(db.scalars(query.order_by(Client.id.desc()).limit(9)))
+    items=[client_dict(c) for c in rows[:8]]
+    if multiple and items:
+        ids=[item['id'] for item in items]
+        ranked=select(Order.client_id,Order.device,func.row_number().over(partition_by=Order.client_id,order_by=(Order.created_at.desc(),Order.id.desc())).label('position')).where(Order.client_id.in_(ids)).subquery()
+        latest=dict(db.execute(select(ranked.c.client_id,ranked.c.device).where(ranked.c.position==1)).all())
+        for item in items:
+            item['last_device']=latest.get(item['id'])
+    return {'items':items,'multiple':bool(multiple),'more':len(rows)>8,'complete':True}
 
 @router.get('/api/clients/name-match')
 def match_name(q:str='',db:Session=Depends(db_session),u=Depends(require('orders'))):
