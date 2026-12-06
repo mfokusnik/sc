@@ -85,7 +85,10 @@ UNPRICED_CARTRIDGES = (
     ('Kyocera TK-5240C', ('TK5240C',)),
     ('Kyocera TK-5240M', ('TK5240M',)),
     ('Kyocera TK-5240Y', ('TK5240Y',)),
-    ('Xerox 106R01378', ('106R01378',)),
+    ('Xerox 106R01378', ('106R01378', 'Xerox 3100')),
+    ('Xerox 013R00625', ('013R00625', 'Xerox 3119')),
+    ('Xerox 108R00908', ('108R00908', 'Xerox 3140')),
+    ('Xerox 108R00909', ('108R00909', 'Xerox 3140')),
     ('Xerox 106R01485', ('106R01485',)),
 )
 # General names only; each value has optional search synonyms. These never
