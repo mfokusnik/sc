@@ -86,3 +86,17 @@ def test_personal_balance_preference_and_own_balance_only(env):
     assert b.get('/api/wages/mine/balance').status_code==403
     p=b.get(URL).json()['preferences']
     assert not b.put(URL,json={**p,'show_balance':True}).json()['preferences']['show_balance']
+
+
+def test_personal_menu_order_keeps_permissions_and_other_users(env):
+    make,_=env
+    a=make();e=make('engineer');b=make('buyer')
+    original=e.get(URL).json()['preferences'];p=a.get(URL).json()['preferences']
+    saved=a.put(URL,json={**p,'pinned':['messages','orders'],'menu_order':['clients','overview','sales']})
+    assert saved.status_code==200,saved.text
+    actual=make().get(URL).json()['preferences']
+    assert actual['pinned']==['messages','orders'] and actual['menu_order'][:3]==['clients','overview','sales']
+    assert e.get(URL).json()['preferences']['menu_order']==original['menu_order']
+    bp=b.get(URL).json()['preferences']
+    assert b.put(URL,json={**bp,'menu_order':['orders']}).status_code==403
+    assert a.put(URL,json={**p,'menu_order':['clients','clients']}).status_code==422

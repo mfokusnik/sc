@@ -345,3 +345,6 @@ body{color:var(--sc-ink);background:var(--sc-canvas)}
 [data-mantine-color-scheme=dark]{--sc-accent:var(--mantine-color-brand-5);--sc-active:color-mix(in srgb,var(--mantine-color-brand-5) 15%,var(--sc-surface))}
 
 .sc-recovery{max-width:540px;margin:32px auto;padding:20px;border:1px solid var(--sc-line,#d0d5dd);border-radius:10px;background:var(--sc-surface,#fff);color:var(--sc-ink,#222);font:14px system-ui;line-height:1.5}.sc-recovery h2{font-size:20px;margin:0 0 8px}.sc-recovery-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.sc-recovery button{font:inherit;padding:8px 12px;border:1px solid #777;border-radius:6px;background:transparent;color:inherit;cursor:pointer}.sc-recovery button:disabled{opacity:.5;cursor:wait}.sc-recovery small{display:block;margin-top:12px;overflow-wrap:anywhere}.sc-chat-back{flex-shrink:0}
+
+/* Keep the search label intact in the narrow sidebar; the shortcut is in the tooltip. */
+.search-trigger .search-trigger-label{white-space:nowrap;flex:1;min-width:0;line-height:1.3}.search-trigger svg{flex:none}.search-trigger{min-height:36px}@media(max-width:47.99em){.search-trigger{min-height:44px}}

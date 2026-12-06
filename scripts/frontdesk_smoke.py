@@ -848,9 +848,10 @@ def check_personal_workspace(origin):
         modal=settings()
         modal.get_by_role('button',name='AI · Подобрать').click()
         expect(modal.get_by_text('Рекомендация по роли',exact=True)).to_be_visible()
-        assert ctx.request.get(origin+'/api/workspace').json()['preferences']['pinned']==['overview','orders','clients','showcase','sales','parts','my-wages']
+        assert ctx.request.get(origin+'/api/workspace').json()['preferences']['pinned']==['overview','orders','clients','showcase','sales','parts','my-wages','messages']
         modal.get_by_role('button',name='Использовать как черновик').click()
         modal.get_by_role('button',name='Заявки: выше',exact=True).click()
+        modal.get_by_role('button',name='В «Ещё»: Сообщения: выше',exact=True).click()
         modal.get_by_role('checkbox',name='Учитывать мои действия').check()
         modal.get_by_role('textbox',name='Стартовая страница',exact=True).click()
         page.get_by_role('option',name='Заявки',exact=True).click()
@@ -862,7 +863,7 @@ def check_personal_workspace(origin):
         modal.get_by_role('button',name='Сохранить',exact=True).click()
         expect(modal).to_have_count(0)
         prefs=ctx.request.get(origin+'/api/workspace').json()['preferences']
-        assert prefs['pinned'][0]=='orders' and prefs['tabs'][0]=='lines' and prefs['quick_actions'][0]=='cartridges' and prefs['intake_first']=='device'
+        assert prefs['pinned'][0]=='orders' and prefs['menu_order'].index('messages')<prefs['menu_order'].index('my-wages') and prefs['tabs'][0]=='lines' and prefs['quick_actions'][0]=='cartridges' and prefs['intake_first']=='device'
         page.reload()
         expect(page.get_by_role('heading',name='Заявки',exact=True)).to_be_visible()
         page.locator('.sidebar').get_by_text('Настройки',exact=True).click()

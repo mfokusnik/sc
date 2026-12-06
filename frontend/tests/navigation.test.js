@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {navLayout,mayOpen,sectionFor} from '../src/navigation.js';
+import {navLayout,mayOpen,sectionFor,personalMenu} from '../src/navigation.js';
 const has=xs=>p=>xs.includes(p);
 test('administrator settings separate from work and management',()=>{
  const h=has(['orders','intake','pricing','settings','archive','users','reports','wages','staff_access','own_wages','buy']);const l=navLayout(h);
@@ -19,3 +19,10 @@ test('engineer and buyer see only authorized work',()=>{
 });
 
 test('finance can manage wages but cannot provision staff or administer',()=>{const h=has(['wages','own_wages']);assert.ok(mayOpen('wages',h));assert.ok(mayOpen('my-wages',h));assert.ok(!mayOpen('staff-access',h));assert.ok(!mayOpen('administration',h));});
+
+test('personal order applies to pinned and overflow menus without granting rights',()=>{
+ const allowed=['overview','orders','clients','messages'];
+ assert.deepEqual(personalMenu(allowed,['messages','orders'],['clients','overview','wages']),{primary:['messages','orders'],remaining:['clients','overview']});
+ assert.deepEqual(personalMenu(allowed,['wages','orders','orders'],['clients','clients']),{primary:['orders'],remaining:['clients','overview','messages']});
+ assert.deepEqual(personalMenu(allowed,[],null),{primary:[],remaining:allowed});
+});

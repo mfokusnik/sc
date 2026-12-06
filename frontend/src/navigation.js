@@ -20,3 +20,11 @@ export function sectionFor(page,layout){
  if(page==='management'||layout.manager.includes(page))return 'management';
  return ['mine','accepted'].includes(page)?'orders':page;
 }
+
+// Pinned items have their own order; remaining items follow the personal menu order.
+// New or newly permitted routes are appended, and revoked permissions are ignored.
+export function personalMenu(allowed,pinned=[],menuOrder=[]){
+ const visible=new Set(allowed),primary=[...new Set(pinned||[])].filter(p=>visible.has(p));
+ const ordered=[...new Set([...(menuOrder||[]),...allowed])].filter(p=>visible.has(p));
+ return {primary,remaining:ordered.filter(p=>!primary.includes(p))};
+}

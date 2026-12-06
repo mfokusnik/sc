@@ -29,6 +29,7 @@ ACTIONS=('intake','cartridges')
 
 class Preferences(Strict):
     pinned:list[str]|None=Field(default=None,max_length=len(ROUTES))
+    menu_order:list[str]|None=Field(default=None,max_length=len(ROUTES))
     home:str|None=None
     assignment:Literal['all','mine','accepted','unassigned']='all'
     category:Literal['all','repair','cartridge']='all'
@@ -41,11 +42,11 @@ class Preferences(Strict):
     learning:bool=False
     show_balance:bool=False
 
-    @field_validator('pinned','tabs','columns','quick_actions')
+    @field_validator('pinned','menu_order','tabs','columns','quick_actions')
     @classmethod
     def valid_list(cls,v,info):
         if v is None:return v
-        allowed={'pinned':ROUTES,'tabs':TABS,'columns':COLUMNS,'quick_actions':ACTIONS}[info.field_name]
+        allowed={'pinned':ROUTES,'menu_order':ROUTES,'tabs':TABS,'columns':COLUMNS,'quick_actions':ACTIONS}[info.field_name]
         if info.field_name=='columns':
             import re
             if any(x not in BASE and x not in OPTIONAL and not re.fullmatch(r'extra:(pc|laptop|phone|tablet|printer|cartridge|other):[a-zA-Z0-9_-]{1,36}',x) for x in v):raise ValueError('Недопустимая колонка')
@@ -79,6 +80,8 @@ def preferences(u,row):
     allowed=allowed_routes(u)
     if not can(u,'own_wages'):p.show_balance=False
     p.pinned=allowed if p.pinned is None else [x for x in p.pinned if x in allowed]
+    ordered=[x for x in (p.menu_order or []) if x in allowed]
+    p.menu_order=[*ordered,*[x for x in allowed if x not in ordered]]
     p.home=p.home if p.home in allowed else ('overview' if can(u,'reports') and 'overview' in allowed else 'orders' if 'orders' in allowed else next(iter(allowed),None))
     return p
 
@@ -113,7 +116,7 @@ def get_workspace(db:Session=Depends(db_session),u=Depends(current)):
 @router.put('')
 def save_workspace(body:Preferences,db:Session=Depends(db_session),u=Depends(current)):
     allowed=allowed_routes(u)
-    if body.home is not None and body.home not in allowed or any(r not in allowed for r in body.pinned or []):
+    if body.home is not None and body.home not in allowed or any(r not in allowed for r in (body.pinned or [])+(body.menu_order or [])):
         raise HTTPException(403,'Раздел недоступен')
     if not can(u,'own_wages'):body.show_balance=False
     row=locked(db,u)
