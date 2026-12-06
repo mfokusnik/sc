@@ -4,7 +4,6 @@ Curated equipment names from the legacy aggregate (SC_перенос), plus gene
 service vocabulary. These are suggestions, NOT stock, compatibility claims,
 confirmed diagnostics or tariffs. No customer text, serials or personal data.
 """
-import re
 from .cartridge_models import exact_model_key
 
 MODELS = {
@@ -73,7 +72,6 @@ UNPRICED_CARTRIDGES = (
     ('HP CF280X', ('HP 80X', '80X', 'CF280X')),
     ('HP CF230X', ('HP 30X', '30X', 'CF230X')),
     ('HP CF232A', ('HP 32A', '32A', 'CF232A')),  # drum
-    ('HP CF218X', ('CF218X',)),
     ('Samsung MLT-D105S', ('D105S',)),
     ('Samsung MLT-D105L', ('D105L',)),
     ('Samsung MLT-D103S', ('D103S',)),
@@ -190,16 +188,22 @@ PARTS = {
 def normalize(value):
     return ' '.join(value.casefold().replace('ё','е').split())
 
-def model_suggestions(category,query):
+def reference_models(category):
+    return list(v for v,_ in UNPRICED_CARTRIDGES) if category=='cartridge' else list(MODELS.get(category,()))
+
+def model_suggestions(category,query,configured=None):
     words=normalize(query).split()
-    matches=[v for v in MODELS.get(category,()) if all(w in normalize(v) for w in words)]
+    prefixes={'laptop':{'ноутбук','ноутбуки'},'phone':{'телефон','смартфон'},'tablet':{'планшет'},'printer':{'принтер'}}
+    words=[w for w in words if w not in prefixes.get(category,set())]
+    matches=[v for v in (reference_models(category) if configured is None else configured) if all(w in normalize(v) for w in words)]
     return [{'value':v,'uses':0} for v in matches[:8]]
 
-def cartridge_suggestions(query):
+def cartridge_suggestions(query,configured=None):
     q=exact_model_key(query)
-    if not q:return []
     matches=[]
-    for model,aliases in UNPRICED_CARTRIDGES:
+    aliases_by_model=dict(UNPRICED_CARTRIDGES)
+    for model in reference_models('cartridge') if configured is None else configured:
+        aliases=aliases_by_model.get(model,())
         keys=[exact_model_key(x) for x in (model,*aliases)]
         if any(q in k for k in keys):
             matches.append((q not in keys,model))
