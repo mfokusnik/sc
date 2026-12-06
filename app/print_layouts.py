@@ -93,5 +93,9 @@ def preview(request:Request,config:str=Query(max_length=12000),db:Session=Depend
     doc=SimpleNamespace(id=0,snapshot=snapshot,digest='Предпросмотр')
     html=render(doc,str(request.base_url).rstrip('/'),layout=layout)
     if request.query_params.get('embedded')=='1':
-        html=html.replace('</head>','<style>.screenbar{display:none}.paper{margin:0 auto;box-shadow:none;width:100%}body{background:#fff}</style></head>',1)
+        width,height=(210,297) if layout.paper=='A4' else (148,210)
+        if layout.orientation=='landscape':width,height=height,width
+        # Preview keeps the real paper proportions and field columns even on a phone.
+        css=f'<style>.screenbar{{display:none}}.paper{{margin:0 auto;box-shadow:none;width:{width}mm;min-height:{height}mm;padding:{layout.margin}mm}}.paper .fields{{grid-template-columns:repeat({layout.columns},minmax(0,1fr))}}body{{background:#fff}}</style>'
+        html=html.replace('</head>',css+'</head>',1)
     return HTMLResponse(html)
