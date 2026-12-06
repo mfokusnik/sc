@@ -57,6 +57,8 @@ from .refill_economics import router as refill_economics_router, snapshot_refill
 app.include_router(refill_economics_router)
 app.include_router(legacy_sd_router)
 app.include_router(access_router)
+from .staff_profiles import router as staff_profiles_router
+app.include_router(staff_profiles_router)
 app.include_router(operations_router)
 app.include_router(intake_config_router)
 from .intake_suggestions import router as intake_suggestions_router

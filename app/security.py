@@ -21,6 +21,7 @@ PERMISSIONS={
  'reports':{'director','admin'},
  'wages':{'director','admin','finance'},
  'staff_access':{'director','admin'},
+ 'staff_profiles':{'director','admin'},
  'own_wages':{'engineer','director','admin','finance'},
 }
 COOKIE='sc_session'

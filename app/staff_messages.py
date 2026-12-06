@@ -76,11 +76,12 @@ def people(db:Session=Depends(db_session),u=Depends(current)):
         or_(DirectMessage.sender_id==u.id,DirectMessage.recipient_id==u.id)).group_by(peer_key)).all())
     last_rows={m.id:m for m in db.scalars(select(DirectMessage).where(DirectMessage.id.in_(latest.values())))} if latest else {}
     result=[]
-    directory=select(User).where(User.id!=u.id)
+    from .models import StaffProfile
+    directory=select(User,StaffProfile.position,StaffProfile.avatar_version).outerjoin(StaffProfile,StaffProfile.user_id==User.id).where(User.id!=u.id)
     # Account activation controls authentication, not addressing internal mail.
-    for x in db.scalars(directory):
+    for x,position,avatar_version in db.execute(directory):
         last=last_rows.get(latest.get(x.id))
-        result.append({'id':x.id,'name':x.name,'active':x.active,'unread':unread.get(x.id,0),
+        result.append({'id':x.id,'name':x.name,'active':x.active,'position':position or '', 'avatar_version':avatar_version,'unread':unread.get(x.id,0),
                        'last_id':last.id if last else 0,'last_at':last.created_at if last else None,
                        'preview':(last.body[:120] or 'Вложения') if last else '',
                        'last_mine':bool(last and last.sender_id==u.id)})

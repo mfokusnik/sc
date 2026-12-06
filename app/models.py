@@ -16,6 +16,15 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(254), default='')
     commission_percent: Mapped[int|None] = mapped_column(Integer, nullable=True)
 
+class StaffProfile(Base):
+    __tablename__='staff_profiles'
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id',ondelete='CASCADE'),primary_key=True)
+    position: Mapped[str] = mapped_column(String(160),default='')
+    duties: Mapped[list|None] = mapped_column(JSON,nullable=True)
+    duty_note: Mapped[str] = mapped_column(Text,default='')
+    avatar: Mapped[bytes|None] = mapped_column(LargeBinary,nullable=True,deferred=True)
+    avatar_version: Mapped[str|None] = mapped_column(String(64),nullable=True)
+
 class UserWorkspace(Base):
     __tablename__='user_workspaces'
     user_id: Mapped[int] = mapped_column(ForeignKey('users.id',ondelete='CASCADE'),primary_key=True)

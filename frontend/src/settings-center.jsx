@@ -14,6 +14,7 @@ export const descriptions={
  rules:'Акции, скидки, комплекты и коммерческие условия',
  'wage-policy':'Сдельные ставки, оклады, месячные планы, премии и начисления',
  users:'Учётные записи, роли и разрешения',
+ 'staff-profiles':'Рабочие профили, должности и обязанности сотрудников',
  mail:'SMTP, тестовая отправка и восстановление паролей',
  import:'Расширенный импорт: сопоставление полей Excel и история Service Desk',
  backup:'Создание и скачивание защищённой копии PostgreSQL',
@@ -23,8 +24,8 @@ export const descriptions={
  'staff-access':'Логины, пароли и восстановление доступа инженеров'
 };
 const sections={
- administration:[['Рабочие процессы',['intake-settings','print-templates','status-settings','journal-layout','operations']],['Услуги и расчёты',['prices','rules','wage-policy']],['Организация и доступ',['settings','users','mail']],['Данные',['device-library','import','backup']]],
- management:[['Рабочие процессы',['intake-settings','print-templates','status-settings','journal-layout']],['Результаты работы',['reports','daily-report']],['Сотрудники',['wages','staff-access','wage-policy']],['Прайс и коммерция',['prices','rules']]]
+ administration:[['Рабочие процессы',['intake-settings','print-templates','status-settings','journal-layout','operations']],['Услуги и расчёты',['prices','rules','wage-policy']],['Организация и доступ',['settings','users','staff-profiles','mail']],['Данные',['device-library','import','backup']]],
+ management:[['Рабочие процессы',['intake-settings','print-templates','status-settings','journal-layout']],['Результаты работы',['reports','daily-report']],['Сотрудники',['wages','staff-profiles','staff-access','wage-policy']],['Прайс и коммерция',['prices','rules']]]
 };
 export function SettingsCenter({kind,allowed,items,go}){
  const [search,S]=useState('');const q=search.trim().toLocaleLowerCase();
