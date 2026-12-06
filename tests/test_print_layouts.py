@@ -1,0 +1,34 @@
+from test_workflows import ok,intake
+
+def test_layouts_are_shared_and_print_does_not_change_document(env):
+    make,_=env;a=make();e=make('engineer');buyer=make('buyer')
+    url='/api/print-templates'
+    data=ok(a.get(url+'/settings'))
+    assert {t['paper'] for t in data['templates']}=={'A4','A5'}
+    assert e.put(url+'/settings',json={'templates':data['templates']}).status_code==403
+    assert buyer.get(url).status_code==403
+    t=next(t for t in data['templates'] if t['key']=='intake-a5')
+    t['number_size']=32;t['title']='Квитанция <тест>';t['fields'][0]['size']=15
+    ok(a.put(url+'/settings',json={'templates':data['templates']}))
+    did=intake(a)['document_id'];path='/print/'+str(did)
+    before=ok(a.get('/api/documents/'+str(did)))
+    a4=e.get(path,params={'template':'intake-a4'})
+    a5=e.get(path,params={'template':'intake-a5'})
+    assert a4.status_code==a5.status_code==200
+    assert 'size:A4 portrait' in a4.text and 'size:A5 portrait' in a5.text
+    assert 'font-size:32pt' in a5.text and 'Квитанция &lt;тест&gt;' in a5.text
+    assert 'style="font-size:15pt"' in a5.text
+    assert ok(a.get('/api/documents/'+str(did)))==before
+    assert e.get(path,params={'template':'estimate-a5'}).status_code==404
+    assert buyer.get(path,params={'template':'intake-a5'}).status_code==403
+    assert 'size:A4' in a.get(path).text
+
+def test_layouts_survive_intake_settings_save(env):
+    make,_=env;a=make()
+    data=ok(a.get('/api/print-templates/settings'))
+    data['templates'][0]['name']='Мой бланк'
+    ok(a.put('/api/print-templates/settings',json={'templates':data['templates']}))
+    ok(a.put('/api/intake-settings',json={'categories':{},'locations':[]}))
+    assert ok(a.get('/api/print-templates/settings'))['templates'][0]['name']=='Мой бланк'
+    data['templates'][0]['fields'][0]['visible']=False
+    assert a.put('/api/print-templates/settings',json={'templates':data['templates']}).status_code==422

@@ -18,6 +18,7 @@ from .security import *
 from .domain import *
 from .presentation import *
 from .documents import render, render_label
+from .print_layouts import router as print_layouts_router, selected_layout
 from .frontdesk import router as frontdesk_router
 from .cartridge_models import search_key as cartridge_search_key, exact_tariff_model
 from .legacy_import import router as import_router
@@ -36,6 +37,7 @@ from .intake_config import router as intake_config_router, public_policy, extra_
 
 app=FastAPI(title='Мастерская / Service Center',version='1.0.1',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
+app.include_router(print_layouts_router)
 app.include_router(import_router)
 app.include_router(analytics_router)
 app.include_router(client_router)
@@ -624,7 +626,10 @@ def print_label(oid:int,request:Request,db:Session=Depends(db_session),u=Depends
     return HTMLResponse(render_label(get(db,Order,oid),str(request.base_url).rstrip('/'),request.query_params.get('auto')=='1',org(db).intake_policy.get('_printing',{})))
 
 @app.get('/print/{did}',response_class=HTMLResponse)
-def print_doc(did:int,request:Request,db:Session=Depends(db_session),u=Depends(require('orders'))): return HTMLResponse(render(get(db,Document,did),str(request.base_url).rstrip('/'),request.query_params.get('auto')=='1'))
+def print_doc(did:int,request:Request,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    doc=get(db,Document,did)
+    layout=selected_layout(db,request.query_params.get('template'),doc.kind)
+    return HTMLResponse(render(doc,str(request.base_url).rstrip('/'),request.query_params.get('auto')=='1',layout=layout))
 MAX_IMAGE=10*1024*1024
 Image.MAX_IMAGE_PIXELS=25_000_000
 @app.post('/api/orders/{oid}/attachments',status_code=201)

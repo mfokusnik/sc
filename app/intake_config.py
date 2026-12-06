@@ -243,6 +243,7 @@ def settings_put(body:IntakePolicy,db:Session=Depends(db_session),u=Depends(requ
             if any(order.attributes.get(k)!=v for k,v in projection.items()):
                 order.attributes={**order.attributes,**projection}
     revised['_printing']=body.printing.model_dump() if body.printing is not None else before.get('_printing',PrintingPolicy().model_dump())
+    if '_print_templates' in before:revised['_print_templates']=before['_print_templates']
     o.intake_policy=revised
     o.storage_locations=[x.model_dump() for x in body.locations]
     event(db,u,'intake.settings','organization',1,{'before':before,'after':revised});db.commit()

@@ -1,0 +1,94 @@
+"""Validated reusable print layouts; never mutate a document snapshot."""
+from types import SimpleNamespace
+from typing import Literal
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse
+from pydantic import Field, model_validator, ValidationError
+from sqlalchemy.orm import Session
+from .schemas import Strict
+from .db import db_session
+from .domain import DOC_KINDS, org, event
+from .operations import lock_org
+from .security import require
+
+router=APIRouter()
+FIELDS={'client':'Клиент','phone':'Телефон','device':'Оборудование','category':'Категория','serial':'Серийный номер / IMEI','issue':'Заявленная неисправность','kit':'Комплектация','condition':'Внешнее состояние','extras':'Дополнительные поля'}
+REQUIRED={'client','device','issue'}
+class PrintField(Strict):
+    key:Literal['client','phone','device','category','serial','issue','kit','condition','extras']
+    visible:bool=True
+    wide:bool=False
+    size:int=Field(default=11,ge=8,le=20)
+    label:str=Field(default='',max_length=100)
+
+def default_fields():
+    return [PrintField(key=k,wide=k in ('issue','extras')) for k in FIELDS]
+
+class PrintLayout(Strict):
+    key:str=Field(pattern=r'^[a-z0-9-]{1,60}$')
+    kind:Literal['intake','estimate','completion']
+    name:str=Field(min_length=1,max_length=100)
+    title:str=Field(default='',max_length=100)
+    paper:Literal['A4','A5']='A4'
+    orientation:Literal['portrait','landscape']='portrait'
+    margin:int=Field(default=12,ge=5,le=20)
+    font:int=Field(default=11,ge=8,le=16)
+    number_size:int=Field(default=22,ge=12,le=38)
+    title_size:int=Field(default=16,ge=10,le=26)
+    columns:Literal[1,2]=2
+    compact:bool=False
+    show_qr:bool=True
+    active:bool=True
+    fields:list[PrintField]=Field(default_factory=default_fields,min_length=9,max_length=9)
+    @model_validator(mode='after')
+    def check_fields(self):
+        if {f.key for f in self.fields}!=set(FIELDS):raise ValueError('Все поля должны быть указаны один раз')
+        if any(not f.visible for f in self.fields if f.key in REQUIRED):raise ValueError('Основные поля обязательны')
+        return self
+
+class LayoutsIn(Strict):
+    templates:list[PrintLayout]=Field(min_length=1,max_length=40)
+    @model_validator(mode='after')
+    def check_templates(self):
+        if len({x.key for x in self.templates})!=len(self.templates):raise ValueError('Ключи шаблонов должны быть уникальными')
+        if {x.kind for x in self.templates if x.active}!=set(DOC_KINDS):raise ValueError('Оставьте хотя бы один шаблон каждого документа')
+        return self
+
+def defaults():
+    return [PrintLayout(key=f'{kind}-{paper.lower()}',kind=kind,name=f'{DOC_KINDS[kind]} · {paper}',paper=paper,margin=10 if paper=='A5' else 12,font=10 if paper=='A5' else 11,compact=paper=='A5',fields=[PrintField(key=k,wide=k in ('issue','extras'),size=10 if paper=='A5' else 11) for k in FIELDS]) for kind in DOC_KINDS for paper in ('A4','A5')]
+
+def layouts(db):
+    raw=org(db).intake_policy.get('_print_templates')
+    return [PrintLayout.model_validate(x) for x in raw] if raw is not None else defaults()
+
+def selected_layout(db,key,kind):
+    if not key:return None
+    for layout in layouts(db):
+        if layout.key==key and layout.kind==kind and layout.active:return layout
+    raise HTTPException(404,'Шаблон печати недоступен. Выберите другой.')
+
+@router.get('/api/print-templates')
+def templates(db:Session=Depends(db_session),u=Depends(require('orders'))):
+    return {'templates':[x.model_dump() for x in layouts(db) if x.active],'fields':FIELDS,'kinds':DOC_KINDS}
+
+@router.get('/api/print-templates/settings')
+def settings(db:Session=Depends(db_session),u=Depends(require('forms'))):
+    return {'templates':[x.model_dump() for x in layouts(db)],'fields':FIELDS,'kinds':DOC_KINDS}
+
+@router.put('/api/print-templates/settings')
+def save(body:LayoutsIn,db:Session=Depends(db_session),u=Depends(require('forms'))):
+    o=lock_org(db)
+    o.intake_policy={**o.intake_policy,'_print_templates':[x.model_dump() for x in body.templates]}
+    event(db,u,'print.templates','organization',o.id,{'count':len(body.templates)})
+    db.commit()
+    return settings(db,u)
+
+@router.get('/print/template-preview',response_class=HTMLResponse)
+def preview(request:Request,config:str=Query(max_length=12000),db:Session=Depends(db_session),u=Depends(require('forms'))):
+    from .documents import render
+    try:layout=PrintLayout.model_validate_json(config)
+    except ValidationError:raise HTTPException(422,'Проверьте настройки бланка')
+    o=org(db)
+    snapshot={'organization':{k:getattr(o,k) for k in ('name','inn','ogrn','address','phone','terms')},'client':{'name':'Иван Иванов','phone':'+7 (900) 000-00-00'},'order_id':123,'order_number':'000123','kind':layout.kind,'revision':1,'issued_at':'2026-01-01T00:00:00Z','employee':'Сотрудник','category':'Принтер','device':'HP LaserJet Pro M1132','serial_number':'DEMO-123456','issue':'Не захватывает бумагу','kit':'Кабель питания','condition':'Следы эксплуатации','diagnosis_fee':50000,'diagnosis_conditional':True,'diagnosis':'Неисправность узла подачи' if layout.kind!='intake' else '', 'lines':[{'title':'Ремонт узла подачи','qty':1,'unit_price':150000,'discount':0,'total':150000,'warranty_months':3,'warranty_until':'2026-04-01'}] if layout.kind!='intake' else [],'total':150000 if layout.kind!='intake' else 0,'extra_fields':[{'label':'Дополнительное поле','value':'Пример'}],'paid':False,'print_options':o.intake_policy.get('_printing',{})}
+    doc=SimpleNamespace(id=0,snapshot=snapshot,digest='Предпросмотр')
+    return HTMLResponse(render(doc,str(request.base_url).rstrip('/'),layout=layout))

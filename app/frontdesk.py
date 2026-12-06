@@ -13,6 +13,7 @@ from .security import require, can
 from .domain import get, phone_key, event, check_version, create_document
 from .presentation import fields, client_dict
 from .documents import render
+from .print_layouts import selected_layout
 from .client_lookup import resolve_intake_client
 from .operations import assign_number
 from .domain import order_number
@@ -92,7 +93,8 @@ def print_batch(batch_id:UUID,request:Request,db:Session=Depends(db_session),u=D
                Document.kind=='intake',Document.revision==1).order_by(Order.id)))
     if not docs: raise HTTPException(404,'Приём не найден')
     origin=str(request.base_url).rstrip('/')
-    pages=[render(d,origin) for d in docs]
+    layout=selected_layout(db,request.query_params.get('template'),'intake')
+    pages=[render(d,origin,layout=layout) for d in docs]
     # Each original receipt remains an immutable snapshot. Print them in one browser tab.
     head=pages[0].split('</head>',1)[0]
     head+='<style>@media print{.paper:not(:last-child){break-after:page}}</style></head>'
