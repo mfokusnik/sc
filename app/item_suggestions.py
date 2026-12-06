@@ -11,6 +11,7 @@ from .db import db_session
 from .domain import get
 from .models import Order, OrderLine, PartRequest, PriceItem
 from .security import require
+from .starter_catalog import item_templates
 
 router=APIRouter(prefix='/api/orders')
 
@@ -35,10 +36,12 @@ def item_suggestions(oid:int,kind:Literal['line','part'],q:str=Query(default='',
                         OrderLine.rule_id.is_(None),group_kind=True)
         rows=db.execute(select(OrderLine,Order.device).join(Order,Order.id==OrderLine.order_id)
                         .where(OrderLine.id.in_(ids)).order_by(OrderLine.id.desc()))
-        return {'catalog':[],'history':[
+        history=[
             {'id':line.id,'source':'line_history','title':line.title,'model':device,
              'line_kind':line.line_kind,'price':line.unit_price}
-            for line,device in rows]}
+            for line,device in rows]
+        known=[p.title for p in db.scalars(select(PriceItem).where(PriceItem.category==order.category,PriceItem.active==True))]
+        return {'catalog':[],'history':history,'templates':item_templates(order.category,kind,q,[*known,*(r['title'] for r in history)])}
     catalog=[]
     for p in db.scalars(select(PriceItem).where(PriceItem.category==order.category,
                               PriceItem.active==True,PriceItem.line_kind=='part')
@@ -66,4 +69,4 @@ def item_suggestions(oid:int,kind:Literal['line','part'],q:str=Query(default='',
         if key not in seen:
             history.append({'id':line.id,'source':'material_history','title':line.title,'model':device})
             seen.add(key)
-    return {'catalog':catalog,'history':history[:16]}
+    return {'catalog':catalog,'history':history[:16],'templates':item_templates(order.category,kind,q,[r['title'] for r in catalog+history])}
