@@ -187,6 +187,7 @@ class Organization(Base):
     callback_days: Mapped[int] = mapped_column(Integer,default=1)
     status_labels: Mapped[dict] = mapped_column(JSON,default=dict)
     intake_policy: Mapped[dict] = mapped_column(JSON,default=dict)
+    journal_layout: Mapped[list] = mapped_column(JSON,default=list)
     storage_locations: Mapped[list] = mapped_column(JSON,default=list)
     review_rules: Mapped[list] = mapped_column(JSON,default=list)
     wage_trigger: Mapped[str] = mapped_column(String(20),default='paid_issued',server_default='paid_issued')
