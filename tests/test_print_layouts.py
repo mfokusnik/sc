@@ -71,3 +71,23 @@ def test_free_templates_print_and_delete_without_touching_order_documents(env):
     assert a.get('/print/free-template/new-year').status_code==404
     assert ok(a.get('/api/documents/'+str(did)))==before
     assert a.put(path,json={'templates':[t for t in kept if t['kind']!='intake']}).status_code==422
+
+
+def test_custom_standard_blocks_preserve_data_and_escape_text(env):
+    make,_=env;a=make();e=make('engineer')
+    path='/api/print-templates/settings'
+    data=ok(a.get(path));t=next(x for x in data['templates'] if x['key']=='intake-a4')
+    t['blocks']=[{'key':'welcome','position':'top','title':'Праздничная акция','text':'<script>alert(1)</script>','bold':True,'align':'center','border':True},{'key':'ticket','position':'before-signatures','text':'Номер участника: ______'}]
+    ok(a.put(path,json={'templates':data['templates']}))
+    preview=ok(a.post('/api/print-templates/preview',json=t))['html']
+    assert preview.index('Праздничная акция')<preview.index('Клиент и оборудование')
+    assert preview.index('Номер участника: ______')<preview.index('<div class="signatures">')
+    assert '&lt;script&gt;alert(1)&lt;/script&gt;' in preview and '<script>alert(1)</script>' not in preview
+    assert e.post('/api/print-templates/preview',json=t).status_code==403
+    assert a.get('/print/saved-template-preview/intake-a4').status_code==200
+    did=intake(a)['document_id'];before=ok(a.get('/api/documents/'+str(did)))
+    page=e.get('/print/'+str(did),params={'template':'intake-a4'})
+    assert page.status_code==200 and 'Номер участника: ______' in page.text
+    assert ok(a.get('/api/documents/'+str(did)))==before
+    t['blocks'][0]['position']='invalid'
+    assert a.put(path,json={'templates':data['templates']}).status_code==422

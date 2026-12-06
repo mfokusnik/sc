@@ -27,6 +27,16 @@ class PrintField(Strict):
 def default_fields():
     return [PrintField(key=k,wide=k in ('issue','extras')) for k in FIELDS]
 
+class TextBlock(Strict):
+    key:str=Field(pattern=r'^[a-z0-9-]{1,60}$')
+    position:Literal['top','after-fields','after-cost','before-signatures','bottom']='before-signatures'
+    title:str=Field(default='',max_length=100)
+    text:str=Field(default='',max_length=1500)
+    align:Literal['left','center','right']='left'
+    size:int=Field(default=11,ge=8,le=20)
+    bold:bool=False
+    border:bool=False
+
 class PrintLayout(Strict):
     key:str=Field(pattern=r'^[a-z0-9-]{1,60}$')
     kind:Literal['intake','estimate','completion','free']
@@ -42,12 +52,15 @@ class PrintLayout(Strict):
     compact:bool=False
     show_qr:bool=True
     active:bool=True
+    blocks:list[TextBlock]=Field(default_factory=list,max_length=8)
     body:str=Field(default='',max_length=6000)
     text_align:Literal['left','center','right']='left'
     fields:list[PrintField]=Field(default_factory=default_fields,max_length=9)
     @model_validator(mode='after')
     def check_fields(self):
+        if len({b.key for b in self.blocks})!=len(self.blocks):raise ValueError('Повторяющиеся текстовые блоки')
         if self.kind=='free':
+            if self.blocks:raise ValueError('Свободный бланк использует собственный текст')
             if self.fields:raise ValueError('Свободный бланк не содержит полей заявки')
             return self
         if len(self.fields)!=len(FIELDS) or {f.key for f in self.fields}!=set(FIELDS):raise ValueError('Все поля должны быть указаны один раз')
@@ -93,44 +106,60 @@ def save(body:LayoutsIn,db:Session=Depends(db_session),u=Depends(require('forms'
 
 @router.get('/print/template-preview',response_class=HTMLResponse)
 def preview(request:Request,config:str=Query(max_length=12000),db:Session=Depends(db_session),u=Depends(require('forms'))):
-    from .documents import render
     try:layout=PrintLayout.model_validate_json(config)
     except ValidationError:raise HTTPException(422,'Проверьте настройки бланка')
+    return HTMLResponse(preview_html(request,db,layout,request.query_params.get('embedded')=='1'))
+
+@router.post('/api/print-templates/preview')
+def preview_draft(layout:PrintLayout,request:Request,db:Session=Depends(db_session),u=Depends(require('forms'))):
+    # POST keeps lengthy draft text out of URL and access logs.
+    return {'html':preview_html(request,db,layout,True)}
+
+@router.get('/print/saved-template-preview/{key}',response_class=HTMLResponse)
+def preview_saved(key:str,request:Request,db:Session=Depends(db_session),u=Depends(require('forms'))):
+    layout=next((x for x in layouts(db) if x.key==key),None)
+    if not layout:raise HTTPException(404,'Бланк не найден')
+    return HTMLResponse(preview_html(request,db,layout,False))
+
+def preview_html(request,db,layout,embedded=False):
+    from .documents import render
     if layout.kind=='free':
-        return HTMLResponse(render_free(layout))
+        return render_free(layout,embedded=embedded)
     o=org(db)
     snapshot={'organization':{k:getattr(o,k) for k in ('name','inn','ogrn','address','phone','terms')},'client':{'name':'Иван Иванов','phone':'+7 (900) 000-00-00'},'order_id':123,'order_number':'000123','kind':layout.kind,'revision':1,'issued_at':'2026-01-01T00:00:00Z','employee':'Сотрудник','category':'Принтер','device':'HP LaserJet Pro M1132','serial_number':'DEMO-123456','issue':'Не захватывает бумагу','kit':'Кабель питания','condition':'Следы эксплуатации','diagnosis_fee':50000,'diagnosis_conditional':True,'diagnosis':'Неисправность узла подачи' if layout.kind!='intake' else '', 'lines':[{'title':'Ремонт узла подачи','qty':1,'unit_price':150000,'discount':0,'total':150000,'warranty_months':3,'warranty_until':'2026-04-01'}] if layout.kind!='intake' else [],'total':150000 if layout.kind!='intake' else 0,'extra_fields':[{'label':'Дополнительное поле','value':'Пример'}],'paid':False,'print_options':o.intake_policy.get('_printing',{})}
     doc=SimpleNamespace(id=0,snapshot=snapshot,digest='Предпросмотр')
     html=render(doc,public_origin(request),layout=layout)
-    if request.query_params.get('embedded')=='1':
+    if embedded:
         width,height=(210,297) if layout.paper=='A4' else (148,210)
         if layout.orientation=='landscape':width,height=height,width
         # Preview keeps the real paper proportions and field columns even on a phone.
         css=f'<style>.screenbar{{display:none}}.paper{{margin:0 auto;box-shadow:none;width:{width}mm;min-height:{height}mm;padding:{layout.margin}mm}}.paper .fields{{grid-template-columns:repeat({layout.columns},minmax(0,1fr))}}body{{background:#fff}}</style>'
         html=html.replace('</head>',css+'</head>',1)
-    return HTMLResponse(html)
+    return html
 
 
-def render_free(layout,auto_print=False):
+def render_free(layout,auto_print=False,embedded=False):
     # Plain text only. Never interpret template text as HTML, JS or a URL.
     title=escape(layout.title.strip())
     body=escape(layout.body)
     name=escape(layout.name)
     heading=f'<h1>{title}</h1>' if title else ''
+    toolbar='' if embedded else '<header class="screenbar"><button onclick="window.print()">Печать / Ctrl+P</button></header>'
+    margin='0' if embedded else '12px auto'
     auto='<script>window.addEventListener("load",()=>window.print())</script>' if auto_print else ''
     width,height=(210,297) if layout.paper=='A4' else (148,210)
     if layout.orientation=='landscape':width,height=height,width
     return f'''<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{name}</title>
     <style>@page{{size:{layout.paper} {layout.orientation};margin:{layout.margin}mm}}
     *{{box-sizing:border-box}}body{{margin:0;background:#eee;color:#111;font-family:Arial,sans-serif;font-size:{layout.font}pt;line-height:1.4}}
-    .sheet{{width:{width}mm;min-height:{height}mm;padding:{layout.margin}mm;margin:12px auto;background:white;overflow-wrap:anywhere}}
+    .sheet{{width:{width}mm;min-height:{height}mm;padding:{layout.margin}mm;margin:{margin};background:white;overflow-wrap:anywhere}}
     h1{{font-size:{layout.title_size}pt;text-align:center;margin:0 0 12pt;white-space:pre-wrap}}
     .body{{white-space:pre-wrap;text-align:{layout.text_align}}}
-    @media print{{body{{background:white}}.sheet{{margin:0;padding:0;width:auto;min-height:0}}}}
-    </style></head><body><main class="sheet">{heading}<div class="body">{body}</div></main>{auto}</body></html>'''
+    .screenbar{{padding:10px;text-align:right;background:white}}.screenbar button{{padding:8px 16px;cursor:pointer}}\n    @media print{{.screenbar{{display:none}}body{{background:white}}.sheet{{margin:0;padding:0;width:auto;min-height:0}}}}
+    </style></head><body>{toolbar}<main class="sheet">{heading}<div class="body">{body}</div></main>{auto}</body></html>'''
 
 @router.get('/print/free-template/{key}',response_class=HTMLResponse)
 def free_print(key:str,request:Request,db:Session=Depends(db_session),u=Depends(require('forms'))):
     layout=next((x for x in layouts(db) if x.key==key and x.kind=='free'),None)
-    if layout is None:raise HTTPException(404,'Свободный бланк не найден')
+    if layout is None or not layout.active:raise HTTPException(404,'Свободный бланк не найден или отключён')
     return HTMLResponse(render_free(layout,request.query_params.get('auto')=='1'))
