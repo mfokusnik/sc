@@ -62,6 +62,8 @@ from .personal_workspace import router as personal_workspace_router
 app.include_router(personal_workspace_router)
 from .personal_notes import router as personal_notes_router
 app.include_router(personal_notes_router)
+from .mobile import router as mobile_router
+app.include_router(mobile_router)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'
@@ -79,7 +81,7 @@ async def security_headers(request, call_next):
     if not request.url.path.startswith('/static/'): res.headers['Cache-Control']='no-store'
     if not request.url.path.startswith('/print/'):
         # Mantine and AG Grid generate styles at runtime. No inline scripts or eval.
-        style="'self' 'unsafe-inline'" if request.url.path=='/' and (UI/'index.html').is_file() or request.url.path.startswith('/ui/') else "'self'"
+        style="'self' 'unsafe-inline'" if request.url.path in ('/','/mobile','/mobile/') and (UI/'index.html').is_file() or request.url.path.startswith('/ui/') else "'self'"
         res.headers['Content-Security-Policy']=f"default-src 'self'; script-src 'self'; style-src {style}; img-src 'self' blob: data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     else: res.headers['Content-Security-Policy']="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; base-uri 'none'"
     return res
@@ -91,6 +93,12 @@ async def conflict(request,exc): return JSONResponse({'detail':'Конфликт
 @app.get('/',include_in_schema=False)
 def index():
     return FileResponse(UI/'index.html' if (UI/'index.html').is_file() else STATIC/'index.html')
+
+@app.get('/mobile',include_in_schema=False)
+@app.get('/mobile/',include_in_schema=False)
+def mobile_index():
+    if not (UI/'index.html').is_file():raise HTTPException(503,'Мобильный интерфейс не собран')
+    return FileResponse(UI/'index.html')
 
 @app.get('/legacy',include_in_schema=False)
 def legacy(): return FileResponse(STATIC/'index.html')
