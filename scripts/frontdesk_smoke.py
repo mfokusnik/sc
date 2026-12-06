@@ -868,7 +868,9 @@ def check_personal_workspace(origin):
         expect(page.get_by_role('button',name='Сохранить общий вид',exact=True)).to_be_disabled()
         assert 'assignee_name' in ctx.request.get(origin+'/api/journal-layout').json()['columns']
         page.locator('.sidebar').get_by_text('Заявки',exact=True).click()
+        page.locator('.ag-body-horizontal-scroll-viewport').evaluate('(el) => {el.scrollLeft=el.scrollWidth}')
         expect(page.locator('.ag-header-cell').get_by_text('Ответственный',exact=True)).to_be_visible()
+        page.locator('.ag-body-horizontal-scroll-viewport').evaluate('(el) => {el.scrollLeft=0}')
         page.locator('.ag-root').get_by_text('Персональный ПК',exact=True).click()
         drawer=page.locator('.drawer-workspace')
         expect(drawer.get_by_role('tab',name=re.compile('^Смета'))).to_have_attribute('aria-selected','true')
