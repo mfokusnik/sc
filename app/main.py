@@ -418,14 +418,14 @@ def confirm_payment(oid:int,body:s.PaymentIn,db:Session=Depends(db_session),u=De
         for p in db.scalars(select(PartRequest).where(PartRequest.order_id==oid)):resolve_superseded(db,u,o,p,'Ремонт закрыт')
         event(db,u,'order.updated','order',oid,{'status':['ready','issued']})
     if body.paid == (o.paid_at is not None):
-        if body.issue:accrue_on_close(db,u,o);touch(o);db.commit()
+        if body.issue:snapshot_refill(db,u,o);accrue_on_close(db,u,o);touch(o);db.commit()
         return order_dict(db,o,u,True)
     previous=o.paid_total
     if body.paid:
         amount=total_for(lines(db,oid))
         if amount<=0: raise HTTPException(422,'Нет суммы к оплате')
         o.paid_at=now(); o.paid_by=u.id; o.paid_total=amount
-        if o.status in ('ready','issued'):accrue_on_close(db,u,o)
+        if o.status in ('ready','issued'):snapshot_refill(db,u,o);accrue_on_close(db,u,o)
     else:
         reverse_accrual(db,u,o);o.paid_at=None; o.paid_by=None; o.paid_total=None
     touch(o); event(db,u,'payment.confirmed' if body.paid else 'payment.corrected','order',oid,{'previous_total':previous,'paid_total':o.paid_total}); db.commit()

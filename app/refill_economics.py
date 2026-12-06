@@ -211,7 +211,7 @@ def overview(start:date|None=None,end:date|None=None,db:Session=Depends(db_sessi
     wages=dict(db.execute(select(WageEntry.order_id,func.sum(WageEntry.amount)).where(
         WageEntry.order_id.in_(paid_ids),WageEntry.kind.in_(('accrual','reversal'))).group_by(WageEntry.order_id)).all())
     result={'paid_count':0,'revenue':0,'known_toner':0,'accrued':0,'covered_count':0,'covered_revenue':0,
-            'covered_toner':0,'covered_wages':0,'other_direct':0,'contribution':0,'missing_cost_count':0,'missing_wage_count':0}
+            'covered_toner':0,'covered_wages':0,'other_direct':0,'contribution':0,'missing_cost_count':0,'missing_wage_count':0,'changed_work_count':0}
     by_model={}
     for o,snap in db.execute(select(Order,RefillCost).outerjoin(RefillCost,RefillCost.order_id==Order.id).where(Order.id.in_(paid_ids))):
         result['paid_count']+=1;revenue=o.paid_total or 0
@@ -222,12 +222,17 @@ def overview(start:date|None=None,end:date|None=None,db:Session=Depends(db_sessi
         model['units']+=sum({x['line_id']:x['qty'] for x in snap.details}.values()) if snap else 0
         result['revenue']+=revenue;result['known_toner']+=snap.cost if snap else 0
         result['accrued']+=wages.get(o.id,0)
+        order_lines=lines(db,o.id) if snap else []
+        old_qty={x['line_id']:x['qty'] for x in snap.details} if snap else {}
+        current_qty={x.id:x.qty for x in order_lines if x.id in old_qty or x.title.casefold().startswith('заправка') or (x.price_item_id and db.get(TonerNorm,x.price_item_id))}
+        unchanged=bool(snap and old_qty==current_qty)
+        if snap and not unchanged:result['changed_work_count']+=1
         if not snap or not snap.complete:result['missing_cost_count']+=1
         if o.id not in wages or wages[o.id]<0:result['missing_wage_count']+=1
-        if snap and snap.complete and o.id in wages and wages[o.id]>=0:
+        if snap and snap.complete and unchanged and o.id in wages and wages[o.id]>=0:
             result['covered_count']+=1;result['covered_revenue']+=revenue
             accounted={x['line_id'] for x in snap.details}
-            other=sum(x.qty*x.unit_cost for x in lines(db,o.id) if x.id not in accounted and not (x.line_kind=='outsource' and o.outsource_cost is not None))+(o.outsource_cost or 0)
+            other=sum(x.qty*x.unit_cost for x in order_lines if x.id not in accounted and not (x.line_kind=='outsource' and o.outsource_cost is not None))+(o.outsource_cost or 0)
             result['other_direct']+=other
             model['covered_revenue']+=revenue
             model['covered_count']+=1;model['toner']+=snap.cost;model['wages']+=wages[o.id];model['other_direct']+=other
