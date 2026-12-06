@@ -911,6 +911,59 @@ def check_personal_workspace(origin):
         assert not errors,errors
         browser.close()
 
+def check_mobile_pocket(origin):
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None),args=['--no-sandbox'])
+        ctx=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True,device_scale_factor=1)
+        page=ctx.new_page();errors=[]
+        page.on('pageerror',lambda e:errors.append(str(e)))
+        csrf=login(page,origin,'admin','test-password-123')
+        def call(path,data,method='POST'):
+            response=ctx.request.fetch(origin+path,method=method,headers={'X-CSRF-Token':csrf},data=data)
+            assert response.ok,response.text()
+            return response.json()
+        call('/api/users',{'login':'buyer','name':'Закупщик','password':'test-password-123','roles':['buyer']})
+        order=call('/api/orders',{'name':'Тестовый клиент','phone':'89001234567','category':'laptop','device':'ThinkPad','issue':'HDD'})['order']
+        updated=call('/api/orders/'+str(order['id'])+'/parts',{'version':order['version'],'title':'HDD 500 GB','estimated':100000,'status':'requested'})
+        part=updated['parts'][0]
+        call('/api/parts/'+str(part['id']),{'version':part['version'],'status':'approved'},'PATCH')
+        page.goto(origin+'/mobile')
+        expect(page.locator('.pocket-home')).to_be_visible()
+        expect(page.locator('.sidebar')).to_have_count(0)
+        expect(page.locator('.pocket-part')).to_contain_text('HDD 500 GB')
+        fits(page);capture(page,'pocket-director')
+        page.locator('.pocket-part').click()
+        editor=page.get_by_role('dialog',name='HDD 500 GB')
+        expect(editor).to_be_visible()
+        expect(editor.get_by_role('button',name='Обсуждение закупки',exact=True)).to_be_visible()
+        editor.get_by_label('Статус',exact=True).click()
+        page.get_by_role('option',name=re.compile('Куплен')).click()
+        editor.get_by_label('Фактическая стоимость, ₽').fill('1200')
+        editor.get_by_label('Поставщик').fill('Тестовый поставщик')
+        editor.get_by_role('button',name='Сохранить',exact=True).click()
+        expect(editor).to_have_count(0)
+        rows=ctx.request.get(origin+'/api/parts').json()
+        saved=next(row for row in rows if row['id']==part['id'])
+        assert saved['status']=='purchased' and saved['actual']==120000,saved
+        page.locator('.pocket-dock').get_by_role('button',name='Главная',exact=True).click()
+        expect(page.locator('.pocket-home')).to_be_visible()
+        page.get_by_role('button',name='Профиль',exact=True).click()
+        page.get_by_role('menuitem',name='Полный SC',exact=True).click()
+        expect(page.locator('.app-shell:not(.sc-pocket)')).to_be_visible()
+        buyer_ctx=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True,device_scale_factor=1)
+        buyer=buyer_ctx.new_page();buyer.on('pageerror',lambda e:errors.append(str(e)))
+        login(buyer,origin,'buyer','test-password-123')
+        buyer.goto(origin+'/mobile')
+        expect(buyer.locator('.pocket-home')).to_be_visible()
+        expect(buyer.locator('.pocket-dock').get_by_role('button',name='Закладки',exact=True)).to_have_count(0)
+        expect(buyer.get_by_role('button',name='Найти заявку',exact=True)).to_have_count(0)
+        expect(buyer.locator('.pocket-dock').get_by_role('button',name='Блокнот',exact=True)).to_be_visible()
+        assert buyer_ctx.request.get(origin+'/api/orders').status==403
+        fits(buyer);capture(buyer,'pocket-buyer')
+        assert not errors,errors
+        browser.close()
+
+
 def main():
     if not (ROOT/'app/ui/index.html').is_file(): raise SystemExit('React build absent')
     with tempfile.TemporaryDirectory(prefix='sc-frontdesk-') as tmp:
@@ -929,7 +982,10 @@ def main():
                         break
                     except OSError:time.sleep(.1)
                 else:raise RuntimeError('Server did not start')
-                if '--personal-workspace' in sys.argv:
+                if '--mobile-pocket' in sys.argv:
+                    check_mobile_pocket(origin)
+                    print('PASS: compact mobile director and buyer, purchase editing and full-site switch')
+                elif '--personal-workspace' in sys.argv:
                     check_personal_workspace(origin)
                     print('PASS: account preferences, manual correction, recommended layout, desktop and mobile')
                 elif '--navigation' in sys.argv:
