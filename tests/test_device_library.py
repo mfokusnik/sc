@@ -10,6 +10,8 @@ def test_optional_library_and_exact_model(env):
     assert result['enabled'] and result['count']>=12
     items=ok(e.get(url+'/lookup',params={'category':'printer','q':'HP M1132'}))['items']
     assert len(items)==1 and 'HP CE285A (85A)' in items[0]['consumables']
+    assert ok(e.get(url+'/lookup',params={'category':'printer','q':'Принтер HP M1132'}))['items'][0]['id']==items[0]['id']
+    assert any(x['value']=='HP LaserJet Pro M1132' for x in ok(e.get('/api/intake/models',params={'category':'printer','q':'M1132'})))
     assert not ok(e.get(url+'/lookup',params={'category':'printer','q':'HP M113'}))['items']
     assert ok(e.get(url+'/lookup',params={'category':'phone','q':'A2633'}))['items'][0]['name']=='Apple iPhone 13'
     count=result['count']

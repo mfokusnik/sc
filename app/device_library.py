@@ -94,7 +94,11 @@ def find_models(db,category,q,exact=False,limit=8):
     key=norm(q)
     if not key or len(key)<2:return []
     query=select(DeviceModel).where(DeviceModel.active==True,DeviceModel.category==category)
-    if exact:query=query.where(DeviceModel.exact_keys.contains('|'+key+'|',autoescape=True))
+    if exact:
+        # Ignore explicit equipment type prefixes, not arbitrary words or digits.
+        bare=re.sub(r'^(?:смартфон|телефон|ноутбук|принтер|мфу|картридж|планшет|компьютер)\s+', '',q.strip(),flags=re.I)
+        from sqlalchemy import or_
+        query=query.where(or_(*(DeviceModel.exact_keys.contains('|'+k+'|',autoescape=True) for k in {key,norm(bare)} if k)))
     else:query=query.where(DeviceModel.search_text.contains(key,autoescape=True))
     return list(db.scalars(query.order_by(DeviceModel.name,DeviceModel.id).limit(limit)))
 
@@ -103,7 +107,7 @@ def suggestions(db,category,q,rows):
     seen={norm(x['value']) for x in rows}
     added=[{'value':r.name,'uses':0,'source':'library'} for r in find_models(db,category,q) if norm(r.name) not in seen]
     # Existing local history stays first, but reserve at least two slots for library matches.
-    return (rows[:max(6,8-len(added))]+added+rows[6:])[:8] if added else rows
+    return (rows[:6]+added+rows[6:])[:8] if added else rows
 
 @router.get('/settings')
 def settings(db:Session=Depends(db_session),u=Depends(require('settings'))):
@@ -112,7 +116,8 @@ def settings(db:Session=Depends(db_session),u=Depends(require('settings'))):
 @router.put('/settings')
 def set_settings(body:SettingsIn,db:Session=Depends(db_session),u=Depends(require('settings'))):
     locked(db);o=org(db)
-    if body.enabled:add_missing(db,[ModelIn.model_validate(x) for x in json.loads(SEED.read_text(encoding='utf-8'))])
+    if body.enabled and not db.scalar(select(func.count(DeviceModel.id))):
+        add_missing(db,[ModelIn.model_validate(x) for x in json.loads(SEED.read_text(encoding='utf-8'))])
     o.device_library_enabled=body.enabled
     event(db,u,'device_library.settings','organization',o.id,{'enabled':body.enabled})
     db.commit();return settings(db,u)
