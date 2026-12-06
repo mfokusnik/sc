@@ -328,3 +328,10 @@ body{color:var(--sc-ink);background:var(--sc-canvas)}
 .sc-pocket .procurement-card{overflow-wrap:anywhere}
 .sc-pocket .mantine-Input-input{font-size:16px}
 @media(max-width:47.99em){.sc-pocket .workspace{padding-top:12px}.sc-pocket .pocket-dock button{min-height:52px}.sc-pocket .pocket-tile{min-height:96px}}
+
+/* Compact actions: clear keyboard focus and a comfortable hit area in the notebook. */
+.personal-note-actions{flex-shrink:0}
+.personal-note-actions .mantine-ActionIcon-root{width:34px;height:34px;min-width:34px;min-height:34px}
+.mantine-ActionIcon-root:focus-visible,.mantine-UnstyledButton-root:focus-visible{outline:2px solid var(--sc-accent);outline-offset:2px}
+.mantine-Tooltip-tooltip{max-width:min(360px,calc(100vw - 24px));white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+@media(max-width:47.99em){.personal-note-actions .mantine-ActionIcon-root{width:40px;height:40px;min-width:40px;min-height:40px}}
