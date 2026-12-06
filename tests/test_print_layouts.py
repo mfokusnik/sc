@@ -47,3 +47,27 @@ def test_embedded_preview_is_only_same_origin_demo(env):
     assert e.get('/print/template-preview',params=params).status_code==403
     did=intake(a)['document_id']
     assert a.get('/print/'+str(did),params={'embedded':'1'}).headers['x-frame-options']=='DENY'
+
+
+def test_free_templates_print_and_delete_without_touching_order_documents(env):
+    make,_=env;a=make();e=make('engineer')
+    path='/api/print-templates/settings'
+    data=ok(a.get(path))
+    free={'key':'new-year','kind':'free','name':'Праздничный бланк','title':'Новогодний розыгрыш','body':'С Новым годом!\nНомер: ______\n<script>alert(1)</script>','text_align':'center','fields':[]}
+    saved=ok(a.put(path,json={'templates':data['templates']+[free]}))
+    assert any(t['key']=='new-year' for t in saved['templates'])
+    assert not any(t['key']=='new-year' for t in ok(e.get('/api/print-templates'))['templates'])
+    response=a.get('/print/free-template/new-year')
+    assert response.status_code==200
+    assert 'Новогодний розыгрыш' in response.text and '&lt;script&gt;alert(1)&lt;/script&gt;' in response.text
+    assert '<script>alert(1)</script>' not in response.text
+    assert 'Номер заявки' not in response.text
+    assert e.get('/print/free-template/new-year').status_code==403
+    assert a.get('/print/free-template/new-year?auto=1').status_code==200
+    did=intake(a)['document_id']
+    before=ok(a.get('/api/documents/'+str(did)))
+    kept=[t for t in data['templates'] if t['key']!='intake-a5']
+    ok(a.put(path,json={'templates':kept}))
+    assert a.get('/print/free-template/new-year').status_code==404
+    assert ok(a.get('/api/documents/'+str(did)))==before
+    assert a.put(path,json={'templates':[t for t in kept if t['kind']!='intake']}).status_code==422

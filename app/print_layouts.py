@@ -1,5 +1,6 @@
 """Validated reusable print layouts; never mutate a document snapshot."""
 from types import SimpleNamespace
+from html import escape
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
@@ -13,6 +14,7 @@ from .security import require
 from .public_origin import public_origin
 
 router=APIRouter()
+TEMPLATE_KINDS={**DOC_KINDS,'free':'Свободный бланк'}
 FIELDS={'client':'Клиент','phone':'Телефон','device':'Оборудование','category':'Категория','serial':'Серийный номер / IMEI','issue':'Заявленная неисправность','kit':'Комплектация','condition':'Внешнее состояние','extras':'Дополнительные поля'}
 REQUIRED={'client','device','issue'}
 class PrintField(Strict):
@@ -27,7 +29,7 @@ def default_fields():
 
 class PrintLayout(Strict):
     key:str=Field(pattern=r'^[a-z0-9-]{1,60}$')
-    kind:Literal['intake','estimate','completion']
+    kind:Literal['intake','estimate','completion','free']
     name:str=Field(min_length=1,max_length=100)
     title:str=Field(default='',max_length=100)
     paper:Literal['A4','A5']='A4'
@@ -40,10 +42,15 @@ class PrintLayout(Strict):
     compact:bool=False
     show_qr:bool=True
     active:bool=True
-    fields:list[PrintField]=Field(default_factory=default_fields,min_length=9,max_length=9)
+    body:str=Field(default='',max_length=6000)
+    text_align:Literal['left','center','right']='left'
+    fields:list[PrintField]=Field(default_factory=default_fields,max_length=9)
     @model_validator(mode='after')
     def check_fields(self):
-        if {f.key for f in self.fields}!=set(FIELDS):raise ValueError('Все поля должны быть указаны один раз')
+        if self.kind=='free':
+            if self.fields:raise ValueError('Свободный бланк не содержит полей заявки')
+            return self
+        if len(self.fields)!=len(FIELDS) or {f.key for f in self.fields}!=set(FIELDS):raise ValueError('Все поля должны быть указаны один раз')
         if any(not f.visible for f in self.fields if f.key in REQUIRED):raise ValueError('Основные поля обязательны')
         return self
 
@@ -52,7 +59,7 @@ class LayoutsIn(Strict):
     @model_validator(mode='after')
     def check_templates(self):
         if len({x.key for x in self.templates})!=len(self.templates):raise ValueError('Ключи шаблонов должны быть уникальными')
-        if {x.kind for x in self.templates if x.active}!=set(DOC_KINDS):raise ValueError('Оставьте хотя бы один шаблон каждого документа')
+        if not set(DOC_KINDS)<={x.kind for x in self.templates if x.active}:raise ValueError('Оставьте хотя бы один шаблон каждого документа')
         return self
 
 def defaults():
@@ -70,11 +77,11 @@ def selected_layout(db,key,kind):
 
 @router.get('/api/print-templates')
 def templates(db:Session=Depends(db_session),u=Depends(require('orders'))):
-    return {'templates':[x.model_dump() for x in layouts(db) if x.active],'fields':FIELDS,'kinds':DOC_KINDS}
+    return {'templates':[x.model_dump() for x in layouts(db) if x.active and x.kind in DOC_KINDS],'fields':FIELDS,'kinds':DOC_KINDS}
 
 @router.get('/api/print-templates/settings')
 def settings(db:Session=Depends(db_session),u=Depends(require('forms'))):
-    return {'templates':[x.model_dump() for x in layouts(db)],'fields':FIELDS,'kinds':DOC_KINDS}
+    return {'templates':[x.model_dump() for x in layouts(db)],'fields':FIELDS,'kinds':TEMPLATE_KINDS}
 
 @router.put('/api/print-templates/settings')
 def save(body:LayoutsIn,db:Session=Depends(db_session),u=Depends(require('forms'))):
@@ -89,6 +96,8 @@ def preview(request:Request,config:str=Query(max_length=12000),db:Session=Depend
     from .documents import render
     try:layout=PrintLayout.model_validate_json(config)
     except ValidationError:raise HTTPException(422,'Проверьте настройки бланка')
+    if layout.kind=='free':
+        return HTMLResponse(render_free(layout))
     o=org(db)
     snapshot={'organization':{k:getattr(o,k) for k in ('name','inn','ogrn','address','phone','terms')},'client':{'name':'Иван Иванов','phone':'+7 (900) 000-00-00'},'order_id':123,'order_number':'000123','kind':layout.kind,'revision':1,'issued_at':'2026-01-01T00:00:00Z','employee':'Сотрудник','category':'Принтер','device':'HP LaserJet Pro M1132','serial_number':'DEMO-123456','issue':'Не захватывает бумагу','kit':'Кабель питания','condition':'Следы эксплуатации','diagnosis_fee':50000,'diagnosis_conditional':True,'diagnosis':'Неисправность узла подачи' if layout.kind!='intake' else '', 'lines':[{'title':'Ремонт узла подачи','qty':1,'unit_price':150000,'discount':0,'total':150000,'warranty_months':3,'warranty_until':'2026-04-01'}] if layout.kind!='intake' else [],'total':150000 if layout.kind!='intake' else 0,'extra_fields':[{'label':'Дополнительное поле','value':'Пример'}],'paid':False,'print_options':o.intake_policy.get('_printing',{})}
     doc=SimpleNamespace(id=0,snapshot=snapshot,digest='Предпросмотр')
@@ -100,3 +109,28 @@ def preview(request:Request,config:str=Query(max_length=12000),db:Session=Depend
         css=f'<style>.screenbar{{display:none}}.paper{{margin:0 auto;box-shadow:none;width:{width}mm;min-height:{height}mm;padding:{layout.margin}mm}}.paper .fields{{grid-template-columns:repeat({layout.columns},minmax(0,1fr))}}body{{background:#fff}}</style>'
         html=html.replace('</head>',css+'</head>',1)
     return HTMLResponse(html)
+
+
+def render_free(layout,auto_print=False):
+    # Plain text only. Never interpret template text as HTML, JS or a URL.
+    title=escape(layout.title.strip())
+    body=escape(layout.body)
+    name=escape(layout.name)
+    heading=f'<h1>{title}</h1>' if title else ''
+    auto='<script>window.addEventListener("load",()=>window.print())</script>' if auto_print else ''
+    width,height=(210,297) if layout.paper=='A4' else (148,210)
+    if layout.orientation=='landscape':width,height=height,width
+    return f'''<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{name}</title>
+    <style>@page{{size:{layout.paper} {layout.orientation};margin:{layout.margin}mm}}
+    *{{box-sizing:border-box}}body{{margin:0;background:#eee;color:#111;font-family:Arial,sans-serif;font-size:{layout.font}pt;line-height:1.4}}
+    .sheet{{width:{width}mm;min-height:{height}mm;padding:{layout.margin}mm;margin:12px auto;background:white;overflow-wrap:anywhere}}
+    h1{{font-size:{layout.title_size}pt;text-align:center;margin:0 0 12pt;white-space:pre-wrap}}
+    .body{{white-space:pre-wrap;text-align:{layout.text_align}}}
+    @media print{{body{{background:white}}.sheet{{margin:0;padding:0;width:auto;min-height:0}}}}
+    </style></head><body><main class="sheet">{heading}<div class="body">{body}</div></main>{auto}</body></html>'''
+
+@router.get('/print/free-template/{key}',response_class=HTMLResponse)
+def free_print(key:str,request:Request,db:Session=Depends(db_session),u=Depends(require('forms'))):
+    layout=next((x for x in layouts(db) if x.key==key and x.kind=='free'),None)
+    if layout is None:raise HTTPException(404,'Свободный бланк не найден')
+    return HTMLResponse(render_free(layout,request.query_params.get('auto')=='1'))

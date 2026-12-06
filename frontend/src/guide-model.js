@@ -122,7 +122,7 @@ export const contextTopics={
  rules:['commercial-rules','rates'],
  users:['staff-accounts','staff-profiles'],
  settings:['admin','staff-accounts'],
- 'print-templates':['workflow','print-error'],
+ 'print-templates':['free-print','workflow','print-error'],
  'journal-layout':['journal-layout','journal-views'],
  'device-library':['device-reference','equipment-catalog'],
  messages:['private-messages','my-profile']
