@@ -15,6 +15,7 @@ def test_custom_category_and_archive(env):
     body={k:settings[k] for k in ('categories','locations','printing')}
     body['categories'][custom['key']]={'equipment_types':[{'key':'digital','label':'Цифровая','icon':'camera'}]}
     ok(admin.put('/api/intake-settings',json=body))
+    assert ok(admin.get(path))['categories']==rows
     request={'name':'Клиент','phone':'89001234567','category':custom['key'],'device':'Камера','equipment_type':'digital','issue':'Не включается'}
     row=ok(eng.post('/api/orders',json=request),201)['order']
     ok(admin.post('/api/prices',json={'category':custom['key'],'title':'Диагностика','price':50000,'line_kind':'labor'}),201)

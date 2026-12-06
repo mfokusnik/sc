@@ -95,7 +95,7 @@ export const contextTopics={
  intake:['save-error','missing-order','connection','intake','print-error','duplicate'],
  cartridges:['refill','save-error','connection','print-error'],
  parts:['purchases','missing-action','connection'],
- 'purchase-context':['purchases','missing-action'],
+ 'purchase-context':['purchases','missing-action','connection'],
  client:['intake','missing-order','warranty'],
  orders:['missing-order','journal-views','personal-desk','callback-storage','repair','connection'],
  mine:['discussion','missing-order','repair','missing-wage','save-error'],
@@ -122,9 +122,9 @@ export const contextTopics={
  rules:['commercial-rules','rates'],
  users:['staff-accounts','staff-profiles'],
  settings:['admin','staff-accounts'],
- 'print-templates':['free-print','workflow','print-error'],
+ 'print-templates':['free-print','workflow','documents','print-error'],
  'journal-layout':['journal-layout','journal-views'],
- 'device-library':['device-reference','equipment-catalog'],
+ 'device-library':['device-library-settings','device-reference','equipment-catalog'],
  messages:['private-messages','my-profile']
 };
 export const helpTopics=(page,articles)=> (contextTopics[page]||['missing-action','connection','start']).map(id=>articles.find(a=>a.id===id)).filter(Boolean);
@@ -135,7 +135,7 @@ export const articleAnchor=title=>String(title||'').toLocaleLowerCase('ru').repl
 // Only recognized server messages are linked; arbitrary input and client data
 // are never passed to the help window or written to a diagnostic record.
 const errorTopics=[
- ['connection',/нет связи с сервисом|некорректный ответ сервера|не удалось обновить данные|недопустимый источник запроса/],
+ ['connection',/нет связи с сервисом|некорректный ответ сервера|не удалось обновить данные|недопустимый источник запроса|ошибка обсуждения на сервере|сервер не ответил вовремя|некорректный ответ/],
  ['login-help',/войдите в систему|неверный csrf токен|неверный логин или пароль/],
  ['save-error',/заявка изменилась у другого сотрудника|запись уже изменена другим сотрудником|конфликт данных|проверьте заполнение полей|настройки полей изменились|дополнительный статус отключен|статус не соответствует базовому этапу|некорректное значение/],
  ['undo-payment',/сначала исправьте отметку об оплате/],

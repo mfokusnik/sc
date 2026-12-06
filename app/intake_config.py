@@ -237,8 +237,9 @@ def settings_put(body:IntakePolicy,db:Session=Depends(db_session),u=Depends(requ
     before=o.intake_policy
     from .equipment_catalog import ICONS
     if any(t.icon not in ICONS for r in body.categories.values() for t in r.equipment_types):raise HTTPException(422,'Неизвестная иконка')
-    revised={k:v.model_dump() for k,v in body.categories.items()}
-    if '_equipment_catalog' in before:revised['_equipment_catalog']=before['_equipment_catalog']
+    # Independent settings stored in this JSON must survive changes to intake forms.
+    revised={k:v for k,v in before.items() if k.startswith('_')}
+    revised.update({k:v.model_dump() for k,v in body.categories.items()})
     # Rebuild the search projection only for categories with changed search visibility.
     def searchable_keys(policy):
         return {f['key'] for f in policy.get('fields',[]) if f.get('active',True) and f.get('searchable',True)}
@@ -251,7 +252,6 @@ def settings_put(body:IntakePolicy,db:Session=Depends(db_session),u=Depends(requ
             if any(order.attributes.get(k)!=v for k,v in projection.items()):
                 order.attributes={**order.attributes,**projection}
     revised['_printing']=body.printing.model_dump() if body.printing is not None else before.get('_printing',PrintingPolicy().model_dump())
-    if '_print_templates' in before:revised['_print_templates']=before['_print_templates']
     o.intake_policy=revised
     o.storage_locations=[x.model_dump() for x in body.locations]
     event(db,u,'intake.settings','organization',1,{'before':before,'after':revised});db.commit()

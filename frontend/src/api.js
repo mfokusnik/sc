@@ -9,7 +9,7 @@ export async function api(path,method='GET',data,signal){
  if(method==='GET'&&typeof AbortSignal.timeout==='function'&&typeof AbortSignal.any==='function'){const timeout=AbortSignal.timeout(30000);signal=signal?AbortSignal.any([signal,timeout]):timeout}
  let response;try{response=await fetch('/api'+path,{method,headers,body,signal,credentials:'same-origin'})}catch(e){if(e.name==='AbortError')throw e;throw new ApiError(0,'Нет связи с сервисом. Повторите попытку.')} 
  if(response.status===204)return null;
- let payload;try{payload=await response.json()}catch(e){if(e.name==='AbortError')throw e;if(e.name==='TimeoutError')throw new ApiError(0,'Сервер не ответил вовремя. Повторите попытку.');if(response.ok)throw new ApiError(502,'Сервер вернул некорректный ответ. Повторите загрузку.');payload={detail:'Некорректный ответ сервера'}}
+ let payload;try{payload=await response.json()}catch(e){if(e.name==='AbortError')throw e;if(e.name==='TimeoutError')throw new ApiError(0,'Сервер не ответил вовремя. Повторите попытку.');if(response.ok)throw new ApiError(502,'Сервер вернул некорректный ответ. Повторите загрузку.');payload={detail:'Некорректный ответ сервера (HTTP '+response.status+')'}}
  if(!response.ok){const d=payload?.detail;throw new ApiError(response.status,typeof d==='string'?d:Array.isArray(d)?'Проверьте заполнение полей':'Не удалось выполнить действие')}
  return payload;
 }
