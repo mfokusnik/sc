@@ -64,6 +64,8 @@ from .personal_workspace import router as personal_workspace_router
 app.include_router(personal_workspace_router)
 from .personal_notes import router as personal_notes_router
 app.include_router(personal_notes_router)
+from .staff_messages import router as staff_messages_router
+app.include_router(staff_messages_router)
 from .journal_layout import router as journal_layout_router, layout_snapshot
 app.include_router(journal_layout_router)
 from .item_suggestions import router as item_suggestions_router

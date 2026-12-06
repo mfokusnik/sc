@@ -67,7 +67,7 @@ def snapshot_refill(db,actor,order):
     details=[];total=0;complete=True
     for x in candidates:
         norm=db.get(TonerNorm,x.price_item_id,populate_existing=True) if x.price_item_id else None
-        row={'title':x.title,'qty':x.qty,'line_id':x.id}
+        row={'title':x.title,'qty':x.qty,'line_id':x.id,'price_item_id':x.price_item_id}
         if not norm:
             complete=False;details.append({**row,'problem':'missing_norm'});continue
         m=db.get(TonerMaterial,norm.material_id,populate_existing=True)
@@ -160,18 +160,26 @@ def overview(start:date|None=None,end:date|None=None,db:Session=Depends(db_sessi
         WageEntry.order_id.in_(paid_ids),WageEntry.kind.in_(('accrual','reversal'))).group_by(WageEntry.order_id)).all())
     result={'paid_count':0,'revenue':0,'known_toner':0,'accrued':0,'covered_count':0,'covered_revenue':0,
             'covered_toner':0,'covered_wages':0,'contribution':0,'missing_cost_count':0,'missing_wage_count':0}
+    by_model={}
     for o,snap in db.execute(select(Order,RefillCost).outerjoin(RefillCost,RefillCost.order_id==Order.id).where(Order.id.in_(paid_ids))):
         result['paid_count']+=1;revenue=o.paid_total or 0
+        model=by_model.setdefault(o.device,{'model':o.device,'paid_count':0,'revenue':0,'toner':0,'wages':0,'covered_count':0,'contribution':0,'other_direct':0})
+        model['paid_count']+=1;model['revenue']+=revenue
         result['revenue']+=revenue;result['known_toner']+=snap.cost if snap else 0
         result['accrued']+=wages.get(o.id,0)
         if not snap or not snap.complete:result['missing_cost_count']+=1
         if o.id not in wages or wages[o.id]<=0:result['missing_wage_count']+=1
         if snap and snap.complete and wages.get(o.id,0)>0:
             result['covered_count']+=1;result['covered_revenue']+=revenue
+            accounted={x['line_id'] for x in snap.details}
+            other=sum(x.qty*x.unit_cost for x in lines(db,o.id) if x.id not in accounted)+(o.outsource_cost or 0)
+            model['covered_count']+=1;model['toner']+=snap.cost;model['wages']+=wages[o.id];model['other_direct']+=other
+            model['contribution']+=revenue-snap.cost-wages[o.id]-other
             result['covered_toner']+=snap.cost;result['covered_wages']+=wages[o.id]
     result['contribution']=result['covered_revenue']-result['covered_toner']-result['covered_wages']
     exceptions=[{'order_id':s.order_id,'details':[d for d in s.details if 'problem' in d]}
                 for s in db.scalars(select(RefillCost).where(RefillCost.complete==False).order_by(RefillCost.created_at.desc()).limit(100))]
     return {'start':start,'end':end,'materials':[material_dict(m) for m in materials],'norms':price_rows,
             'movements':[movement_dict(m) for m in moves],'exceptions':exceptions,'purchases':sums.get('receipt',0),
-            'used_cost':-sums.get('usage',0),'stock_cost':sum(m.stock_cost for m in materials),**result}
+            'used_cost':-sums.get('usage',0),'stock_cost':sum(m.stock_cost for m in materials),
+            'models':sorted(by_model.values(),key=lambda r:(-r['revenue'],r['model'])),**result}

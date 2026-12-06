@@ -421,3 +421,23 @@ class RefillCost(Base):
     complete: Mapped[bool] = mapped_column(Boolean)
     details: Mapped[list] = mapped_column(JSON,default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime,default=now,index=True)
+
+class SharedJournal(Base):
+    __tablename__='shared_journals'
+    token: Mapped[str] = mapped_column(String(64),primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    filters: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime,index=True)
+
+class DirectMessage(Base):
+    __tablename__='direct_messages'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sender_id: Mapped[int] = mapped_column(ForeignKey('users.id'),index=True)
+    recipient_id: Mapped[int] = mapped_column(ForeignKey('users.id'),index=True)
+    body: Mapped[str] = mapped_column(Text,default='')
+    refs: Mapped[list] = mapped_column(JSON,default=list)
+    request_key: Mapped[str] = mapped_column(String(36))
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
+    read_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
+    __table_args__=(UniqueConstraint('sender_id','request_key'),CheckConstraint('sender_id != recipient_id'),)
