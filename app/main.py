@@ -62,6 +62,8 @@ from .personal_workspace import router as personal_workspace_router
 app.include_router(personal_workspace_router)
 from .personal_notes import router as personal_notes_router
 app.include_router(personal_notes_router)
+from .item_suggestions import router as item_suggestions_router
+app.include_router(item_suggestions_router)
 from .mobile import router as mobile_router
 app.include_router(mobile_router)
 STATIC=Path(__file__).parent/'static'
@@ -429,7 +431,7 @@ def prices(q:str='',category:str='',all:bool=False,db:Session=Depends(db_session
         if category=='cartridge':
             key=cartridge_search_key(hay)
             return exact_tariff_model(q,p.model,p.aliases) or not any(word not in key for word in cartridge_search_key(q).split())
-        return not q or q in hay.casefold()
+        return not q or all(word in hay.casefold() for word in q.split())
     result=[]
     for p in db.scalars(qry):
         if not matches(p):continue
