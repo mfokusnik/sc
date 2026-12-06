@@ -100,6 +100,3 @@ button.sc-chat-card-main:not(:disabled):hover,button.sc-chat-card-main:focus-vis
 .sc-chat-detected-link .mantine-Button-label{white-space:normal;overflow-wrap:anywhere;text-align:left}
 @media(max-width:47.99em){.sc-chat-photo-thumb{width:80px;height:68px}.sc-chat-gallery img{max-height:68dvh}.sc-chat-detected-link{min-height:40px}}
 
-.sc-chat-input-row>.sc-chat-add{flex:none;min-height:44px;padding-inline:10px;font-size:12px}
-.sc-chat-add .mantine-Button-section[data-position="left"]{margin-inline-end:5px}
-@media(max-width:47.99em){.sc-chat-input-row>.sc-chat-add{padding-inline:7px;font-size:11px}.sc-chat-add .mantine-Button-section[data-position="left"]{margin-inline-end:3px}}
