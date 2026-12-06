@@ -16,7 +16,7 @@ from .security import current, can, require
 from .journal_layout import BASE, OPTIONAL
 
 router=APIRouter(prefix='/api/workspace')
-ROUTES=('overview','orders','clients','showcase','sales','parts','my-wages')
+ROUTES=('overview','orders','clients','showcase','sales','parts','my-wages','messages')
 TABS=('work','lines','parts','docs','history','discussion')
 ASSIGNMENTS=('all','mine','accepted','unassigned')
 CATEGORIES=('all','repair','cartridge')
@@ -69,7 +69,7 @@ class Activity(Strict):
 
 
 def allowed_routes(u):
-    return [r for r in ROUTES if (can(u,'orders') if r not in ('parts','my-wages') else
+    return [r for r in ROUTES if r=='messages' or (can(u,'orders') if r not in ('parts','my-wages') else
             (can(u,'orders') or can(u,'buy')) if r=='parts' else can(u,'own_wages'))]
 
 

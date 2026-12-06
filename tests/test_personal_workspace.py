@@ -12,7 +12,7 @@ def test_preferences_per_user_and_role_permissions(env):
     assert a.put(URL,json={**p,'home':'orders','pinned':['orders','clients'],'tabs':['docs','work','lines','parts','history'],'intake_first':'device'}).status_code==200
     assert make().get(URL).json()['preferences']['home']=='orders'
     assert b.get(URL).json()['preferences']['tabs'][0]=='work'
-    assert buyer.get(URL).json()['allowed']==['parts']
+    assert buyer.get(URL).json()['allowed']==['parts','messages']
     bp=buyer.get(URL).json()['preferences']
     assert buyer.put(URL,json={**bp,'home':'orders'}).status_code==403
     assert a.put(URL,json={**p,'columns':['id','status','total']}).status_code==422

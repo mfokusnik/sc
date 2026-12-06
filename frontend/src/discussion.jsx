@@ -1,4 +1,4 @@
-import {openRecordLink} from './share-links.js';
+import {openRecordLink,remarkSCLinks} from './share-links.js';
 import {HintIcon} from './ui-actions.jsx';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -76,7 +76,7 @@ function CommentCard({row,onReply,onEdit,onPin,onDelete,onJump,onReact,onCopy,on
     </Group>
     {row.deleted_at?<Text c="dimmed" size="sm" mt="xs" fs="italic">Комментарий удалён</Text>:<>
      {row.reply&&<UnstyledButton className="discussion-quote" onClick={()=>onJump(row.reply.id)}><Text size="xs" fw={650}>{row.reply.author}</Text><Text size="xs" c="dimmed" lineClamp={2}>{row.reply.excerpt}</Text></UnstyledButton>}
-     {row.body&&<Box className="discussion-markdown"><ReactMarkdown remarkPlugins={[strikePlugin]} components={markdownComponents}>{row.body}</ReactMarkdown></Box>}
+     {row.body&&<Box className="discussion-markdown"><ReactMarkdown remarkPlugins={[strikePlugin,remarkSCLinks]} components={markdownComponents}>{row.body}</ReactMarkdown></Box>}
      {!!row.refs.length&&<Group gap={5} mt="xs">{row.refs.map(r=><ReferenceChip key={refKey(r)} r={r}/>)}</Group>}
      {!!row.photo_ids.length&&<Group gap="xs" mt="sm" className="discussion-photos">{row.photo_ids.map(id=><Anchor key={id} href={photoUrl(row.id,id)} onClick={e=>{e.preventDefault();onGallery(row,id)}} aria-label={'Открыть фотографию '+id}><Image src={photoUrl(row.id,id)} alt="Фото из комментария" loading="lazy" w={124} h={100} fit="cover" radius="sm"/></Anchor>)}</Group>}
      <Group gap={4} mt={6}>{reactionKinds.map(([kind,emoji,label])=>{const r=row.reactions?.find(x=>x.kind===kind);return <Button key={kind} size="compact-xs" color={r?.mine?'teal':'gray'} variant={r?.mine?'light':'subtle'} aria-label={label} aria-pressed={!!r?.mine} title={label+(r?.staff?.length?': '+r.staff.join(', '):'')} onClick={()=>onReact(row,kind,!r?.mine)} disabled={busy}>{emoji}{r?.count?' '+r.count:''}</Button>})}</Group>{row.reactions?.some(r=>r.kind==='done')&&<Text size="xs" c="dimmed" mt={4}>Принято: {row.reactions.find(r=>r.kind==='done').staff?.join(', ')}</Text>}<Button variant="subtle" color="gray" size="compact-xs" mt={5} leftSection={<IconArrowBackUp size={14}/>} onClick={()=>onReply(row)} disabled={busy}>Ответить</Button>

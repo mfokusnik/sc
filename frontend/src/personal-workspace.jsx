@@ -7,7 +7,7 @@ import {api} from './api.js';
 import {useAction} from './shared.jsx';
 import {effectiveColumns,followsOrganization,requiredColumns} from './journal-layout.js';
 
-export const routeNames={overview:'Обзор',orders:'Заявки',clients:'Клиенты',showcase:'Витрина',sales:'Продажи',parts:'Закупки','my-wages':'Мои начисления'};
+export const routeNames={overview:'Обзор',orders:'Заявки',clients:'Клиенты',showcase:'Витрина',sales:'Продажи',parts:'Закупки','my-wages':'Мои начисления',messages:'Сообщения'};
 const tabs={work:'Работа',lines:'Смета',parts:'Запчасти',docs:'Документы',history:'История',discussion:'Обсуждение'};
 const columns={id:'Номер',device:'Оборудование / неисправность','client.name':'Клиент',status:'Статус',total:'Сумма',created_at:'Принято'};
 const assignments={all:'Все заявки',mine:'Мои ремонты',accepted:'Принятые мной',unassigned:'Без исполнителя'};

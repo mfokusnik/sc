@@ -131,6 +131,7 @@ def execute(force=False):
 
 def run_locked(force):
     with SessionLocal() as db:
+        lock_org(db)
         p=db.get(BackupSchedule,1)
         if not p or not p.password_token or (not force and not p.enabled):return None
         if not force:
@@ -141,8 +142,8 @@ def run_locked(force):
             p.last_slot=slot.strftime('%Y-%m-%d %H:%M')
         # Any earlier "running" row belongs to a process that stopped before reporting.
         db.execute(update(BackupRun).where(BackupRun.status=='running').values(status='interrupted',finished_at=now(),message='Предыдущий процесс прерван'))
-        r=BackupRun();db.add(r);db.commit()
         recipient=p.recipient;retain=p.retain;token=p.password_token;mail=mail_config(db)
+        r=BackupRun(mail_status='pending' if recipient else 'not_requested');db.add(r);db.commit()
         rid=r.id
         try:
             f=cipher()
