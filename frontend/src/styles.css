@@ -339,3 +339,5 @@ body{color:var(--sc-ink);background:var(--sc-canvas)}
 /* Compact personal shortcuts; unread badge mirrors notification bell. */
 .sc-header-message{flex:none}.sc-header-balance{flex:none;min-height:36px;white-space:nowrap}.sc-header-balance .mantine-Button-section{margin-inline-end:4px}.sc-pocket-header .sc-header-balance{min-height:44px;padding-inline:5px}.sc-pocket-header .sc-header-balance .money{font-size:11px}
 @media(max-width:48em){.sc-header-balance{min-height:44px;padding-inline:5px}.sc-header-balance .money{font-size:11px}}
+
+.sc-summary-edit{display:block;width:100%;border-radius:6px;padding:4px 6px;text-align:start;color:inherit;min-width:0}.sc-summary-edit:hover,.sc-summary-edit:focus-visible{background:var(--sc-active)}.sc-summary-edit .tabler-icon{color:var(--sc-muted);flex:none}.sc-summary-edit .summary-value{white-space:pre-wrap}.order-edit-form .order-save-actions{position:sticky;top:0;bottom:auto;z-index:3;background:var(--sc-surface);padding:8px 0;border-top:0;border-bottom:1px solid var(--sc-line);margin-bottom:4px;gap:8px}.order-edit-form input,.order-edit-form textarea{scroll-margin-top:80px}

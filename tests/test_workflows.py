@@ -150,3 +150,16 @@ def test_review_fixture_is_real_api_data(env):
     assert sum(ok(a.get('/api/order-summary')).values())==12
     assert len(ok(a.get('/api/rules')))==2
     assert len(ok(a.get('/api/parts')))==2
+
+
+def test_intake_facts_correction_preserves_document_and_status(env):
+    make,_=env;a=make();e=make('engineer')
+    x=intake(a);o=x['order'];path='/api/orders/'+str(o['id']);doc='/api/documents/'+str(x['document_id'])
+    before=ok(a.get(doc))
+    changed=ok(e.patch(path,json={'version':o['version'],'kit':'Ноутбук, зарядное устройство','condition':'Царапина на крышке'}))
+    assert changed['kit']=='Ноутбук, зарядное устройство' and changed['condition']=='Царапина на крышке'
+    assert changed['status']==o['status'] and changed['total']==o['total']
+    assert ok(a.get(doc))==before
+    history=next(h['detail'] for h in changed['history'] if h['kind']=='order.updated' and 'kit' in h['detail'])
+    assert history['kit']==[o['kit'],changed['kit']] and history['condition']==[o['condition'],changed['condition']]
+    assert a.patch(path,json={'version':o['version'],'kit':'Устаревшая версия'}).status_code==409
