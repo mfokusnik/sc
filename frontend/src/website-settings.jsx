@@ -3,7 +3,7 @@ import {Alert,Badge,Button,Divider,Group,MultiSelect,Paper,SegmentedControl,Stac
 import {Heading,Load,useAction,useData,notify} from './shared.jsx';
 import {api,rub} from './api.js';
 
-const DEFAULT_HEADLINE='Ремонт техники с понятными условиями';
+const DEFAULT_HEADLINE='Ремонт техники и обслуживание оргтехники';
 const DEFAULT_DESCRIPTION='Диагностируем компьютеры, ноутбуки, смартфоны, принтеры и другую технику. Объясняем, что требует ремонта, согласуем стоимость и только после этого приступаем к работе.';
 
 function normalize(data,settings=data.settings){
@@ -27,6 +27,7 @@ function Editor({data,dirty}){
  const initial=useMemo(()=>normalize(data),[data]);
  const [v,V]=useState(initial);
  const [saved,S]=useState(()=>JSON.stringify(initial));
+ const [publishedOrigin,PO]=useState(data.origin);
  const action=useAction();
  const changed=JSON.stringify(v)!==saved;
  const categoryOptions=data.categories.map(row=>({value:row.key,label:row.label}));
@@ -54,6 +55,7 @@ function Editor({data,dirty}){
   const next=normalize(data,result.settings);
   V(next);
   S(JSON.stringify(next));
+  PO(result.origin);
   notify('Сайт и публикация прайса сохранены');
  });
 
@@ -63,11 +65,12 @@ function Editor({data,dirty}){
     <Group justify="space-between" align="center">
      <div><Text fw={750} size="lg">Публичная страница</Text><Text size="sm" c="dimmed">Готовый сайт сервисного центра — без ручной сборки блоков.</Text></div>
      <Group gap="xs">
-      <Badge color="green" variant="light">Работает на адресе SC</Badge>
-      <Button component="a" href={data.origin} target="_blank" rel="noopener noreferrer" variant="light">Открыть сайт ↗</Button>
+      <Badge color="green" variant="light">Отдельный сайт · порт 9233</Badge>
+      <Button component="a" href={publishedOrigin} target="_blank" rel="noopener noreferrer" variant="light">Открыть сайт ↗</Button>
      </Group>
     </Group>
-    <Text size="sm" c="dimmed">Сайт открывается по текущему адресу SC с добавлением /customer. Отдельный домен, порт или настройки сервера не нужны. Название, логотип, фирменный цвет, телефон и адрес берутся из настроек организации.</Text>
+    <Text size="sm" c="dimmed">Сайт работает отдельно от рабочего интерфейса на порту 9233. Адрес определяется автоматически. Если у сайта есть собственный публичный адрес, его можно указать ниже — без изменения ENV. Название, логотип, фирменный цвет, телефон и адрес берутся из настроек организации.</Text>
+    <TextInput label="Публичный адрес сайта" description={'Необязательно. Адрес для клиентов: '+publishedOrigin} placeholder="Определяется автоматически" value={v.public_url||''} maxLength={300} onChange={event=>patch({public_url:event.currentTarget.value})} disabled={action.busy}/>
     <Divider/>
     <Text fw={700}>Первый экран</Text>
     <TextInput label="Заголовок" description="Крупная надпись на первом экране сайта." value={v.headline} maxLength={160} onChange={event=>patch({headline:event.currentTarget.value})} disabled={action.busy}/>

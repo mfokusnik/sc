@@ -74,3 +74,24 @@ def public_origin(request):
 
 def request_is_secure(request):
     return public_origin(request).startswith('https://')
+
+
+CUSTOMER_PORT=9233
+
+def customer_origin(request, override=''):
+    """Resolve the public port from the staff address; optional override is saved in SC."""
+    explicit=normalize_origin(override)
+    if explicit:return explicit
+    configured=configured_origin()
+    if configured:
+        p=urlsplit(configured)
+        staff_port=os.getenv('APP_PORT','9232')
+        host=re.sub(r'-'+re.escape(staff_port)+r'(?=\.)','-'+str(CUSTOMER_PORT),p.hostname,count=1)
+        return 'https://'+host
+    p=urlsplit(request_origin(request))
+    host=p.hostname or 'localhost'
+    # Codespaces can omit injected env variables while still forwarding the external Host.
+    if re.fullmatch(r'[a-z0-9-]+-[0-9]+\.app\.github\.dev',host):
+        return 'https://'+re.sub(r'-[0-9]+(?=\.app\.github\.dev$)','-9233',host)
+    if ':' in host:host='['+host+']'
+    return f'{p.scheme}://{host}:{CUSTOMER_PORT}'

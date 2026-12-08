@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from PIL import Image, UnidentifiedImageError
 from . import schemas as s
 from .config import settings
-from .public_origin import origin_allowed, public_origin, configured_origin, normalize_origin, request_origin
+from .public_origin import origin_allowed, public_origin, configured_origin, normalize_origin, request_origin, customer_origin
 from .diagnostics import install_diagnostics
 from . import order_payments as payments
 from .db import db_session, customer_db_session, SessionLocal
@@ -42,11 +42,9 @@ from .intake_config import router as intake_config_router, public_policy, extra_
 app=FastAPI(title='Мастерская / Service Center',version='1.0.1',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
 app.include_router(print_layouts_router)
-from .website_config import router as website_router, receipt_tracking, site_origin, website_settings
+from .website_config import router as website_router, receipt_tracking, website_settings
 app.include_router(website_router)
-from .public_site import app as customer_site_app
 from .portal_accounts import cleanup_expired_guests
-customer_site_app.dependency_overrides[db_session]=customer_db_session
 app.include_router(import_router)
 app.include_router(analytics_router)
 app.include_router(client_router)
@@ -116,20 +114,16 @@ app.include_router(device_library_router)
 from .mobile import router as mobile_router
 app.include_router(mobile_router)
 @app.get('/customer',include_in_schema=False)
-def customer_site_root():
-    return RedirectResponse('/customer/',status_code=307)
-
-app.mount('/customer',customer_site_app,name='customer')
+@app.get('/customer/{path:path}',include_in_schema=False)
+def customer_site_root(request:Request,path:str='',db:Session=Depends(db_session)):
+    # Old printed links remain usable, but public pages are served only by site.
+    destination=customer_origin(request,website_settings(db).public_url)+'/'+path.lstrip('/')
+    if request.url.query:destination+='?'+request.url.query
+    return RedirectResponse(destination,status_code=307,headers={'Referrer-Policy':'no-referrer'})
 
 @app.get('/robots.txt',include_in_schema=False)
-def root_robots(request:Request):
-    origin=public_origin(request)
-    return Response(
-        'User-agent: *\nDisallow: /\nAllow: /customer\n'
-        'Disallow: /customer/account\nDisallow: /customer/t/\n'
-        'Sitemap: '+origin+'/customer/sitemap.xml\n',
-        media_type='text/plain; charset=utf-8',
-    )
+def root_robots():
+    return Response('User-agent: *\nDisallow: /\n',media_type='text/plain; charset=utf-8')
 
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
@@ -139,7 +133,7 @@ if (UI/'index.html').is_file(): app.mount('/ui',StaticFiles(directory=UI),name='
 @app.middleware('http')
 async def security_headers(request, call_next):
     customer_path=request.url.path=='/customer' or request.url.path.startswith('/customer/')
-    if not customer_path and request.method not in ('GET','HEAD','OPTIONS'):
+    if request.method not in ('GET','HEAD','OPTIONS'):
         origin=request.headers.get('origin')
         # Use the actual inbound base for the Codespaces localhost rewrite.
         base=str(request.base_url) if configured_origin() else request_origin(request)
@@ -738,7 +732,7 @@ def print_label(oid:int,request:Request,db:Session=Depends(db_session),u=Depends
 def print_doc(did:int,request:Request,db:Session=Depends(db_session),u=Depends(require('orders'))):
     doc=get(db,Document,did)
     layout=selected_layout(db,request.query_params.get('template'),doc.kind)
-    return HTMLResponse(render(doc,public_origin(request),request.query_params.get('auto')=='1',layout=layout,customer_url=receipt_tracking(db,doc,layout,origin=public_origin(request))))
+    return HTMLResponse(render(doc,public_origin(request),request.query_params.get('auto')=='1',layout=layout,customer_url=receipt_tracking(db,doc,layout,origin=customer_origin(request,website_settings(db).public_url))))
 MAX_IMAGE=10*1024*1024
 Image.MAX_IMAGE_PIXELS=25_000_000
 @app.post('/api/orders/{oid}/attachments',status_code=201)

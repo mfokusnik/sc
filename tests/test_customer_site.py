@@ -40,10 +40,12 @@ def test_public_site_defaults_to_full_active_catalog_and_supports_exclusions(env
             }}
         website_response=ok(admin.get('/api/website-settings'))
         settings=website_response['settings']
-        assert website_response['origin'].endswith('/customer')
+        assert website_response['origin'].endswith(':9233')
         assert settings['tracking'] is False
         root_robots=admin.get('/robots.txt')
-        assert root_robots.status_code==200 and '/customer/sitemap.xml' in root_robots.text
+        assert root_robots.status_code==200 and 'Disallow: /' in root_robots.text
+        old=admin.get('/customer/',follow_redirects=False)
+        assert old.status_code==307 and old.headers['location']==website_response['origin']+'/'
         assert settings['price_mode']=='all'
         assert settings['price_ids']==[]
         assert settings['excluded_price_ids']==[]
@@ -59,15 +61,15 @@ def test_public_site_defaults_to_full_active_catalog_and_supports_exclusions(env
         assert 'property="og:type" content="website"' in html
         assert 'mobile-contact-cta' in html
         assert 'padding-bottom:84px' in html
-        assert 'rel="canonical" href="https://customer.example.org/customer"' in html
+        assert 'rel="canonical" href="https://customer.example.org/"' in html
         script=public.get('/assets/customer-site.js')
         assert script.status_code==200 and 'IntersectionObserver' in script.text
         robots=public.get('/robots.txt')
-        assert robots.status_code==200 and 'Disallow: /customer/account' in robots.text
-        assert 'Sitemap: https://customer.example.org/customer/sitemap.xml' in robots.text
+        assert robots.status_code==200 and 'Disallow: /account' in robots.text
+        assert 'Sitemap: https://customer.example.org/sitemap.xml' in robots.text
         sitemap=public.get('/sitemap.xml')
-        assert sitemap.status_code==200 and 'https://customer.example.org/customer' in sitemap.text
-        assert 'позиций в опубликованном прайсе' in html and 'Ориентир' in html
+        assert sitemap.status_code==200 and 'https://customer.example.org/' in sitemap.text
+        assert 'в опубликованном прайсе' in html and 'Ориентир' in html
         assert 'DEFAULT_PUBLIC_MARKER' in html
         assert 'DEFAULT_PRIVATE_MARKER' in html
         settings['excluded_price_ids']=[excluded_id]
@@ -236,7 +238,7 @@ def test_hero_category_badges_follow_published_categories(env,monkeypatch):
         html=TestClient(public_site.app).get('/').text
         start=html.index('class="hero-float hero-float--left"')
         float_markup=html[start:html.index('</div>',start)+6]
-        assert '<span>Компьютер</span>' in float_markup
+        assert '<span>Компьютеры</span>' in float_markup
         assert 'Смартфоны' not in float_markup and 'Печать' not in float_markup
         body=html.split('</style>',1)[1]
         assert 'hero-float--right' not in body
@@ -487,5 +489,28 @@ def test_customer_site_same_origin_mount_rewrites_paths_and_cookies(env):
             'login':'missing@example.com','password':'wrong-password-123','csrf':'A'*43,
         })
         assert response.status_code==403
+    finally:
+        public_site.app.dependency_overrides.clear()
+
+
+def test_price_catalog_has_compact_independent_groups_and_russian_counts(env):
+    from app.public_site import ru_count
+    assert [ru_count(n,'позиция','позиции','позиций') for n in (1,2,5,11,21,24)]==[
+        '1 позиция','2 позиции','5 позиций','11 позиций','21 позиция','24 позиции']
+    _,factory=env
+    def dep():
+        with factory() as session:yield session
+    public_site.app.dependency_overrides[db.db_session]=dep
+    try:
+        with factory.begin() as session:
+            for i in range(40):
+                session.add(PriceItem(category='cartridge',title=f'Заправка тест-{i}',price=65000,active=True))
+            session.add(PriceItem(category='printer',title='Проверка принтера',price=50000,active=True))
+        html=TestClient(public_site.app).get('/').text.split('</style>',1)[1]
+        assert 'data-showcase-tab="printing"' in html and 'data-showcase-tab="refills"' in html
+        assert '<details class="price-group" data-price-group data-category="cartridge">' in html
+        assert '<details class="price-group" data-price-group data-category="printer">' in html
+        assert 'data-price-jump="printer"' in html and 'data-price-jump="cartridge"' in html
+        assert 'Заправка тест-39' in html and 'Проверка принтера' in html
     finally:
         public_site.app.dependency_overrides.clear()

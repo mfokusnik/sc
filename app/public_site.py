@@ -11,9 +11,9 @@ from sqlalchemy.orm import Session
 from .db import db_session, customer_db_session
 from .models import CustomerTracking, now
 from .domain import order_number
-from .website_config import normalize_tracking_phone, site_origin, TOKEN
+from .website_config import normalize_tracking_phone, TOKEN
 from .site_data import organization, settings as website_settings, categories as public_categories, prices as public_prices, tracked_orders
-from .public_origin import normalize_origin, public_origin
+from .public_origin import origin_allowed, configured_origin, request_origin, public_origin
 from .portal_accounts import router as portal_router, remember_order, saved_order, current_portal
 from .site_design import HERO_ART, EXTRA_CSS, LANDING_CSS, category_icon
 
@@ -25,8 +25,8 @@ STYLE="""*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;backg
 def e(v):return escape(str(v or ''),quote=True)
 def money(value):
     whole,cents=divmod(int(value or 0),100)
-    rubles=f'{whole:,}'.replace(',',' ')
-    return rubles+(f',{cents:02d}' if cents else '')+' ₽'
+    rubles=f'{whole:,}'.replace(',','\u202f')
+    return rubles+(f',{cents:02d}' if cents else '')+'\u00a0₽'
 def name(o):return o.brand_name or o.name
 def contact(o):
     address=f'<p class="contact">{e(o.address)}</p>' if o.address else ''
@@ -49,7 +49,7 @@ def shell(o,body,title,tracking=False,body_class='',description='',request=None)
     legal=' · '.join(e(v) for v in (o.name,'ИНН '+o.inn if o.inn else '', 'ОГРН '+o.ogrn if o.ogrn else '') if v)
     desc=description or 'Ремонт и обслуживание компьютеров, ноутбуков, смартфонов, принтеров и другой техники.'
     class_attr=f' class="{e(body_class)}"' if body_class else ''
-    canonical_url=(public_origin(request)+site_origin()) if body_class=='site-home' and request is not None else None
+    canonical_url=(public_origin(request)+((request.scope.get('root_path') or '').rstrip('/'))+'/') if body_class=='site-home' and request is not None else None
     canonical=f'<link rel="canonical" href="{e(canonical_url)}">' if canonical_url else ''
     page_title=title+' — '+name(o)
     social=(f'<meta property="og:locale" content="ru_RU"><meta property="og:type" content="website"><meta property="og:site_name" content="{e(name(o))}"><meta property="og:title" content="{e(page_title)}"><meta property="og:description" content="{e(desc)}"><meta name="twitter:card" content="summary">')
@@ -74,7 +74,7 @@ async def headers(request,call_next):
         content_type=request.headers.get('content-type','').split(';',1)[0].lower()
         try:size=int(request.headers.get('content-length','-1'))
         except ValueError:size=-1
-        if request.headers.get('sec-fetch-site')=='cross-site' or (request.headers.get('origin') is not None and normalize_origin(request.headers.get('origin'))!=public_origin(request)):res=Response(status_code=403)
+        if not origin_allowed(request.headers.get('origin'),str(request.base_url) if configured_origin() else request_origin(request),request.headers.get('sec-fetch-site')):res=Response(status_code=403)
         elif content_type!='application/x-www-form-urlencoded':res=Response(status_code=415)
         elif not 0<=size<=4096:res=Response(status_code=413)
         else:res=await call_next(request)
@@ -120,12 +120,28 @@ def logo(db:Session=Depends(db_session)):
     o=organization(db)
     if not o or not o.brand_icon:return Response(status_code=404)
     return Response(o.brand_icon,media_type='image/png')
+# Public service directions are editorial groups, not counts of tariff rows.
 SHOWCASE_GROUPS=[
-    ('computers','Компьютеры и ноутбуки','Диагностика, обслуживание, настройка системы и замена неисправных компонентов.',['pc','laptop','monitor']),
-    ('mobile','Смартфоны и планшеты','Работа с дисплеями, разъёмами, аккумуляторами и программной частью.',['phone','tablet']),
-    ('printing','Принтеры и картриджи','Обслуживание печатающей техники, устранение проблем подачи, заправка и восстановление картриджей.',['printer','cartridge']),
-    ('digital','Домашняя и цифровая техника','Телевизоры, приставки, навигация, аудио, сеть и источники бесперебойного питания.',['tv','navigation','console','audio','network','ups','other']),
+    ('computers','Компьютеры и ноутбуки','Компьютер не включается, тормозит или перегревается? Проверим систему, комплектующие и охлаждение; предложим подходящий вариант обслуживания.',['pc','laptop','monitor']),
+    ('mobile','Смартфоны и планшеты','Проблемы с зарядкой, экраном или программами? Начнём с проверки устройства и уточним стоимость ремонта с учётом модели.',['phone','tablet']),
+    ('printing','Принтеры и МФУ','Полосы на листах, замятие бумаги, ошибки при печати — выясним причину. В прайсе отдельно указаны диагностика, обслуживание и прочистка печатающей головки.',['printer']),
+    ('refills','Заправка картриджей','Подберите модель своего картриджа: HP, Canon, Samsung, Pantum и Kyocera. Стоимость зависит от конкретного расходника; искать по модели можно прямо в прайсе.',['cartridge']),
+    ('home','Телевизоры и электроника','Расскажите, что произошло с телевизором, приставкой, навигатором или аудиотехникой. Возможность ремонта и необходимые детали уточним после осмотра.',['tv','navigation','console','audio']),
+    ('network','Сеть и другое оборудование','Поможем разобраться с проблемой сетевого оборудования, источников бесперебойного питания и другой техники. Условия уточняются по модели.',['network','ups','other']),
 ]
+
+# Staff category names are singular nouns. Public navigation uses natural
+# Russian labels, but an administrator's custom category name is preserved.
+PUBLIC_LABELS={
+    'Компьютер':'Компьютеры','Ноутбук':'Ноутбуки','Телефон':'Смартфоны',
+    'Планшет':'Планшеты','Принтер':'Принтеры и МФУ','Картридж':'Картриджи',
+    'Телевизор':'Телевизоры','Навигатор':'Навигаторы','Монитор':'Мониторы',
+    'Игровая приставка':'Игровые приставки','Другое':'Другая техника',
+}
+
+def ru_count(n,one,few,many):
+    return f'{n} '+(many if 11<=n%100<=14 else one if n%10==1 else few if 2<=n%10<=4 else many)
+
 
 def category_tags(keys,labels):
     return '<div class="category-tags">'+''.join(
@@ -160,7 +176,7 @@ def showcase_section(visible):
     for i,(key,title,_,_) in enumerate(groups):
         pressed='true' if i==0 else 'false'
         tab_items.append(
-            f'<button type="button" id="showcase-tab-{e(key)}" data-showcase-tab="{e(key)}" aria-controls="showcase-panel-{e(key)}" aria-pressed="{pressed}">{e(title)}</button>'
+            f'<button type="button" id="showcase-tab-{e(key)}" data-showcase-tab="{e(key)}" aria-controls="showcase-panel-{e(key)}" aria-pressed="{pressed}"><span class="showcase-tab-icon">{category_icon(groups[i][3][0])}</span><span>{e(title)}</span><span class="showcase-tab-arrow" aria-hidden="true">↗</span></button>'
         )
     tabs=''.join(tab_items)
     panels=[]
@@ -169,7 +185,7 @@ def showcase_section(visible):
             f'<article class="showcase-panel" id="showcase-panel-{e(key)}" data-showcase-panel="{e(key)}" aria-labelledby="showcase-heading-{e(key)}">'
             f'<div class="showcase-copy"><p class="showcase-overline">НАПРАВЛЕНИЯ РЕМОНТА · {i:02d}</p>'
             f'<h3 id="showcase-heading-{e(key)}">{e(title)}</h3><p>{e(description)}</p>{category_tags(keys,labels)}'
-            f'<a class="text-link" href="#prices">Перейти к прайсу <span aria-hidden="true">↗</span></a></div>'
+            f'<a class="text-link" href="#prices" data-price-jump="{e(keys[0])}">Услуги и цены <span aria-hidden="true">↗</span></a></div>'
             f'{showcase_visual(keys,labels)}</article>'
         )
     return '<div class="showcase" data-showcase><div class="showcase-tabs" data-showcase-tabs role="group" aria-label="Категории техники" hidden>'+tabs+'</div><div class="showcase-panels">'+''.join(panels)+'</div></div>'
@@ -185,14 +201,14 @@ def price_row(p):
 
 @app.get('/robots.txt')
 def robots(request:Request):
-    origin=public_origin(request)+site_origin()
-    rules=['User-agent: *','Allow: /customer','Disallow: /customer/account','Disallow: /customer/t/']
+    origin=public_origin(request)
+    rules=['User-agent: *','Allow: /','Disallow: /account','Disallow: /t/']
     if origin:rules.append('Sitemap: '+origin+'/sitemap.xml')
     return Response('\n'.join(rules)+'\n',media_type='text/plain; charset=utf-8')
 
 @app.get('/sitemap.xml')
 def sitemap(request:Request):
-    origin=public_origin(request)+site_origin()
+    origin=public_origin(request)
     if not origin:return Response(status_code=404)
     xml=('<?xml version="1.0" encoding="UTF-8"?>'
          '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
@@ -202,17 +218,17 @@ def sitemap(request:Request):
 @app.get('/',response_class=HTMLResponse)
 def home(request:Request,db:Session=Depends(db_session)):
     o=organization(db);cfg=website_settings(db)
-    all_categories=public_categories(o)
+    all_categories={key:PUBLIC_LABELS.get(label,label) for key,label in public_categories(o).items()}
     visible=[(key,all_categories[key]) for key in cfg.categories if key in all_categories]
     visible_keys=[key for key,_ in visible]
     prices=public_prices(db,cfg,visible_keys)
-    tracking=cfg.tracking and bool(site_origin())
+    tracking=cfg.tracking
     customer_session=bool(tracking and current_portal(db,request)[0])
     add_repair_requested=request.query_params.get('add')=='1'
     details_open=' open' if add_repair_requested else ''
-    headline=cfg.headline or 'Ремонт техники с понятными условиями'
-    headline_html=('Ремонт техники <span>с понятными условиями.</span>'
-                   if headline=='Ремонт техники с понятными условиями' else e(headline))
+    headline=cfg.headline or 'Ремонт техники и обслуживание оргтехники'
+    headline_html=('Ремонт техники <span>и обслуживание оргтехники</span>'
+                   if headline=='Ремонт техники и обслуживание оргтехники' else e(headline))
     description=cfg.description or 'Диагностируем технику, объясняем неисправность и согласуем стоимость до начала работ.'
     phone_number=re.sub(r'[^+0-9]','',o.phone or '')
     can_call=bool(re.fullmatch(r'\+?[0-9]{7,15}',phone_number))
@@ -249,14 +265,14 @@ def home(request:Request,db:Session=Depends(db_session)):
         )+''.join(f'<span aria-hidden="true">{category_icon(key)}{e(label)}</span>' for key,label in visible)+'</div></div>'
     devices=(
         '<section id="devices" class="site-section devices-section"><div class="section-heading" data-reveal>'
-        '<div><p class="section-kicker">ЧТО МЫ РЕМОНТИРУЕМ</p><h2>Разная техника.<br><span>Один понятный подход.</span></h2></div>'
-        '<p>От компьютера, который нужен для работы, до принтера, смартфона или домашней электроники — начнём с диагностики и объясним, что можно сделать.</p></div>'
-        +showcase_section(visible)+ticker+'</section>'
+        '<div><p class="section-kicker">ЧТО МЫ РЕМОНТИРУЕМ</p><h2>Какую технику <span>ремонтируем</span></h2></div>'
+        '<p>Выберите направление — покажем, с какими задачами можно обратиться и где посмотреть цены.</p></div>'
+        +showcase_section(visible)+'</section>'
     )
     feature_items=[
         ('01','Сначала разобраться','Проверяем устройство и определяем, в чём причина неисправности.'),
         ('02','Согласовать до ремонта','Объясняем состав работ и стоимость, затем приступаем после вашего согласия.'),
-        ('03','Без лишних обещаний','Срок зависит от неисправности и комплектующих — сообщаем его после диагностики.'),
+        ('03','Сроки ремонта','Срок зависит от неисправности и комплектующих — сообщаем его после диагностики.'),
         ('04','Понимать, что происходит','Этапы обращения и информация о ремонте доступны в одном месте.' if tracking else 'Расскажем о ходе работ и сообщим, когда техника будет готова.'),
     ]
     features='<div class="feature-grid">'+''.join(
@@ -265,7 +281,7 @@ def home(request:Request,db:Session=Depends(db_session)):
     )+'</div>'
     why=(
         '<section class="site-section principles-section"><div class="section-heading" data-reveal>'
-        '<div><p class="section-kicker">ПОНЯТНЫЙ СЕРВИС</p><h2>Никакой магии.<br><span>Только ясные этапы.</span></h2></div>'
+        '<div><p class="section-kicker">ПОНЯТНЫЙ СЕРВИС</p><h2>Что важно <span>до начала ремонта</span></h2></div>'
         '<p>Не нужно разбираться в технических терминах. Наша задача — объяснить ситуацию человеческим языком и согласовать дальнейшие действия.</p></div>'
         +features+'</section>'
     )
@@ -277,10 +293,11 @@ def home(request:Request,db:Session=Depends(db_session)):
         items=grouped.get(key,[])
         if not items:continue
         price_groups.append(
-            f'<section class="price-group" data-price-group data-category="{e(key)}">'
-            f'<div class="price-group-heading"><span class="price-category-icon">{category_icon(key)}</span>'
-            f'<div><h3>{e(label)}</h3><span>{len(items)} поз.</span></div></div>'
-            f'<div class="price-list">{"".join(price_row(p) for p in items)}</div></section>'
+            f'<details class="price-group" data-price-group data-category="{e(key)}">'
+            f'<summary class="price-group-heading"><span class="price-category-icon">{category_icon(key)}</span>'
+            f'<span class="price-group-title"><strong>{e(label)}</strong><span>{ru_count(len(items),"позиция","позиции","позиций")}</span></span>'
+            f'<span class="price-expand" aria-hidden="true">+</span></summary>'
+            f'<div class="price-list">{"".join(price_row(p) for p in items)}</div></details>'
         )
     price_controls=''
     if price_groups:
@@ -295,10 +312,10 @@ def home(request:Request,db:Session=Depends(db_session)):
         )
     price_content=(
         '<div class="price-layout"><div class="price-intro" data-reveal><p class="section-kicker">ПОНЯТНАЯ СТОИМОСТЬ</p>'
-        '<h2>Цены без<br><span>мелкого шрифта.</span></h2>'
-        '<p>Публикуем ориентиры по типовым работам и моделям. Итоговая смета зависит от состояния техники, объёма работ и необходимых деталей.</p>'
+        '<h2>Услуги <span>и цены</span></h2>'
+        '<p>Выберите вид техники или введите название услуги, модель устройства либо картриджа. Не нашли нужную работу? Уточним её стоимость после диагностики.</p>'
         '<div class="price-assurance"><span class="assurance-icon">✓</span><span>Стоимость согласуется до начала ремонта.</span></div>'
-        f'<div class="price-summary"><strong>{len(prices)}</strong><span>позиций в опубликованном прайсе</span></div></div>'
+        f'<div class="price-summary"><span>{ru_count(len(prices),"позиция","позиции","позиций")} в опубликованном прайсе</span></div></div>'
         '<div class="price-content" data-reveal>'+price_controls+
         ('<div class="price-groups">'+''.join(price_groups)+'</div>' if price_groups else
          '<div class="price-empty"><h3>Стоимость уточняется по модели и неисправности</h3><p>Опишите устройство и проблему — подскажем, с чего начать.</p><a class="text-link" href="#contacts">Связаться с нами ↗</a></div>')+
@@ -317,7 +334,7 @@ def home(request:Request,db:Session=Depends(db_session)):
     )+'</div>'
     process=(
         '<section id="process" class="site-section process-section"><div class="section-heading" data-reveal>'
-        '<div><p class="section-kicker">КАК ВСЁ УСТРОЕНО</p><h2>От первого обращения<br><span>до готовой техники.</span></h2></div>'
+        '<div><p class="section-kicker">КАК ВСЁ УСТРОЕНО</p><h2>Как проходит <span>ремонт</span></h2></div>'
         '<p>Понятный маршрут без сюрпризов: сначала выясняем причину, затем обсуждаем решение и только после согласования выполняем работы.</p></div>'
         +process_cards+'</section>'
     )
@@ -334,7 +351,7 @@ def home(request:Request,db:Session=Depends(db_session)):
     )+'</div>'
     faq_section=(
         '<section class="site-section faq-section"><div class="section-heading" data-reveal>'
-        '<div><p class="section-kicker">ЧАСТЫЕ ВОПРОСЫ</p><h2>Коротко<br><span>о главном.</span></h2></div>'
+        '<div><p class="section-kicker">ЧАСТЫЕ ВОПРОСЫ</p><h2>Частые <span>вопросы</span></h2></div>'
         '<p>Если не нашли ответ — свяжитесь с нами. Разберёмся в конкретной ситуации.</p></div>'+faq+'</section>'
     )
     tracking_section=''
@@ -360,7 +377,7 @@ def home(request:Request,db:Session=Depends(db_session)):
         tracking_section=(
             '<section id="track" class="site-section tracking-section"><div class="tracking-grid">'
             '<div class="tracking-copy" data-reveal><p class="section-kicker">КЛИЕНТСКИЙ КАБИНЕТ</p>'
-            '<h2>Ремонт<br><span>под контролем.</span></h2>'
+            '<h2>Проверьте <span>статус ремонта</span></h2>'
             '<p>Проверьте этап ремонта по коду с квитанции. После первого обращения сохраните доступ, чтобы возвращаться без повторного ввода данных.</p>'
             '<div class="tracking-points"><span>✓ Проверка по квитанции</span><span>✓ Сохранение обращений</span><span>✓ Доступ к истории ремонта</span></div>'
             '<a class="text-link" href="/account">Открыть личный кабинет ↗</a></div>'
@@ -370,7 +387,7 @@ def home(request:Request,db:Session=Depends(db_session)):
     contact_actions=(f'<a class="button button-dark" href="tel:{e(phone_number)}">Позвонить <span aria-hidden="true">↗</span></a>' if can_call else '<a class="button button-dark" href="#prices">Посмотреть услуги</a>')
     contact_section=(
         '<section id="contacts" class="site-section contact-section"><div class="contact-grid">'
-        '<div data-reveal><p class="section-kicker">МЫ НА СВЯЗИ</p><h2>Давайте разберёмся<br><span>с вашей техникой.</span></h2>'
+        '<div data-reveal><p class="section-kicker">МЫ НА СВЯЗИ</p><h2>Контакты <span>сервисного центра</span></h2>'
         '<p>Расскажите, что произошло с устройством. Подскажем, с чего начать и как передать технику на диагностику.</p>'
         +contact_actions+'</div>'
         '<div class="contact-card" data-reveal><p class="contact-label">СЕРВИСНЫЙ ЦЕНТР</p>'
@@ -404,13 +421,13 @@ def unavailable(o,request=None):return HTMLResponse(shell(o,'<section class="sta
 @app.get('/t/{token}',response_class=HTMLResponse)
 def tracking_get(token:str,request:Request,db:Session=Depends(db_session)):
     o=organization(db)
-    if not site_origin() or not website_settings(db).tracking:return unavailable(o,request)
+    if not website_settings(db).tracking:return unavailable(o,request)
     row=saved_order(db,request,token) if TOKEN.fullmatch(token) else None
     if row:return tracking_page(o,token,result=public_status(row),request=request)
     return tracking_page(o,token if TOKEN.fullmatch(token) else '',request=request)
 def verify_tracking(db,request,token,phone,remember=False):
     o=organization(db)
-    if not site_origin() or not website_settings(db).tracking:return unavailable(o,request)
+    if not website_settings(db).tracking:return unavailable(o,request)
     valid=bool(TOKEN.fullmatch(token));display=token if valid else ''
     failure='Не удалось найти заявку по этому коду и телефону. Проверьте данные или попробуйте позже.'
     if not allow_ip(request):return tracking_page(o,display,'Слишком много попыток. Попробуйте позже.',429,request=request)

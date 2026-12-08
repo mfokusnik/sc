@@ -14,7 +14,7 @@ services:
       timeout: 5s
       retries: 15
   web:
-    build:
+    build: &app_build
       context: .
       args:
         SC_WITH_OCR: ${SC_WITH_OCR:-1}
@@ -44,6 +44,27 @@ services:
       timeout: 5s
       start_period: 30s
       retries: 5
+  site:
+    build: *app_build
+    restart: unless-stopped
+    command: ["uvicorn", "app.public_site:app", "--host", "0.0.0.0", "--port", "9233", "--no-proxy-headers", "--no-access-log"]
+    ports:
+      - "${BIND_HOST:-0.0.0.0}:9233:9233"
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      CODESPACE_NAME: ${CODESPACE_NAME:-}
+      GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: ${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-}
+      APP_PORT: "9233"
+    depends_on:
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9233/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 6
 volumes:
   postgres_data:
   backup_data:

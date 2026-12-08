@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from .db import db_session, customer_session
 from .models import PortalAccount, PortalSession, PortalGrant, PortalChallenge, CustomerTracking, Order, now
 from .security import sha, ph, verify, DUMMY_HASH
-from .website_config import site_origin, TOKEN, normalize_tracking_phone
+from .website_config import TOKEN, normalize_tracking_phone
 from .public_origin import request_is_secure
 from .site_data import settings as website_settings, tracked_orders
 from .access import mail_config, mail_ready, send_mail, email_valid
@@ -30,7 +30,7 @@ DAYS=30
 log=logging.getLogger(__name__)
 
 def enabled(db):
-    return bool(site_origin() and website_settings(db).tracking)
+    return bool(website_settings(db).tracking)
 
 def normalized_email(value):
     value=value.strip().lower()

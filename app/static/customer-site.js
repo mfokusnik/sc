@@ -15,13 +15,13 @@
     let activeCategory = 'all';
     toolbar.hidden = false;
 
-    const filter = () => {
+    const filter = (updateOpen = false) => {
       const words = normal(input.value).split(/\s+/).filter(Boolean);
       let matches = 0;
       for (const group of groups) {
         const category = group.dataset.category || '';
         const categoryMatches = activeCategory === 'all' || category === activeCategory;
-        const label = normal(group.querySelector('h3')?.textContent);
+        const label = normal(group.querySelector('.price-group-title')?.textContent);
         let visible = 0;
         for (const row of group.querySelectorAll('[data-price-row]')) {
           const haystack = normal(label + ' ' + row.textContent);
@@ -30,6 +30,7 @@
           if (match) visible += 1;
         }
         group.hidden = visible === 0;
+        if (updateOpen) group.open = visible > 0 && (words.length > 0 || activeCategory !== 'all');
         matches += visible;
       }
       for (const button of filters) {
@@ -44,14 +45,22 @@
       }
     };
 
-    input.addEventListener('input', filter);
+    input.addEventListener('input', () => filter(true));
     toolbar.addEventListener('click', event => {
       const button = event.target.closest('[data-price-filter]');
       if (!button || !toolbar.contains(button)) return;
       activeCategory = button.dataset.priceFilter || 'all';
-      filter();
+      filter(true);
     });
-    filter();
+    for (const link of document.querySelectorAll('[data-price-jump]')) {
+      link.addEventListener('click', () => {
+        const key = link.dataset.priceJump;
+        activeCategory = filters.some(b => b.dataset.priceFilter === key) ? key : 'all';
+        input.value = '';
+        filter(true);
+      });
+    }
+    filter(true);
   }
 
   // Compact device showcase: keyboard-accessible tabs with a no-JS fallback.

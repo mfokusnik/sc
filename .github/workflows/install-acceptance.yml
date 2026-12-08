@@ -32,8 +32,8 @@ jobs:
           python scripts/install_docker.py
           curl --fail --silent --show-error http://127.0.0.1:9232/healthz
           curl --fail --silent --show-error http://127.0.0.1:9232/api/branding
-          curl --fail --silent --show-error http://127.0.0.1:9232/customer/ >/tmp/customer.html
-          curl --fail --silent --show-error http://127.0.0.1:9232/customer/assets/customer-site.js >/dev/null
+          curl --fail --silent --show-error http://127.0.0.1:9233/ >/tmp/customer.html
+          curl --fail --silent --show-error http://127.0.0.1:9233/assets/customer-site.js >/dev/null
           grep -q 'data-showcase' /tmp/customer.html
           docker compose exec -T db psql -U service -d service -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version'
       - name: Restart existing containers without losing the database
@@ -41,7 +41,7 @@ jobs:
           docker compose restart
           docker compose up -d --wait
           curl --fail --silent --show-error http://127.0.0.1:9232/healthz
-          curl --fail --silent --show-error http://127.0.0.1:9232/customer/ >/dev/null
+          curl --fail --silent --show-error http://127.0.0.1:9233/ >/dev/null
       - name: Backend regression suite
         if: always()
         run: |
@@ -54,7 +54,7 @@ jobs:
         if: always()
         run: |
           docker compose ps -a
-          docker compose logs --no-color --tail=150 web db
+          docker compose logs --no-color --tail=150 web db site
       - name: Remove isolated CI test stack
         if: always()
         run: docker compose down -v --remove-orphans

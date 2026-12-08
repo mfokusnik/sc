@@ -436,3 +436,90 @@ LANDING_CSS=r"""
 
 @media(max-width:760px){.site-home main.wrap{padding-bottom:84px}}
 """
+
+
+# Russian-first typography, balanced service navigation and compact tariff disclosure.
+LANDING_CSS += """
+.site-home{font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;line-height:1.55}
+.site-home .hero h1{font-size:clamp(38px,4.6vw,66px);line-height:1.1;letter-spacing:-.035em;overflow-wrap:anywhere;text-wrap:balance;hyphens:auto}
+.site-home .hero h1 span{display:block}
+.site-home .section-heading h2,.site-home .price-intro h2,.site-home .tracking-copy h2,.site-home .contact-grid h2{font-size:clamp(32px,3.6vw,52px);line-height:1.12;letter-spacing:-.035em;text-wrap:balance;overflow-wrap:anywhere;hyphens:auto}
+.site-home .showcase-copy h3{font-size:clamp(28px,3.2vw,44px);line-height:1.14;letter-spacing:-.025em;overflow-wrap:anywhere;text-wrap:balance}
+.site-home .brand{white-space:normal;min-width:0;overflow-wrap:anywhere}
+.site-home .hero-float{max-width:80%;white-space:normal;line-height:1.3}
+.site-home .hero-float span{min-width:0;overflow-wrap:anywhere}
+.site-home .hero-float svg{flex:none}
+.showcase{background:transparent;border-radius:0;overflow:visible;box-shadow:none}
+.showcase-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr;padding:0 0 18px;gap:12px;overflow:visible;border:0}
+.showcase-tabs[hidden]{display:none}
+.showcase-tabs button{display:grid;grid-template-columns:40px minmax(0,1fr) 18px;align-items:center;gap:12px;min-height:92px;white-space:normal;text-align:left;border:1px solid #dce5dc;background:#fff;color:#26382c;border-radius:18px;padding:16px;font-size:15px;line-height:1.3;font-weight:700;overflow-wrap:anywhere}
+.showcase-tabs button:hover{background:var(--brand-soft);color:var(--brand-ink);border-color:var(--brand-accent);transform:translateY(-2px)}
+.showcase-tabs button[aria-pressed=true]{background:var(--brand-ink);color:#fff;border-color:var(--brand-ink)}
+.showcase-tab-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;color:var(--brand-accent);background:var(--brand-soft)}
+.showcase-tab-icon svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.showcase-tab-arrow{font-size:16px;opacity:.65}
+.showcase-panels{overflow:hidden;border-radius:28px;background:linear-gradient(135deg,var(--brand-deep),var(--brand-ink));box-shadow:0 16px 44px #173e2e18}
+.showcase-panel{min-height:350px;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr)}
+.showcase-visual{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:12px;align-items:center;justify-items:center;padding:20px;min-height:230px;isolation:isolate}
+.showcase-visual .showcase-device{position:relative;inset:auto;transform:none;min-width:0;width:100%;max-width:150px;height:145px;padding:10px;z-index:2;box-shadow:0 10px 24px #061a1120}
+.showcase-device-label{font-size:12px;line-height:1.3;overflow-wrap:anywhere}
+.showcase-device-icon{width:62px;height:62px}
+.showcase-device-icon svg{width:42px;height:42px}
+.price-layout{grid-template-columns:1fr;gap:24px;max-width:1120px}
+.price-intro{position:static;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 40px;align-items:start}
+.price-intro .section-kicker,.price-intro h2{grid-column:1/-1}
+.price-intro>p:not(.section-kicker){max-width:none;margin:8px 0}
+.price-assurance{margin:8px 0;font-size:14px}
+.price-summary{margin:0;padding:0;border:0;grid-column:1/-1}
+.price-summary span{font-size:14px}
+.price-toolbar{background:#fff;border:1px solid #dce5dc;border-radius:18px;padding:16px;margin:0 0 16px}
+.price-filters{flex-wrap:wrap;overflow:visible;padding:0 0 10px}
+.price-filter{font-size:13px;line-height:1.35;padding:10px 14px;white-space:normal}
+.price-search input{font-size:16px}
+.price-count{font-size:13px}
+.price-groups{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:12px}
+.price-group{padding:0;overflow:hidden;border-radius:18px;box-shadow:none}
+.price-group[open]{grid-column:1/-1;border-color:var(--brand-accent)}
+.price-group[hidden]{display:none}
+.price-group-heading{padding:16px;min-height:82px;cursor:pointer;list-style:none;border:0;display:grid;grid-template-columns:44px minmax(0,1fr) 24px;gap:12px;align-items:center}
+.price-group-heading::-webkit-details-marker{display:none}
+.price-group-heading::marker{content:""}
+.price-group[open] .price-group-heading{border-bottom:1px solid #e3eae3;background:var(--brand-soft)}
+.price-group-heading .price-group-title{display:grid;gap:2px;min-width:0;color:#25382c;font-size:16px;overflow-wrap:anywhere}
+.price-group-heading .price-group-title strong{font-size:16px;line-height:1.3}
+.price-group-heading .price-group-title span{font-size:13px;color:#65756a}
+.price-group-heading .price-expand{font-size:24px;color:var(--brand-accent);text-align:center;transition:transform .2s}
+.price-group[open] .price-expand{transform:rotate(45deg)}
+.price-group .price-list{padding:4px 20px 16px}
+.price-row{gap:20px;padding:15px 0;align-items:center}
+.price-description strong{font-size:15px;line-height:1.45;overflow-wrap:anywhere}
+.price-model{font-size:13px;overflow-wrap:anywhere}
+.price-value b{font-size:16px;white-space:nowrap}
+.price-qualifier{font-size:11px}
+.price-disclaimer{font-size:13px;line-height:1.6}
+@media(max-width:900px){.showcase-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.price-intro{grid-template-columns:1fr}}
+@media(max-width:760px){
+ .site-home header nav{padding:10px 18px;flex-wrap:wrap;gap:8px}
+ .site-home .links{width:100%;flex-wrap:wrap;overflow:visible;gap:6px 14px}
+ .site-home .links a{padding:5px 0;font-size:13px}
+ .site-home .site-section{scroll-margin-top:150px}
+ .site-home .hero h1{font-size:clamp(34px,8.5vw,48px)}
+ .showcase-tabs{gap:8px}
+ .showcase-tabs button{grid-template-columns:30px minmax(0,1fr);gap:8px;padding:12px;min-height:78px;font-size:13px}
+ .showcase-tab-icon{width:30px;height:30px}
+ .showcase-tab-icon svg{width:19px;height:19px}
+ .showcase-tab-arrow{display:none}
+ .showcase-panel{grid-template-columns:1fr;padding:24px 20px}
+ .showcase-visual{min-height:160px;padding:12px;gap:7px}
+ .showcase-visual .showcase-device{height:116px;padding:6px;gap:5px}
+ .showcase-device-icon{width:46px;height:46px}
+ .showcase-device-icon svg{width:32px;height:32px}
+ .showcase-device-label{font-size:11px}
+ .price-groups{grid-template-columns:1fr}
+ .price-row{gap:12px}
+ .price-description strong{font-size:14px}
+ .price-value b{font-size:15px}
+}
+@media(max-width:360px){.showcase-tabs{grid-template-columns:1fr}.showcase-tabs button{min-height:58px}.price-group .price-list{padding:4px 12px 12px}}
+@media(prefers-reduced-motion:reduce){.showcase-tabs button:hover{transform:none}.price-expand{transition:none}}
+"""
