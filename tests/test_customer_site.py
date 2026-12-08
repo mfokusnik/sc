@@ -410,6 +410,9 @@ def test_customer_login_rejects_missing_csrf_token(env,monkeypatch):
         account=public.get('/account')
         assert account.status_code==200 and 'Мои ремонты' not in account.text
         csrf=re.search(r'name="csrf" value="([^"]+)"',account.text).group(1)
+        second_form=public.get('/account/login')
+        csrf_again=re.search(r'name="csrf" value="([^"]+)"',second_form.text).group(1)
+        assert csrf_again==csrf
         response=public.post('/account/login',data={
             'login':'csrf@example.com','password':'csrf-password-123','csrf':csrf,
         })

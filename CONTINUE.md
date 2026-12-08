@@ -205,3 +205,5 @@ Work is on branch `feature/customer-site-redesign`; `main` is untouched.
 - Improved mobile fixed-contact-button spacing so the last content is not obscured by the sticky action; its bottom offset and footer respect the device safe area.
 
 - Reverse-proxy rate limiting is now correctly scoped: SC_SITE_TRUSTED_PROXY_IPS accepts explicit trusted proxy IPs/CIDRs; only then does the public app inspect X-Forwarded-For, walking the chain from right to left. Untrusted peers cannot spoof the limiter's client IP. Compose and operations docs explain that, without trusted proxy configuration, per-client limiting must happen at the proxy because Uvicorn intentionally does not trust forwarded headers.
+
+- Kept the short-lived login CSRF token stable across simultaneous /account and /account/login tabs by scoping its HttpOnly cookie to /account and reusing a valid token. Successful authentication clears it.

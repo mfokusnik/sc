@@ -78,7 +78,7 @@ def new_session(db,account,request,response):
     db.add(PortalSession(token_hash=sha(token),account_id=account.id,csrf=secrets.token_urlsafe(32),expires_at=now()+timedelta(days=DAYS)))
     db.commit()
     response.set_cookie(COOKIE,token,httponly=True,secure=site_origin().startswith('https://'),samesite='lax',max_age=DAYS*86400,path='/')
-    response.delete_cookie(LOGIN_CSRF,path='/account/login')
+    response.delete_cookie(LOGIN_CSRF,path='/account')
     return response
 
 def grant_query(db,account_id):
@@ -137,7 +137,7 @@ def login_view(db,error='',status=200,csrf=''):
 def login_form(db,error='',status=200,token=''):
     token=token if re.fullmatch(r'[A-Za-z0-9_-]{43}',token or '') else secrets.token_urlsafe(32)
     response=login_view(db,error,status,token)
-    response.set_cookie(LOGIN_CSRF,token,httponly=True,secure=site_origin().startswith('https://'),samesite='lax',max_age=600,path='/account/login')
+    response.set_cookie(LOGIN_CSRF,token,httponly=True,secure=site_origin().startswith('https://'),samesite='lax',max_age=600,path='/account')
     return response
 def order_cards(rows):
     from .public_site import e,STEPS
@@ -148,7 +148,7 @@ def order_cards(rows):
 def account_page(request:Request,section:Literal['active','completed']='active',page_no:int=Query(default=1,ge=1,le=1000000),db:Session=Depends(db_session)):
     if not enabled(db):return unavailable(db)
     account,session=current_portal(db,request)
-    if not account:return login_form(db)
+    if not account:return login_form(db,token=request.cookies.get(LOGIN_CSRF,''))
     from .public_site import e
     query,c=grant_query(db,account.id)
     query=query.where(c.status.in_(('issued','cancelled')) if section=='completed' else c.status.not_in(('issued','cancelled')))
@@ -175,8 +175,8 @@ def account_page(request:Request,section:Literal['active','completed']='active',
     return page(db,body,'Мои ремонты')
 
 @router.get('/account/login',response_class=HTMLResponse)
-def login_get(db:Session=Depends(db_session)):
-    return login_form(db) if enabled(db) else unavailable(db)
+def login_get(request:Request,db:Session=Depends(db_session)):
+    return login_form(db,token=request.cookies.get(LOGIN_CSRF,'')) if enabled(db) else unavailable(db)
 
 @router.post('/account/login',response_class=HTMLResponse)
 def login_post(request:Request,login:str=Form('',max_length=254),email:str=Form('',max_length=254),password:str=Form(...,max_length=128),transfer:str=Form('',max_length=1),csrf:str=Form(...,max_length=64),db:Session=Depends(db_session)):
