@@ -305,7 +305,7 @@ LANDING_CSS=r"""
  .site-home .brand{gap:7px;font-size:14px}
  .site-home .links{gap:12px}
  .site-home .links a{font-size:10px}
- .site-home .links a:nth-child(2){display:none}
+ .site-home .links a:nth-child(2){display:inline-flex}
  .hero-grid{padding:31px 21px 18px}
  .site-home .hero h1{font-size:42px}
  .site-home .hero .hero-lead{font-size:14px}
@@ -686,7 +686,7 @@ LANDING_CSS += """
 .workbench :focus-visible{outline:3px solid #a7ecc4;outline-offset:4px}
 .bench-panel{display:grid;grid-template-columns:minmax(0, .82fr) minmax(0,1.18fr);align-items:center;gap:clamp(26px,4vw,72px);padding-top:24px;scroll-margin-top:var(--header-offset,100px)}
 .workbench [hidden]{display:none!important}
-.site-home .bench-copy h2{max-width:12ch;margin:0;color:white;font-size:clamp(43px,6.2vw,92px);line-height:1.01;letter-spacing:-.055em;font-weight:660;text-wrap:balance;overflow-wrap:anywhere}
+.site-home .bench-copy h2{max-width:none;margin:0;color:white;font-size:clamp(40px,4.7vw,74px);line-height:1.01;letter-spacing:-.055em;font-weight:660;text-wrap:balance;overflow-wrap:normal}
 .bench-copy p{max-width:40ch;margin:20px 0 28px;font-size:clamp(16px,1.6vw,20px);line-height:1.52;color:#c6d0cb}
 .bench-action{display:inline-flex;align-items:center;gap:24px;padding:13px 20px;border-radius:7px;background:#b4efc9;color:#10251a!important;text-decoration:none;font-weight:680;transition:background .18s}
 .bench-action:hover{background:#d0f8df}
@@ -695,8 +695,16 @@ LANDING_CSS += """
 .bench-object>.landing-picture,.bench-object>.device-art,.bench-object .landing-art{width:100%;height:100%;display:block;object-fit:cover;border-radius:0}
 .bench-figure figcaption{margin-top:10px;color:#b5c5bb;font-size:13px;letter-spacing:.035em}
 .bench-loupe{position:absolute;left:var(--lx);top:var(--ly);width:31%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;overflow:hidden;border:2px solid #c0e9ca;box-shadow:0 0 0 5px #23372dbb,0 5px 20px #0007;pointer-events:none}
-.bench-loupe>.landing-picture,.bench-loupe>.device-art{position:absolute;left:50%;top:50%;width:155cqw;height:155cqh;max-width:none;transform:translate(calc(0% - var(--lx)),calc(0% - var(--ly)))}
-.proof-sheet{position:absolute;bottom:18%;right:9%;width:40%;aspect-ratio:1.4;background:#fbf8ee;padding:7%;box-shadow:0 8px 22px #0006;transform:rotate(-5deg)}
+.bench-loupe>.landing-picture,.bench-loupe>.device-art,.bench-loupe>.port-study{position:absolute;left:50%;top:50%;width:155cqw;height:155cqh;max-width:none;transform:translate(calc(0% - var(--lx)),calc(0% - var(--ly)))}
+.port-study{position:relative;width:100%;height:100%;overflow:hidden;background:radial-gradient(ellipse at 82% 18%,#34453f,#182320 56%,#101815)}
+.port-case{position:absolute;left:-8%;top:17%;width:119%;height:57%;transform:rotate(-13deg);border-radius:12% 15% 12% 13% / 35% 42% 33% 35%;background:linear-gradient(170deg,#eff2ed 0%,#7b8682 4%,#28322e 9%,#c5cdca 38%,#66736d 63%,#39423e 78%,#a0aaa6 94%,#2b312e 100%);box-shadow:0 18px 28px #060a0877;overflow:hidden}
+.port-glass{position:absolute;inset:0 1% 35%;border-radius:inherit;border:3px solid #68736e;background:linear-gradient(160deg,#26332e,#0a110e 55%,#21392e 79%,#52675b)}
+.port-edge{position:absolute;inset:67% 10% 9%;display:flex;align-items:center;justify-content:center;gap:5%}
+.port-grille{width:18%;height:24%;border-radius:8px;background:repeating-linear-gradient(90deg,#141b18 0 6%,transparent 7% 16%);filter:drop-shadow(0 1px 0 #c4ccc7)}
+.port-socket{width:24%;height:66%;border-radius:100px;display:grid;place-items:center;background:linear-gradient(#030504,#18201c 70%,#090c0a);border:2px solid #343d38;box-shadow:0 1px 1px #d2dcd5,inset 0 2px 3px #030504}
+.port-socket b{width:73%;height:19%;border-radius:5px;background:repeating-linear-gradient(90deg,#727e73 0 5%,#ac9b76 6% 8%);box-shadow:0 1px 1px #000}
+.bench-mobile .bench-object{--lx:51%;--ly:62%}
+.proof-sheet{position:absolute;bottom:26%;right:9%;width:40%;aspect-ratio:1.4;background:#fbf8ee;padding:7%;box-shadow:0 8px 22px #0006;transform:rotate(-5deg)}
 .proof-ink{position:absolute;inset:14% 12%;background:radial-gradient(circle at 32% 50%,#206246 0 30%,transparent 31%),repeating-linear-gradient(0deg,#347559 0 3px,transparent 3px 8px)}
 .proof-sheet:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(174deg,transparent 0 6px,#f9f6eacc 7px 9px,transparent 11px 15px);clip-path:inset(0 0 0 var(--split))}
 .proof-divider{position:absolute;z-index:1;left:var(--split);inset-block:0;width:2px;background:#455b4b}

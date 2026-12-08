@@ -17,7 +17,14 @@ def check_landing(browser):
     panel = lambda kind: browser.find_element(By.ID, 'bench-' + kind)
     wait = WebDriverWait(browser, 15)
     wait.until(lambda _: select('mobile').get_attribute('aria-selected') == 'true')
-    wait.until(lambda _: browser.execute_script('return document.fonts.status === "loaded" && document.querySelector("#bench-mobile img").naturalWidth > 0'))
+    wait.until(lambda _: browser.execute_script('return document.fonts.status === "loaded" && document.querySelector("#bench-mobile .port-socket").offsetWidth > 0'))
+    assert browser.execute_script("""
+        const title = document.querySelector('#bench-mobile h2');
+        const range = document.createRange();
+        range.setStart(title.firstChild, 3);
+        range.setEnd(title.firstChild, title.textContent.length);
+        return range.getClientRects().length === 1 && title.scrollWidth <= title.clientWidth + 1;
+    """)
     browser.save_screenshot(str(shots / 'desktop.png'))
     select('mobile').send_keys(Keys.ARROW_RIGHT)
     assert panel('printing').is_displayed() and not panel('mobile').is_displayed()

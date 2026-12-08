@@ -204,7 +204,9 @@ def workbench(visible, prices, headline, description, tracking, customer_session
         choices.append(f'<a href="#bench-{kind}" id="choose-{kind}" data-bench-choice="{kind}">{e(label)}</a>')
         target = (f'<a class="bench-action" href="#prices" data-price-jump="{e(key)}">Услуги и цены <span aria-hidden="true">↗</span></a>'
                   if key in priced else '<a class="bench-action" href="#contacts">Уточнить стоимость <span aria-hidden="true">↗</span></a>')
-        visual = device_visual(kind)
+        visual = ('<div class="port-study" aria-hidden="true"><div class="port-case"><div class="port-glass"></div>'
+                  '<div class="port-edge"><i class="port-grille"></i><i class="port-socket"><b></b></i>'
+                  '<i class="port-grille"></i></div></div></div>' if kind == 'mobile' else device_visual(kind))
         if not panels:
             visual = visual.replace('loading="lazy"', 'loading="eager" fetchpriority="high"')
         if kind in ('printing', 'refills'):
