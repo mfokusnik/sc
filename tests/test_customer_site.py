@@ -221,3 +221,33 @@ def test_hero_category_badges_follow_published_categories(env,monkeypatch):
     finally:
         public_site.app.dependency_overrides.clear()
 
+
+def test_returning_customer_home_opens_account_without_reentering_receipt(env,monkeypatch):
+    make,factory=env
+    admin=make();engineer=make('engineer')
+    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
+    def dep():
+        with factory() as session:yield session
+    public_site.app.dependency_overrides[db.db_session]=dep
+    try:
+        settings=ok(admin.get('/api/website-settings'))['settings']
+        settings['tracking']=True
+        ok(admin.put('/api/website-settings',json=settings))
+        item=intake(admin);oid=item['order']['id']
+        with factory.begin() as session:
+            session.get(Client,session.get(Order,oid).client_id).phone='8 (900) 123-45-67'
+        link=ok(engineer.post('/api/orders/'+str(oid)+'/customer-link'))['url']
+        token=link.rsplit('/',1)[1]
+        public=TestClient(public_site.app,base_url='https://customer.example.org')
+        response=public.post('/t/'+token,data={'phone':'79001234567','remember':'1'})
+        assert response.status_code==200
+        home=public.get('/')
+        assert home.status_code==200
+        assert 'Мой кабинет' in home.text
+        assert 'Ваши сохранённые ремонты доступны в кабинете' in home.text
+        assert 'id="code"' not in home.text
+        assert 'id="phone"' not in home.text
+        assert public.get('/account').status_code==200
+    finally:
+        public_site.app.dependency_overrides.clear()
+

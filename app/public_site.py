@@ -15,7 +15,7 @@ import os
 from .website_config import normalize_tracking_phone, site_origin, TOKEN
 from .site_data import organization, settings as website_settings, categories as public_categories, prices as public_prices, tracked_orders
 from .public_origin import normalize_origin
-from .portal_accounts import router as portal_router, remember_order, saved_order
+from .portal_accounts import router as portal_router, remember_order, saved_order, current_portal
 from .site_design import HERO_ART, EXTRA_CSS, LANDING_CSS, category_icon
 
 if os.getenv('SC_SITE_MODE')=='1' and site_origin() and site_origin().startswith('https://') and not os.getenv('SC_SITE_DB_PASSWORD'):
@@ -166,13 +166,14 @@ def price_row(p):
     )
 
 @app.get('/',response_class=HTMLResponse)
-def home(db:Session=Depends(db_session)):
+def home(request:Request,db:Session=Depends(db_session)):
     o=organization(db);cfg=website_settings(db)
     all_categories=public_categories(o)
     visible=[(key,all_categories[key]) for key in cfg.categories if key in all_categories]
     visible_keys=[key for key,_ in visible]
     prices=public_prices(db,cfg,visible_keys)
     tracking=cfg.tracking and bool(site_origin())
+    customer_session=bool(tracking and current_portal(db,request)[0])
     headline=cfg.headline or 'Ремонт техники с понятными условиями'
     headline_html=('Ремонт техники <span>с понятными условиями.</span>'
                    if headline=='Ремонт техники с понятными условиями' else e(headline))
@@ -180,7 +181,11 @@ def home(db:Session=Depends(db_session)):
     phone_number=re.sub(r'[^+0-9]','',o.phone or '')
     can_call=bool(re.fullmatch(r'\+?[0-9]{7,15}',phone_number))
     hero_actions='<a class="button button-light" href="#prices">Услуги и цены <span aria-hidden="true">↗</span></a><a class="secondary-action" href="#devices">Что ремонтируем</a>'
-    if tracking:hero_actions+='<a class="hero-status-link" href="#track">Проверить статус <span aria-hidden="true">→</span></a>'
+    if tracking:
+        if customer_session:
+            hero_actions+='<a class="hero-status-link" href="/account">Мой кабинет <span aria-hidden="true">→</span></a>'
+        else:
+            hero_actions+='<a class="hero-status-link" href="#track">Проверить статус <span aria-hidden="true">→</span></a>'
     floating_categories=[]
     for index,(key,label) in enumerate(visible[:2]):
         side='left' if index==0 else 'right'
@@ -298,16 +303,27 @@ def home(db:Session=Depends(db_session)):
     )
     tracking_section=''
     if tracking:
+        if customer_session:
+            tracking_action=(
+                '<div class="tracking-form-card tracking-account-card" data-reveal>'
+                '<div class="tracking-card-heading"><span class="tracking-card-icon">✓</span><div><strong>Вы уже с нами</strong><span>Ваши сохранённые ремонты доступны в кабинете</span></div></div>'
+                '<a class="button button-dark" href="/account">Открыть мой кабинет <span aria-hidden="true">↗</span></a>'
+                '<p class="tracking-login">Новый ремонт можно добавить по QR-коду или коду с квитанции.</p></div>'
+            )
+        else:
+            tracking_action=(
+                '<div class="tracking-form-card" data-reveal><div class="tracking-card-heading"><span class="tracking-card-icon">↗</span><div><strong>Проверить ремонт</strong><span>Данные с вашей квитанции</span></div></div>'
+                +tracking_form()+
+                '<p class="tracking-login">Уже есть кабинет? <a href="/account">Войти</a></p></div>'
+            )
         tracking_section=(
             '<section id="track" class="site-section tracking-section"><div class="tracking-grid">'
             '<div class="tracking-copy" data-reveal><p class="section-kicker">КЛИЕНТСКИЙ КАБИНЕТ</p>'
             '<h2>Ремонт<br><span>под контролем.</span></h2>'
-            '<p>Проверьте этап ремонта по коду с квитанции и номеру телефона. Сохраните обращение, чтобы вернуться к нему позже.</p>'
+            '<p>Проверьте этап ремонта по коду с квитанции. После первого обращения сохраните доступ, чтобы возвращаться без повторного ввода данных.</p>'
             '<div class="tracking-points"><span>✓ Проверка по квитанции</span><span>✓ Сохранение обращений</span><span>✓ Доступ к истории ремонта</span></div>'
             '<a class="text-link" href="/account">Открыть личный кабинет ↗</a></div>'
-            '<div class="tracking-form-card" data-reveal><div class="tracking-card-heading"><span class="tracking-card-icon">↗</span><div><strong>Проверить ремонт</strong><span>Данные с вашей квитанции</span></div></div>'
-            +tracking_form()+
-            '<p class="tracking-login">Уже есть кабинет? <a href="/account">Войти</a></p></div></div></section>'
+            +tracking_action+'</div></section>'
         )
     info=contact(o)+(f'<p class="contact-hours">{e(cfg.hours)}</p>' if cfg.hours else '')
     contact_actions=(f'<a class="button button-dark" href="tel:{e(phone_number)}">Позвонить <span aria-hidden="true">↗</span></a>' if can_call else '<a class="button button-dark" href="#prices">Посмотреть услуги</a>')
