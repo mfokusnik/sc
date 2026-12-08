@@ -416,4 +416,21 @@ LANDING_CSS=r"""
 @media(prefers-reduced-motion:reduce){
  .site-portal *, .site-portal *:before, .site-portal *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
+
+.tracking-returning{display:grid;gap:12px;align-content:center;min-width:0}
+.tracking-account-card .button-dark{margin-top:10px}
+.tracking-add-more{overflow:hidden;border:1px solid #ffffff2a;border-radius:18px;background:#ffffff0c;color:#e9f3ea}
+.tracking-add-more summary{padding:14px 18px;cursor:pointer;list-style:none;font-size:12px;font-weight:750}
+.tracking-add-more summary::-webkit-details-marker{display:none}
+.tracking-add-more summary:focus-visible{outline:3px solid var(--brand-accent);outline-offset:-3px}
+.tracking-add-more summary:after{content:'+';float:right;font-size:18px;line-height:1}
+.tracking-add-more[open] summary:after{content:'−'}
+.tracking-add-more[open]{background:#f8fbf7;color:#1b2b20}
+.tracking-add-more[open] summary{border-bottom:1px solid #e2eae2}
+.tracking-add-more-card{margin:10px;padding:18px;border:1px solid #e0e9e0;border-radius:14px;box-shadow:none}
+.tracking-add-more-card .tracking-card-heading{margin-bottom:14px}
+.tracking-add-more-card .tracking-card-heading strong{color:#1c3425}
+.tracking-add-more-card .tracking-card-heading div>span{color:#728075}
+.tracking-add-more-card .form{margin:0}
+@media(max-width:760px){.tracking-returning{gap:10px}.tracking-add-more-card{padding:16px}}
 """
