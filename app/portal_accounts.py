@@ -147,9 +147,9 @@ def account_page(request:Request,section:Literal['active','completed']='active',
     body='<section class="account-head"><div><div class="eyebrow">Личный кабинет</div><h1>Мои ремонты</h1></div>'+form('/account/logout','', 'Выйти',session)+'</section>'
     if account.email:body+=f'<p class="muted">Вход: {e(account.email)}</p>'
     else:
-        body+='<div class="card account-note"><h3>Ремонты сохранены на этом устройстве</h3><p>Чтобы открыть их на другом устройстве и восстановить доступ, подтвердите почту и задайте пароль.</p>'
+        body+='<div class="card account-note"><h3>Ремонты сохранены на этом устройстве</h3><p>Гостевой доступ на этом устройстве действует 30 дней. Чтобы открыть ремонты на других устройствах и сохранить кабинет надолго, подтвердите почту и задайте пароль.</p>'
         if mail_ready(mail_config(db)):body+='<a class="button" href="/account/register">Создать личный кабинет</a>'
-        else:body+='<p class="muted">Привязка почты пока недоступна. На этом устройстве заявки останутся сохранёнными.</p>'
+        else:body+='<p class="muted">Привязка почты пока недоступна. Гостевой доступ на этом устройстве действует 30 дней.</p>'
         body+='</div>'
     body+='<nav class="account-tabs" aria-label="Ремонты">'+''.join(f'<a href="/account?section={key}"'+(' aria-current="page"' if section==key else '')+f'>{label}</a>' for key,label in (('active','Активные'),('completed','Завершённые')))+'</nav>'
     body+='<section class="section"><h2>'+('Завершённые ремонты' if section=='completed' else 'Активные ремонты')+'</h2>'+('<div class="grid">'+order_cards(rows)+'</div>' if rows else '<p class="muted">Здесь пока нет подтверждённых заявок.</p>')
