@@ -296,8 +296,8 @@ LANDING_CSS=r"""
  .contact-grid{grid-template-columns:1fr;gap:25px}
  .site-home footer .wrap{padding:22px 20px;display:block}
  .site-home footer .wrap p{margin:5px 0}
- .mobile-contact-cta{position:fixed;display:flex;align-items:center;justify-content:center;left:14px;right:14px;bottom:12px;z-index:25;min-height:48px;border-radius:999px;background:var(--brand-ink);color:#fff;text-decoration:none;font-size:13px;font-weight:800;box-shadow:0 10px 28px #10271e40}
- .site-home footer{padding-bottom:65px}
+ .mobile-contact-cta{position:fixed;display:flex;align-items:center;justify-content:center;left:14px;right:14px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:25;min-height:48px;border-radius:999px;background:var(--brand-ink);color:#fff;text-decoration:none;font-size:13px;font-weight:800;box-shadow:0 10px 28px #10271e40}
+ .site-home footer{padding-bottom:calc(65px + env(safe-area-inset-bottom,0px))}
 }
 @media(max-width:430px){
  .site-home header nav{gap:10px}
