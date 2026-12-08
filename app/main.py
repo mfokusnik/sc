@@ -41,7 +41,7 @@ from .intake_config import router as intake_config_router, public_policy, extra_
 app=FastAPI(title='Мастерская / Service Center',version='1.0.1',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
 app.include_router(print_layouts_router)
-from .website_config import router as website_router, receipt_tracking
+from .website_config import router as website_router, receipt_tracking, site_origin, website_settings
 app.include_router(website_router)
 app.include_router(import_router)
 app.include_router(analytics_router)
@@ -184,7 +184,7 @@ def logout(request:Request,response:Response,db:Session=Depends(db_session),u=De
     db.execute(delete(LoginSession).where(LoginSession.token_hash==sha(request.cookies[COOKIE]))); db.commit(); response.delete_cookie(COOKIE,path='/'); return {'ok':True}
 @app.get('/api/meta')
 def meta(db:Session=Depends(db_session),u=Depends(current)):
-    o=org(db); return {'categories':category_labels(db),'equipment_catalog':equipment_catalog(db),'statuses':status_labels(db),'status_variants':status_variants(db),'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name,'timezone':o.timezone,'today':business_date(db),'intake_policy':public_policy(db),'storage_locations':o.storage_locations,'journal_layout':layout_snapshot(db) if can(u,'orders') else None,'device_library_enabled':o.device_library_enabled}
+    o=org(db); return {'categories':category_labels(db),'equipment_catalog':equipment_catalog(db),'statuses':status_labels(db),'status_variants':status_variants(db),'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name,'timezone':o.timezone,'today':business_date(db),'intake_policy':public_policy(db),'storage_locations':o.storage_locations,'journal_layout':layout_snapshot(db) if can(u,'orders') else None,'device_library_enabled':o.device_library_enabled,'customer_tracking_enabled':bool(site_origin() and website_settings(db).tracking)}
 def text_matches(column, q):
     return func.lower(column).contains(q.lower(), autoescape=True)
 

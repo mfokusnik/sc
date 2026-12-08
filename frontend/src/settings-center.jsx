@@ -5,6 +5,7 @@ import {Heading} from './shared.jsx';
 export const descriptions={
  'equipment-catalog':'Категории, иконки, порядок и доступность при приёмке',
  'device-library':'Готовые каталоги моделей, характеристики и включение модуля',
+ website:'Публичный сайт, услуги, цены и проверка ремонта',
  settings:'Логотип, фирменная палитра, реквизиты, часовой пояс, условия приёма',
  'intake-settings':'Поля, диагностика, частые неисправности, комплектация и места хранения',
  'print-templates':'Свободные и стандартные бланки, свой текст, оформление и печать',
@@ -25,7 +26,7 @@ export const descriptions={
  'staff-access':'Логины, пароли и восстановление доступа инженеров'
 };
 const sections={
- administration:[['Рабочие процессы',['equipment-catalog','intake-settings','print-templates','status-settings','journal-layout','operations']],['Услуги и расчёты',['prices','rules','wage-policy']],['Организация и доступ',['settings','users','staff-profiles','mail']],['Данные',['device-library','import','backup']]],
+ administration:[['Рабочие процессы',['equipment-catalog','intake-settings','print-templates','status-settings','journal-layout','operations']],['Услуги и расчёты',['prices','rules','wage-policy']],['Организация и доступ',['settings','website','users','staff-profiles','mail']],['Данные',['device-library','import','backup']]],
  management:[['Рабочие процессы',['intake-settings','print-templates','status-settings','journal-layout']],['Результаты работы',['reports','daily-report']],['Сотрудники',['wages','staff-profiles','staff-access','wage-policy']],['Прайс и коммерция',['prices','rules']]]
 };
 export function SettingsCenter({kind,allowed,items,go}){

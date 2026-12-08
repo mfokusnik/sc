@@ -1,0 +1,65 @@
+import re
+from fastapi.testclient import TestClient
+from app import public_site, db
+from app.models import Order, Client, PriceItem
+from app.website_config import normalize_tracking_phone
+from test_workflows import ok,intake
+
+def test_phone_formats():
+    for number in ('+7 (900) 123-45-67','79001234567','89001234567','9001234567'):
+        assert normalize_tracking_phone(number)=='79001234567'
+    for number in ('1234567','890012345678','9001234567x','',None):
+        assert normalize_tracking_phone(number) is None
+
+def test_public_site_isolated_and_tracking_private(env,monkeypatch):
+    make,factory=env
+    admin=make();engineer=make('engineer')
+    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
+    def dep():
+        with factory() as session:yield session
+    public_site.app.dependency_overrides[db.db_session]=dep
+    public_site._buckets.clear()
+    try:
+        public=TestClient(public_site.app)
+        assert public.get('/api/me').status_code==404
+        assert public.get('/api/orders').status_code==404
+        assert public.get('/docs').status_code==404
+        assert engineer.get('/api/website-settings').status_code==403
+        with factory.begin() as session:
+            published=PriceItem(category='pc',title='Публичная услуга',price=50000,cost=23456,active=True)
+            private=PriceItem(category='pc',title='PRIVATE_COST_MARKER',price=99900,active=True)
+            session.add_all([published,private]);session.flush();pid=published.id
+        data=ok(admin.get('/api/website-settings'))['settings']
+        data.update(tracking=True,price_ids=[pid],categories=['pc'])
+        ok(admin.put('/api/website-settings',json=data))
+        html=public.get('/').text
+        assert 'Публичная услуга' in html and 'PRIVATE_COST_MARKER' not in html and '23456' not in html
+        item=intake(admin);oid=item['order']['id'];did=item['document_id']
+        with factory.begin() as session:
+            order=session.get(Order,oid);order.internal_note='INTERNAL_SECRET_MARKER'
+            order.diagnosis='DIAGNOSIS_SECRET_MARKER'
+            session.get(Client,order.client_id).phone='8 (900) 123-45-67'
+        endpoint='/api/orders/'+str(oid)+'/customer-link'
+        link=ok(engineer.post(endpoint))['url'];token=link.rsplit('/',1)[1]
+        assert re.fullmatch(r'[A-Za-z0-9_-]{22}',token)
+        assert ok(engineer.post(endpoint))['url']==link
+        path='/t/'+token
+        receipt=admin.get('/print/'+str(did))
+        assert link in receipt.text and 'QR проверки ремонта' in receipt.text
+        before=public.get(path)
+        assert before.status_code==200 and 'INTERNAL_SECRET_MARKER' not in before.text
+        assert before.headers['cache-control']=='no-store' and before.headers['referrer-policy']=='no-referrer'
+        assert public.post(path,data={'phone':'79009999999'}).status_code==400
+        for number in ('+7 (900) 123-45-67','79001234567','89001234567','9001234567'):
+            response=public.post(path,data={'phone':number})
+            assert response.status_code==200 and 'Заявка №' in response.text
+            assert 'INTERNAL_SECRET_MARKER' not in response.text and 'DIAGNOSIS_SECRET_MARKER' not in response.text and '9001234567' not in response.text
+        for _ in range(3):assert public.post(path,data={'phone':'79009999999'}).status_code==400
+        assert public.post(path,data={'phone':'79001234567'}).status_code==400
+        replacement=ok(admin.post(endpoint+'/rotate'))['url']
+        assert replacement!=link and public.post(path,data={'phone':'79001234567'}).status_code==400
+        data['tracking']=False;ok(admin.put('/api/website-settings',json=data))
+        assert public.get('/t/'+replacement.rsplit('/',1)[1]).status_code==404
+    finally:
+        public_site.app.dependency_overrides.clear()
+        public_site._buckets.clear()
