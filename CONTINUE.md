@@ -187,3 +187,12 @@ Work is on branch `feature/customer-site-redesign`; `main` is untouched.
 - Static source review completed. GitHub Actions and browser acceptance have deliberately not been triggered to conserve the repository's limited runner minutes. The branch has not been merged; compile/test/build and PostgreSQL migration checks remain release gates.
 
 - Возвращающийся клиент распознаётся по собственной сессии: главная страница ведёт прямо в кабинет, а форма добавления следующей квитанции остаётся доступной в сворачиваемом блоке. Добавлен регрессионный сценарий с HTTPS-cookie и проверкой доступа к кабинету.
+
+## 2026-12-08 — Customer authentication convenience
+
+- Added a non-unique phone alias to customer accounts. A phone is populated only from a receipt+phone-verified repair grant, never from a public phone lookup.
+- Registered customers can sign in with either their verified email or their saved repair phone plus the existing password. Email remains required for registration, confirmation and password recovery because no SMS provider is configured.
+- Shared phone numbers that resolve to multiple registered accounts are deliberately ambiguous; the customer must use email. Password remains mandatory.
+- Existing email-only accounts can acquire a phone alias from a still-valid repair grant on successful email login; older guest accounts can be backfilled during email registration. New verified repairs populate a missing alias from the restricted public orders view, not the private clients table.
+- Added migration 0039, a non-unique phone index, and tests for phone/email login and phone capture after receipt verification. The public-site database role already has table-level access to portal_accounts; no broader permissions were added.
+- GitHub Actions remain intentionally untriggered to conserve runner minutes. Migration, backend, browser and production build checks are still outstanding.
