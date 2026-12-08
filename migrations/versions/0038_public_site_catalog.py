@@ -20,12 +20,12 @@ def upgrade():
           AND (
             COALESCE((o.intake_policy->'_website')::jsonb,'{}'::jsonb)='{}'::jsonb
             OR (
-              COALESCE(o.intake_policy->'_website'->>'price_mode', CASE WHEN COALESCE((o.intake_policy->'_website'->'price_ids')::jsonb,'[]'::jsonb)='[]'::jsonb THEN 'all' ELSE 'selected' END)='all'
+              COALESCE(o.intake_policy->'_website'->>'price_mode', CASE WHEN COALESCE((o.intake_policy->'_website'->'price_ids')::jsonb,'[]'::jsonb)='[]'::jsonb AND COALESCE((o.intake_policy->'_website'->'categories')::jsonb,'[]'::jsonb)='[]'::jsonb AND COALESCE(o.intake_policy->'_website'->>'headline','')='' AND COALESCE(o.intake_policy->'_website'->>'description','')='' AND COALESCE(o.intake_policy->'_website'->>'hours','')='' AND COALESCE(o.intake_policy->'_website'->>'tracking','false')='false' THEN 'all' ELSE 'selected' END)='all'
               AND NOT (COALESCE((o.intake_policy->'_website'->'excluded_price_ids')::jsonb,'[]'::jsonb)
                        @> to_jsonb(ARRAY[p.id]))
             )
             OR (
-              COALESCE(o.intake_policy->'_website'->>'price_mode', CASE WHEN COALESCE((o.intake_policy->'_website'->'price_ids')::jsonb,'[]'::jsonb)='[]'::jsonb THEN 'all' ELSE 'selected' END)='selected'
+              COALESCE(o.intake_policy->'_website'->>'price_mode', CASE WHEN COALESCE((o.intake_policy->'_website'->'price_ids')::jsonb,'[]'::jsonb)='[]'::jsonb AND COALESCE((o.intake_policy->'_website'->'categories')::jsonb,'[]'::jsonb)='[]'::jsonb AND COALESCE(o.intake_policy->'_website'->>'headline','')='' AND COALESCE(o.intake_policy->'_website'->>'description','')='' AND COALESCE(o.intake_policy->'_website'->>'hours','')='' AND COALESCE(o.intake_policy->'_website'->>'tracking','false')='false' THEN 'all' ELSE 'selected' END)='selected'
               AND COALESCE((o.intake_policy->'_website'->'price_ids')::jsonb,'[]'::jsonb)
                       @> to_jsonb(ARRAY[p.id])
             )

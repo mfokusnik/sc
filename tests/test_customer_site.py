@@ -112,3 +112,55 @@ def test_public_site_isolated_and_tracking_private(env,monkeypatch):
     finally:
         public_site.app.dependency_overrides.clear()
         public_site._buckets.clear()
+
+
+def test_legacy_category_only_settings_keep_prices_private(env,monkeypatch):
+    make,factory=env
+    admin=make()
+    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
+    def dep():
+        with factory() as session:yield session
+    public_site.app.dependency_overrides[db.db_session]=dep
+    try:
+        with factory.begin() as session:
+            session.add(PriceItem(category='pc',title='LEGACY_PRIVATE_PRICE_MARKER',price=90000,cost=20000,active=True))
+            org=session.get(Organization,1)
+            org.intake_policy={**(org.intake_policy or {}),'_website':{
+                'headline':'','description':'','hours':'','tracking':False,
+                'price_ids':[],'categories':['pc'],
+            }}
+        settings=ok(admin.get('/api/website-settings'))['settings']
+        assert settings['price_mode']=='selected'
+        assert settings['categories']==['pc']
+        assert settings['price_ids']==[]
+        public=TestClient(public_site.app)
+        html=public.get('/').text
+        assert 'LEGACY_PRIVATE_PRICE_MARKER' not in html
+    finally:
+        public_site.app.dependency_overrides.clear()
+
+
+def test_legacy_custom_copy_without_selected_prices_stays_private(env,monkeypatch):
+    make,factory=env
+    admin=make()
+    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
+    def dep():
+        with factory() as session:yield session
+    public_site.app.dependency_overrides[db.db_session]=dep
+    try:
+        with factory.begin() as session:
+            session.add(PriceItem(category='pc',title='LEGACY_COPY_ONLY_PRIVATE_MARKER',price=99000,cost=25000,active=True))
+            org=session.get(Organization,1)
+            org.intake_policy={**(org.intake_policy or {}),'_website':{
+                'headline':'Наш сервисный центр','description':'Описание сервиса','hours':'',
+                'tracking':False,'price_ids':[],'categories':[],
+            }}
+        settings=ok(admin.get('/api/website-settings'))['settings']
+        assert settings['price_mode']=='selected'
+        assert settings['headline']=='Наш сервисный центр'
+        assert settings['price_ids']==[] and settings['categories']!=[]
+        html=TestClient(public_site.app).get('/').text
+        assert 'LEGACY_COPY_ONLY_PRIVATE_MARKER' not in html
+    finally:
+        public_site.app.dependency_overrides.clear()
+

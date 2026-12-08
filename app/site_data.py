@@ -29,7 +29,7 @@ def settings(db):
     # never been configured. Make those installations useful without a setup chore.
     if 'price_mode' not in raw:
         raw=dict(raw)
-        raw['price_mode']='selected' if raw.get('price_ids') else 'all'
+        raw['price_mode']='selected' if any((raw.get('price_ids'),raw.get('categories'),raw.get('headline'),raw.get('description'),raw.get('hours'),raw.get('tracking'))) else 'all'
         if not raw.get('categories'):
             raw['categories']=[r['key'] for r in catalog_rows(o.intake_policy or {}) if r['active']]
         if not raw.get('headline'):

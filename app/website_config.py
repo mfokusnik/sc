@@ -49,7 +49,7 @@ def website_settings(db):
     # Older editor versions stored empty selections even when the owner had
     # never configured publication. Treat that blank state as "publish all".
     if 'price_mode' not in raw:
-        raw['price_mode']='selected' if raw.get('price_ids') else 'all'
+        raw['price_mode']='selected' if any((raw.get('price_ids'),raw.get('categories'),raw.get('headline'),raw.get('description'),raw.get('hours'),raw.get('tracking'))) else 'all'
         if not raw.get('categories'):
             raw['categories']=categories
         if not raw.get('headline'):
