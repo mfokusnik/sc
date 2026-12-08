@@ -110,7 +110,7 @@ function Editor({data,dirty}){
      value={v.price_mode}
      onChange={price_mode=>patch({price_mode,price_ids:price_mode==='all'?[]:v.price_ids,excluded_price_ids:price_mode==='selected'?[]:v.excluded_price_ids})}
      data={[
-      {label:'Весь актуальный прайс',value:'all'},
+      {label:'Весь прайс',value:'all'},
       {label:'Только выбранные позиции',value:'selected'},
      ]}
      disabled={action.busy}

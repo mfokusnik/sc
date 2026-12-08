@@ -245,12 +245,13 @@ def home(db:Session=Depends(db_session)):
     price_content=(
         '<div class="price-layout"><div class="price-intro" data-reveal><p class="section-kicker">ПОНЯТНАЯ СТОИМОСТЬ</p>'
         '<h2>Цены без<br><span>мелкого шрифта.</span></h2>'
-        '<p>Публикуем действующие позиции прайса. Итоговая смета зависит от состояния техники, объёма работ и необходимых деталей.</p>'
-        '<div class="price-assurance"><span class="assurance-icon">✓</span><span>Стоимость согласуется до начала ремонта.</span></div></div>'
+        '<p>Публикуем ориентиры по типовым работам и моделям. Итоговая смета зависит от состояния техники, объёма работ и необходимых деталей.</p>'
+        '<div class="price-assurance"><span class="assurance-icon">✓</span><span>Стоимость согласуется до начала ремонта.</span></div>'
+        f'<div class="price-summary"><strong>{len(prices)}</strong><span>позиций в опубликованном прайсе</span></div></div>'
         '<div class="price-content" data-reveal>'+price_controls+
         ('<div class="price-groups">'+''.join(price_groups)+'</div>' if price_groups else
          '<div class="price-empty"><h3>Стоимость уточняется по модели и неисправности</h3><p>Опишите устройство и проблему — подскажем, с чего начать.</p><a class="text-link" href="#contacts">Связаться с нами ↗</a></div>')+
-        '<p class="price-disclaimer">Цены указаны в рублях. Для отдельных работ стоимость является ориентиром; точный состав и итоговая сумма подтверждаются после диагностики.</p></div></div>'
+        '<p class="price-disclaimer">Цены указаны в рублях и служат ориентиром по типовым работам и моделям. Итоговая стоимость зависит от состояния устройства, состава работ и необходимых деталей; её согласуем после диагностики, до начала ремонта.</p></div></div>'
     )
     pricing='<section id="prices" class="site-section pricing-section">'+price_content+'</section>'
     steps=[

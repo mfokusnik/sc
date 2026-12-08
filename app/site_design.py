@@ -137,6 +137,9 @@ LANDING_CSS=r"""
 .price-intro{position:sticky;top:112px}
 .price-intro>p:not(.section-kicker){max-width:390px;margin:22px 0;color:#607166;font-size:15px;line-height:1.75}
 .price-assurance{display:flex;align-items:center;gap:11px;margin-top:28px;color:#315c3d;font-size:12px;font-weight:750}
+.price-summary{display:flex;align-items:baseline;gap:10px;margin-top:36px;padding-top:18px;border-top:1px solid #d0ddd1;color:#718075}
+.price-summary strong{color:#1d5132;font-size:36px;line-height:1;font-weight:800;letter-spacing:-.06em;font-variant-numeric:tabular-nums}
+.price-summary span{font-size:11px;font-weight:700}
 .assurance-icon{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#d5e8d7;color:#2d7045}
 .price-content{min-width:0}
 .price-toolbar{margin-bottom:18px}
