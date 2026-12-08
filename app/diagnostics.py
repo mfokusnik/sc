@@ -6,7 +6,8 @@ import secrets
 import time
 import traceback
 from fastapi.exceptions import RequestValidationError
-from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exception_handlers import request_validation_exception_handler, http_exception_handler
+from starlette.exceptions import HTTPException
 from fastapi.responses import JSONResponse
 
 request_id=ContextVar('sc_request_id',default='startup')
@@ -23,6 +24,15 @@ def route_label(request):
     return route or (request.url.path if request.url.path in SETUP_ROUTES else '/api/<unresolved>')
 
 def install_diagnostics(app):
+    @app.exception_handler(HTTPException)
+    async def http_error(request,exc):
+        if request.url.path.startswith('/api/'):
+            frames=traceback.extract_tb(exc.__traceback__)
+            source=frames[-1] if frames else None
+            log_event('http_error',route=route_label(request),status=exc.status_code,
+                      source=f'{Path(source.filename).name}:{source.lineno}:{source.name}' if source else '-')
+        return await http_exception_handler(request,exc)
+
     @app.exception_handler(RequestValidationError)
     async def validation(request,exc):
         errors=exc.errors()

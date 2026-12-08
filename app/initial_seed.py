@@ -139,10 +139,12 @@ def describe_seed(raw=None):
 def restore_seed(db, admin, token, completed_status='ready', raw=None):
     data, actual_token = read_seed(raw)
     if token != actual_token:
+        log_event('seed_rejected',stage='restore',reason='token_mismatch')
         raise HTTPException(409, 'Файл начальной базы изменился. Обновите страницу.')
     # This function is never a generic merge: only a freshly created admin may invoke it.
     for model in (Client, Order, LegacyImport):
         if db.scalar(select(model.id).limit(1)) is not None:
+            log_event('seed_rejected',stage='restore',reason='database_not_empty')
             raise HTTPException(409, 'Восстановление доступно только для пустой базы')
     tz = ZoneInfo(org(db).timezone)
     clients, employees = {}, {}

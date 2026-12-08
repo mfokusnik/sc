@@ -133,11 +133,13 @@ def test_uploaded_seed_restoration(env,tmp_path,monkeypatch):
     from app.models import Order,Client,WageEntry
     _,factory=env
     monkeypatch.setattr(initial_seed,'ROOT',tmp_path)
+    monkeypatch.setenv('CODESPACE_NAME','sc-demo')
+    monkeypatch.setenv('APP_PORT','9232')
     path=tmp_path/'upload.xlsx';make_seed(path)
     raw=path.read_bytes()
     with factory.begin() as db:
         db.execute(delete(LoginSession));db.execute(delete(User));db.add(SetupState(id=1))
-    c=TestClient(app)
+    c=TestClient(app,base_url='http://localhost:9232',headers={'Origin':'https://localhost:9232','Sec-Fetch-Site':'same-origin'})
     assert c.get('/api/setup/status').json()=={'required':True}
     assert c.post('/api/setup/seed/inspect',files={'file':('bad.xlsx',b'broken')}).status_code==422
     upload={'file':('upload.xlsx',raw)}

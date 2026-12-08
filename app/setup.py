@@ -134,7 +134,8 @@ def restore_uploaded_seed(response:Response,file:UploadFile=File(...),config:str
     raw=uploaded_seed(db,file)
     try:
         body=SetupIn.model_validate_json(config)
-    except ValidationError:
+    except ValidationError as exc:
+        log_event('setup_config_rejected',count=exc.error_count())
         raise HTTPException(422,'Проверьте параметры установки') from None
     if not body.restore or not body.seed_token:
         raise HTTPException(422,'Сначала проверьте файл и подтвердите восстановление')
