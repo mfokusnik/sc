@@ -173,3 +173,15 @@ Work is on branch `feature/customer-site-redesign`; `main` is untouched.
 - Added regression coverage for legacy blank website settings, default publication, and exclusions. Updated starter-catalog documentation.
 - Image/banner assets are intentionally deferred until the visual structure is reviewed, as requested. The current artwork uses the existing vector illustration plus local device icon compositions.
 - No Actions were triggered. Python tests, frontend build, PostgreSQL migration, and real browser/mobile visual acceptance still need to be run in the Codespaces environment before merging.
+
+## 2026-12-08 — Customer-site review and portal polish
+
+- Styled the receipt-tracking pages and customer account pages in the same visual system as the landing page. Staff UI and employee sessions remain separate.
+- Made the hero's floating category labels derive from the categories actually published by the owner; hidden phone/printer categories are no longer advertised accidentally.
+- Added brand-derived dark/accent CSS variables so the organization palette reaches the hero, showcase, tracking panel and customer account header.
+- Added canonical/Open Graph metadata for the public landing page and proper scroll offsets for sticky navigation.
+- Improved the device showcase's accessible naming when JavaScript is disabled.
+- Added a dedicated customer-site operations guide and README reference.
+- Expanded legacy-configuration handling: a completely blank old config gets the recommended all-catalog default; old category-only, custom-copy-only and tracking-enabled configurations remain selective; an old selected-price list without selected categories gets visible category groups so its chosen prices remain visible.
+- Added regression cases for those legacy publication states, portal page styling, default catalog publication and exclusions.
+- Static source review completed. GitHub Actions and browser acceptance have deliberately not been triggered to conserve the repository's limited runner minutes. The branch has not been merged; compile/test/build and PostgreSQL migration checks remain release gates.
