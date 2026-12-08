@@ -185,3 +185,5 @@ Work is on branch `feature/customer-site-redesign`; `main` is untouched.
 - Expanded legacy-configuration handling: a completely blank old config gets the recommended all-catalog default; old category-only, custom-copy-only and tracking-enabled configurations remain selective; an old selected-price list without selected categories gets visible category groups so its chosen prices remain visible.
 - Added regression cases for those legacy publication states, portal page styling, default catalog publication and exclusions.
 - Static source review completed. GitHub Actions and browser acceptance have deliberately not been triggered to conserve the repository's limited runner minutes. The branch has not been merged; compile/test/build and PostgreSQL migration checks remain release gates.
+
+- Возвращающийся клиент распознаётся по собственной сессии: главная страница ведёт прямо в кабинет, а форма добавления следующей квитанции остаётся доступной в сворачиваемом блоке. Добавлен регрессионный сценарий с HTTPS-cookie и проверкой доступа к кабинету.
