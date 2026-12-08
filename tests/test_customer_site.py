@@ -314,3 +314,29 @@ def test_receipt_saved_to_guest_account_remembers_verified_phone(env,monkeypatch
     finally:
         public_site.app.dependency_overrides.clear()
 
+
+def test_shared_phone_requires_email_to_disambiguate_customer_accounts(env,monkeypatch):
+    make,factory=env
+    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
+    def dep():
+        with factory() as session:yield session
+    public_site.app.dependency_overrides[db.db_session]=dep
+    try:
+        with factory.begin() as session:
+            session.add_all([
+                PortalAccount(email='first@example.com',phone='79001234567',password_hash=ph.hash('first-password-123')),
+                PortalAccount(email='second@example.com',phone='79001234567',password_hash=ph.hash('second-password-123')),
+            ])
+        public=TestClient(public_site.app,base_url='https://customer.example.org')
+        ambiguous=public.post('/account/login',data={
+            'login':'79001234567','password':'first-password-123',
+        })
+        assert ambiguous.status_code==400
+        assert 'Не удалось войти' in ambiguous.text
+        by_email=public.post('/account/login',data={
+            'login':'first@example.com','password':'first-password-123',
+        })
+        assert by_email.status_code==200 and 'Мои ремонты' in by_email.text
+    finally:
+        public_site.app.dependency_overrides.clear()
+
