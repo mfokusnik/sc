@@ -196,3 +196,7 @@ Work is on branch `feature/customer-site-redesign`; `main` is untouched.
 - Existing email-only accounts can acquire a phone alias from a still-valid repair grant on successful email login; older guest accounts can be backfilled during email registration. New verified repairs populate a missing alias from the restricted public orders view, not the private clients table.
 - Added migration 0039, a non-unique phone index, and tests for phone/email login and phone capture after receipt verification. The public-site database role already has table-level access to portal_accounts; no broader permissions were added.
 - GitHub Actions remain intentionally untriggered to conserve runner minutes. Migration, backend, browser and production build checks are still outstanding.
+
+- Added phone-or-email sign-in for registered customers. The phone alias comes only from a receipt-verified order, is indexed but deliberately non-unique, and ambiguous shared numbers fall back to email. Registration/recovery still use email because no SMS provider is configured. Guest accounts retain repairs for 30 days until email registration converts them to persistent accounts.
+- Added migration 0039 for the optional customer phone alias, with tests for phone login, email compatibility, verified phone capture and shared-number ambiguity.
+- Added robots.txt and a one-page sitemap; account pages and receipt-token URLs are excluded from indexing. Tests also cover SEO metadata and automatic publication of newly added active tariffs.
