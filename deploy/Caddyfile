@@ -1,0 +1,7 @@
+{
+ admin 172.31.93.2:2019
+}
+
+http://:80 {
+ respond "SC: configure domains in the administration interface" 404
+}

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from PIL import Image, UnidentifiedImageError
 from . import schemas as s
 from .config import settings
-from .public_origin import origin_allowed, public_origin, configured_origin, normalize_origin, request_origin, customer_origin
+from .public_origin import origin_allowed, public_origin, configured_origin, normalize_origin, request_origin, customer_origin, request_is_secure
 from .diagnostics import install_diagnostics
 from . import order_payments as payments
 from .db import db_session, customer_db_session, SessionLocal
@@ -44,6 +44,8 @@ app.include_router(frontdesk_router)
 app.include_router(print_layouts_router)
 from .website_config import router as website_router, receipt_tracking, website_settings
 app.include_router(website_router)
+from .infrastructure import router as infrastructure_router
+app.include_router(infrastructure_router)
 from .portal_accounts import cleanup_expired_guests
 app.include_router(import_router)
 app.include_router(analytics_router)
@@ -204,7 +206,7 @@ def login(body:s.Login,request:Request,response:Response,db:Session=Depends(db_s
     if old: db.execute(delete(LoginSession).where(LoginSession.token_hash==sha(old)))
     db.execute(delete(LoginSession).where(LoginSession.expires_at<=now()))
     token,session=new_session(db,u,settings.session_hours); event(db,u,'login','user',u.id); db.commit()
-    response.set_cookie(COOKIE,token,httponly=True,secure=settings.cookie_secure,samesite='strict',max_age=settings.session_hours*3600,path='/')
+    response.set_cookie(COOKIE,token,httponly=True,secure=settings.cookie_secure or request_is_secure(request),samesite='strict',max_age=settings.session_hours*3600,path='/')
     return {'user':user_dict(u),'csrf':session.csrf}
 @app.get('/api/me')
 def me(request:Request,db:Session=Depends(db_session),u=Depends(current)):

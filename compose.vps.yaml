@@ -1,0 +1,99 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: service
+      POSTGRES_USER: service
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U service -d service"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+  web:
+    image: ${SC_IMAGE:-ghcr.io/mfokusnik/sc:vps}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9232:9232"
+    networks:
+      default: {}
+      proxy_admin: {}
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      COOKIE_SECURE: "0"
+      SC_PROXY_ADMIN: http://172.31.93.2:2019
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SC_BACKUP_KEY: ${SC_BACKUP_KEY:-}
+      SC_CATEGORY_MODEL: ${SC_CATEGORY_MODEL:-}
+      SC_ORGANIZATION_PROFILE: ${SC_ORGANIZATION_PROFILE:-mercury}
+      CODESPACE_NAME: ${CODESPACE_NAME:-}
+      GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: ${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-}
+      APP_PORT: "9232"
+    volumes:
+      - ${SC_SEED_DIR:-./seed}:/app/seed:ro
+      - backup_data:/app/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9232/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+  site:
+    image: ${SC_IMAGE:-ghcr.io/mfokusnik/sc:vps}
+    restart: unless-stopped
+    command: ["uvicorn", "app.public_site:app", "--host", "0.0.0.0", "--port", "9233", "--no-proxy-headers", "--no-access-log"]
+    expose:
+      - "9233"
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      CODESPACE_NAME: ${CODESPACE_NAME:-}
+      GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: ${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-}
+      APP_PORT: "9233"
+    depends_on:
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9233/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 6
+  proxy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile", "--resume"]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8443:8443"
+    networks:
+      default: {}
+      proxy_admin:
+        ipv4_address: 172.31.93.2
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+      site:
+        condition: service_healthy
+networks:
+  proxy_admin:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.93.0/28
+volumes:
+  caddy_data:
+  caddy_config:
+  postgres_data:
+  backup_data:

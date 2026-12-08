@@ -2,6 +2,7 @@ import React,{useEffect,useMemo,useState} from 'react';
 import {Alert,Badge,Button,Divider,Group,MultiSelect,Paper,SegmentedControl,Stack,Switch,Text,Textarea,TextInput} from '@mantine/core';
 import {Heading,Load,useAction,useData,notify} from './shared.jsx';
 import {api,rub} from './api.js';
+import {Infrastructure} from './infrastructure.jsx';
 
 const DEFAULT_HEADLINE='Ремонт техники и обслуживание оргтехники';
 const DEFAULT_DESCRIPTION='Диагностируем компьютеры, ноутбуки, смартфоны, принтеры и другую технику. Объясняем, что требует ремонта, согласуем стоимость и только после этого приступаем к работе.';
@@ -20,7 +21,7 @@ function normalize(data,settings=data.settings){
 
 export function WebsiteSettings({dirty}){
  const q=useData(['website-settings'],'/website-settings');
- return <Stack maw={1040}><Heading title="Сайт сервисного центра"/><Load query={q}>{data=><Editor data={data} dirty={dirty}/>}</Load></Stack>;
+ return <Stack maw={1040}><Heading title="Сайт сервисного центра"/><Infrastructure/><Load query={q}>{data=><Editor data={data} dirty={dirty}/>}</Load></Stack>;
 }
 
 function Editor({data,dirty}){
