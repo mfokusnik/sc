@@ -14,13 +14,14 @@ services:
       timeout: 5s
       retries: 15
   web:
-    image: ${SC_IMAGE:-ghcr.io/mfokusnik/sc:vps}
+    image: ${SC_IMAGE:-ghcr.io/mfokusnik/sc:latest}
     restart: unless-stopped
     ports:
       - "127.0.0.1:9232:9232"
     networks:
       default: {}
-      proxy_admin: {}
+      proxy_admin:
+        ipv4_address: 172.31.93.3
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       COOKIE_SECURE: "0"
@@ -45,7 +46,7 @@ services:
       start_period: 30s
       retries: 5
   site:
-    image: ${SC_IMAGE:-ghcr.io/mfokusnik/sc:vps}
+    image: ${SC_IMAGE:-ghcr.io/mfokusnik/sc:latest}
     restart: unless-stopped
     command: ["uvicorn", "app.public_site:app", "--host", "0.0.0.0", "--port", "9233", "--no-proxy-headers", "--no-access-log"]
     expose:

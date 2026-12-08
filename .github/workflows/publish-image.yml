@@ -2,7 +2,8 @@ name: Build SC container image
 on:
   workflow_dispatch:
   push:
-    branches: [feature/vps-infrastructure]
+    branches: [feature/vps-infrastructure, main]
+    paths-ignore: ["docs/**", "**/*.md"]
 permissions:
   contents: read
   packages: write
@@ -50,6 +51,11 @@ jobs:
           docker run --rm -i sc-build-test:local python - < tests/infrastructure_smoke.py
           docker compose -f compose.vps.yaml up -d --wait
           curl --fail --silent http://127.0.0.1:9232/healthz
+          staff=http://127.0.0.1:9232/api
+          session=$(curl -fsS -c /tmp/sc-session -H 'Content-Type: application/json' -d '{"login":"vps-ci","password":"temporary-ci-password"}' "$staff/setup")
+          csrf=$(jq -er .csrf <<< "$session")
+          curl -fsS -b /tmp/sc-session "$staff/infrastructure" | jq -e '.managed and .proxy_ok and .services.site'
+          curl -fsS -b /tmp/sc-session -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -X PUT -d '{}' "$staff/infrastructure" | jq -e '.settings.staff_mode == "private"'
           docker compose -f compose.vps.yaml exec -T web python - <<'PY'
           from app.infrastructure import proxy, site_ready
           import time
@@ -63,6 +69,17 @@ jobs:
                   time.sleep(2)
           PY
           docker compose -f compose.vps.yaml exec -T web python -c "from app.infrastructure import Routes,normalize,caddyfile;print(caddyfile(normalize(Routes(ip='8.8.8.8',site_mode='domain',site_domain='example.com',www=True,staff_mode='ip'))))" | docker compose -f compose.vps.yaml exec -T proxy caddy adapt --config /dev/stdin --adapter caddyfile
+          docker compose -f compose.vps.yaml exec -T web python - <<'PY'
+          from app.infrastructure import Routes, caddyfile, proxy
+          config = caddyfile(Routes(site_mode='domain', site_domain='site.localhost', staff_mode='domain', staff_domain='staff.localhost'))
+          config = config.replace(' reverse_proxy', ' tls internal\n reverse_proxy')
+          proxy('POST', '/load', config.encode(), 'text/caddyfile')
+          PY
+          docker compose -f compose.vps.yaml up -d --force-recreate --no-deps proxy
+          docker compose -f compose.vps.yaml cp proxy:/data/caddy/pki/authorities/local/root.crt /tmp/sc-test-root.crt
+          for host in site.localhost staff.localhost; do
+            curl --noproxy '*' --fail --retry 10 --retry-all-errors --cacert /tmp/sc-test-root.crt --resolve "$host:443:127.0.0.1" "https://$host/healthz"
+          done
       - name: Publish tested image
         env:
           TAGS: ${{ steps.meta.outputs.tags }}

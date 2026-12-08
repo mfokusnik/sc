@@ -1,4 +1,4 @@
-import asyncio, io, json, logging, re, secrets, time
+import asyncio, io, json, logging, os, re, secrets, time
 from collections import defaultdict
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -838,7 +838,8 @@ def reports(db:Session=Depends(db_session),u=Depends(require('reports'))):
 @app.websocket('/ws')
 async def ws(socket:WebSocket):
     origin=socket.headers.get('origin'); host=socket.headers.get('host','')
-    base=('https://' if socket.url.scheme=='wss' else 'http://')+host
+    proxied_https = bool(os.getenv('SC_PROXY_ADMIN')) and socket.headers.get('x-forwarded-proto') == 'https'
+    base=('https://' if socket.url.scheme=='wss' or proxied_https else 'http://')+host
     if not origin or not origin_allowed(origin,base,socket.headers.get('sec-fetch-site')): await socket.close(code=1008); return
     token=socket.cookies.get(COOKIE)
     def poll(last=None):

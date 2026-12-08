@@ -172,6 +172,8 @@ def check(body:Routes,u=Depends(require('settings'))):
 def apply(body:Routes,db:Session=Depends(db_session),u=Depends(require('settings'))):
     b=normalize(body)
     if not ADMIN:raise HTTPException(409,'Для управления доменами запустите профиль VPS')
+    if (b.site_domain or b.staff_domain) and not b.ip:
+        raise HTTPException(422,'Для проверки домена введите публичный IPv4 сервера или нажмите «Определить IP».')
     dns=check_dns(b)
     if any(not r['addresses'] or r['matches'] is False for r in dns):
         raise HTTPException(422,'DNS ещё не указывает на этот сервер. Проверьте A/AAAA записи.')

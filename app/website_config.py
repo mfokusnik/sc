@@ -99,6 +99,7 @@ def read_settings(request:Request,db:Session=Depends(db_session),u=Depends(requi
 
 @router.put('/api/website-settings')
 def save_settings(body:WebsiteIn,request:Request,db:Session=Depends(db_session),u=Depends(require('settings'))):
+    o=lock_org(db)
     if os.getenv('SC_PROXY_ADMIN'):
         # The active proxy owns the external address, not an older editor form.
         body.public_url=website_settings(db).public_url
@@ -110,7 +111,6 @@ def save_settings(body:WebsiteIn,request:Request,db:Session=Depends(db_session),
         or len(set(body.excluded_price_ids))!=len(body.excluded_price_ids)
         or len(set(body.categories))!=len(body.categories)):
         raise HTTPException(422,'Уберите повторяющиеся позиции')
-    o=lock_org(db)
     if set(body.categories)-{r['key'] for r in equipment_catalog(db) if r['active']}:
         raise HTTPException(422,'Выберите действующие категории')
     requested=body.excluded_price_ids if body.price_mode=='all' else body.price_ids
