@@ -1,0 +1,32 @@
+"""Public projections; PostgreSQL views are the only read access to SC orders."""
+from sqlalchemy import MetaData,Table,Column,Integer,String,DateTime,JSON,LargeBinary,BigInteger,select
+from .models import Organization,PriceItem,Order,Client,CustomerTracking
+from .website_config import WebsiteIn
+from .equipment_catalog import catalog_rows
+
+metadata=MetaData()
+org_view=Table('sc_site_organization',metadata,Column('id',Integer),Column('name',String),Column('brand_name',String),Column('brand_icon',LargeBinary),Column('accent',String),Column('inn',String),Column('ogrn',String),Column('address',String),Column('phone',String),Column('intake_policy',JSON))
+price_view=Table('sc_site_prices',metadata,Column('id',Integer),Column('category',String),Column('title',String),Column('model',String),Column('price',BigInteger))
+order_view=Table('sc_site_orders',metadata,Column('id',Integer),Column('series',String),Column('sequence',Integer),Column('device',String),Column('status',String),Column('client_id',Integer),Column('created_at',DateTime),Column('updated_at',DateTime),Column('phone',String),Column('token',String))
+
+def organization(db):
+    if db.bind.dialect.name=='postgresql':
+        return db.execute(select(org_view).where(org_view.c.id==1)).first()
+    return db.execute(select(Organization.id,Organization.name,Organization.brand_name,Organization.brand_icon,Organization.accent,Organization.inn,Organization.ogrn,Organization.address,Organization.phone,Organization.intake_policy).where(Organization.id==1)).first()
+
+def settings(db):
+    o=organization(db)
+    return WebsiteIn.model_validate((o.intake_policy or {}).get('_website') or {})
+
+def categories(o):
+    return {r['key']:r['label'] for r in catalog_rows(o.intake_policy or {}) if r['active']}
+
+def prices(db,cfg,category_keys):
+    if db.bind.dialect.name=='postgresql':
+        p=price_view.c
+        return list(db.execute(select(price_view).where(p.category.in_(list(category_keys))).order_by(p.category,p.title,p.id)))
+    return list(db.execute(select(PriceItem.id,PriceItem.category,PriceItem.title,PriceItem.model,PriceItem.price).where(PriceItem.active==True,PriceItem.id.in_(cfg.price_ids),PriceItem.category.in_(list(category_keys))).order_by(PriceItem.category,PriceItem.title,PriceItem.id)))
+
+def tracked_orders(db):
+    if db.bind.dialect.name=='postgresql':return order_view
+    return select(Order.id,Order.series,Order.sequence,Order.device,Order.status,Order.client_id,Order.created_at,Order.updated_at,Client.phone,CustomerTracking.token).join(CustomerTracking,CustomerTracking.order_id==Order.id).join(Client,Client.id==Order.client_id).subquery()

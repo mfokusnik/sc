@@ -9,12 +9,17 @@ from fastapi.exceptions import RequestValidationError
 from sqlalchemy import select, update, or_, case
 from sqlalchemy.orm import Session
 from .db import db_session
-from .models import Organization, PriceItem, CustomerTracking, Order, Client, now
-from .domain import equipment_catalog, order_number
-from .website_config import website_settings, normalize_tracking_phone, site_origin, TOKEN
+from .models import CustomerTracking, now
+from .domain import order_number
+import os
+from .website_config import normalize_tracking_phone, site_origin, TOKEN
+from .site_data import organization, settings as website_settings, categories as public_categories, prices as public_prices, tracked_orders
 from .public_origin import normalize_origin
 from .portal_accounts import router as portal_router, remember_order, saved_order
 from .site_design import HERO_ART, EXTRA_CSS, category_icon
+
+if os.getenv('SC_SITE_MODE')=='1' and site_origin() and site_origin().startswith('https://') and not os.getenv('SC_SITE_DB_PASSWORD'):
+    raise RuntimeError('Configure a separate SC_SITE_DB_PASSWORD before exposing the customer site over HTTPS')
 
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(portal_router)
@@ -22,7 +27,6 @@ STEPS={'received':('Техника принята','Заявка зарегис�
 STYLE="""*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#f5f7f6;color:#172722;font:16px/1.6 system-ui,sans-serif}a{color:inherit}header{border-bottom:1px solid #d9e4de;background:#fff}nav,.wrap{max-width:1120px;margin:auto;padding:24px}nav{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.brand{display:flex;align-items:center;gap:12px;font-size:21px;font-weight:750;text-decoration:none}.brand img{width:42px;height:42px;object-fit:contain;border-radius:9px}.links{display:flex;gap:20px;flex-wrap:wrap}.links a{text-decoration:none;font-weight:550;font-size:14px}.hero{background:#173d32;color:#fff;border-radius:24px;padding:clamp(28px,6vw,76px);display:grid;grid-template-columns:1.25fr .75fr;gap:38px;align-items:center}.eyebrow{font-size:13px;letter-spacing:.1em;text-transform:uppercase;font-weight:650;color:#b5dbcb}h1{font-size:clamp(32px,5vw,58px);line-height:1.08;letter-spacing:-.035em;margin:14px 0 18px;overflow-wrap:anywhere}h2{font-size:clamp(24px,3vw,34px);letter-spacing:-.025em;line-height:1.2;margin:0 0 18px}h3{font-size:18px;margin:0 0 6px}.hero p{max-width:560px;white-space:pre-wrap;color:#d9e8e0}.button,button{display:inline-block;text-decoration:none;background:#166348;color:white;border:0;border-radius:10px;padding:12px 20px;font:inherit;font-weight:650;cursor:pointer}.hero .button{background:#e2f1e8;color:#13382a}.info{border:1px solid #ffffff35;border-radius:18px;padding:24px;overflow-wrap:anywhere}.section{margin:48px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}.card,.status-card{background:#fff;border:1px solid #dce5df;border-radius:18px;padding:24px;overflow-wrap:anywhere}.status-card{max-width:640px;margin:42px auto}.status-card h1{font-size:36px}.price{display:flex;align-items:start;justify-content:space-between;gap:16px;padding:15px 0;border-bottom:1px solid #e6ebe8}.price:last-child{border-bottom:0}.muted{color:#53645c;font-size:14px}.price b{white-space:nowrap}.form{display:grid;gap:12px}label{font-weight:600}input{width:100%;padding:12px;border:1px solid #9baea4;border-radius:9px;background:#fff;color:#172722;font:inherit}input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #58a989;outline-offset:3px}.error{background:#fff1ed;color:#8c2b22;padding:12px;border-radius:9px}.status{border-left:4px solid #20805b;padding:12px 18px;background:#e9f4ed;border-radius:8px;margin:20px 0}.status h2{font-size:26px;margin:0 0 5px}.contact{white-space:pre-wrap;overflow-wrap:anywhere}footer{border-top:1px solid #d9e4de;color:#53645c;font-size:14px}footer p{margin:5px 0}@media(max-width:720px){.hero{grid-template-columns:1fr;gap:20px}.wrap,nav{padding:18px}.section{margin:32px 0}.status-card{margin:12px auto;padding:20px}.price{flex-wrap:wrap}.price b{white-space:normal}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}"""
 def e(v):return escape(str(v or ''),quote=True)
 def money(value):return f'{value/100:,.2f}'.replace(',',' ').replace('.',',')+' ₽'
-def organization(db):return db.get(Organization,1)
 def name(o):return o.brand_name or o.name
 def contact(o):
     address=f'<p class="contact">{e(o.address)}</p>' if o.address else ''
@@ -88,9 +92,9 @@ def logo(db:Session=Depends(db_session)):
 @app.get('/',response_class=HTMLResponse)
 def home(db:Session=Depends(db_session)):
     o=organization(db);cfg=website_settings(db)
-    categories={r['key']:r['label'] for r in equipment_catalog(db) if r['active']}
+    categories=public_categories(o)
     visible=[(k,categories[k]) for k in cfg.categories if k in categories]
-    prices=list(db.execute(select(PriceItem.id,PriceItem.category,PriceItem.title,PriceItem.model,PriceItem.price).where(PriceItem.active==True,PriceItem.id.in_(cfg.price_ids),PriceItem.category.in_(list(categories))).order_by(PriceItem.category,PriceItem.title,PriceItem.id)))
+    prices=public_prices(db,cfg,categories)
     tracking=cfg.tracking and bool(site_origin())
     intro=f'<p>{e(cfg.description)}</p>' if cfg.description else ''
     calls='<a class="button" href="#track">Проверить ремонт</a><a class="secondary-action" href="#services">Услуги и цены</a>' if tracking else '<a class="button" href="#services">Услуги и цены</a><a class="secondary-action" href="#contacts">Контакты</a>'
@@ -149,7 +153,8 @@ def verify_tracking(db,request,token,phone,remember=False):
         db.rollback()
         return tracking_page(o,display,failure,400)
     # Fetch only explicitly public order fields and phone for comparison.
-    row=db.execute(select(Order.id,Order.series,Order.sequence,Order.device,Order.status,Order.client_id,Client.phone).join(CustomerTracking,CustomerTracking.order_id==Order.id).join(Client,Client.id==Order.client_id).where(CustomerTracking.token==token)).first()
+    source=tracked_orders(db)
+    row=db.execute(select(source).where(source.c.token==token)).first()
     db.commit()
     expected=normalize_tracking_phone(row.phone) if row else None
     if not expected or not secrets.compare_digest(supplied,expected):return tracking_page(o,display,failure,400)

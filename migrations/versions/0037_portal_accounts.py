@@ -15,5 +15,19 @@ def upgrade():
     op.create_table('portal_challenges',sa.Column('email',sa.String(254),primary_key=True),sa.Column('purpose',sa.String(12),primary_key=True),sa.Column('account_id',sa.Integer(),sa.ForeignKey('portal_accounts.id',ondelete='CASCADE'),nullable=False),sa.Column('token_hash',sa.String(64),nullable=False),sa.Column('sent_at',sa.DateTime(),nullable=False),sa.Column('expires_at',sa.DateTime(),nullable=False))
     op.create_index('ix_portal_challenges_account_id','portal_challenges',['account_id'])
     op.create_index('ix_portal_challenges_expires_at','portal_challenges',['expires_at'])
+    if op.get_bind().dialect.name!='postgresql':return
+    op.execute("""CREATE VIEW sc_site_organization AS
+        SELECT id, name, brand_name, brand_icon, accent, inn, ogrn, address, phone,
+          json_build_object('_website',coalesce(intake_policy->'_website','{}'::json),
+                            '_equipment_catalog',intake_policy->'_equipment_catalog') AS intake_policy
+        FROM organization WHERE id=1""")
+    op.execute("""CREATE VIEW sc_site_prices AS
+        SELECT p.id,p.category,p.title,p.model,p.price FROM price_items p
+        JOIN organization o ON o.id=1
+        WHERE p.active AND coalesce((o.intake_policy->'_website'->'price_ids')::jsonb,'[]'::jsonb) @> to_jsonb(ARRAY[p.id])""")
+    op.execute("""CREATE VIEW sc_site_orders AS
+        SELECT o.id,o.series,o.sequence,o.device,o.status,o.client_id,o.created_at,o.updated_at,
+            c.phone,t.token FROM orders o JOIN customer_tracking t ON t.order_id=o.id
+            JOIN clients c ON c.id=o.client_id""")
 def downgrade():
     raise RuntimeError('Restore a pre-upgrade backup to preserve customer accounts.')

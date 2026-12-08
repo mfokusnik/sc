@@ -19,7 +19,8 @@ from sqlalchemy.orm import Session
 from .db import db_session
 from .models import PortalAccount, PortalSession, PortalGrant, PortalChallenge, CustomerTracking, Order, now
 from .security import sha, ph, verify, DUMMY_HASH
-from .website_config import site_origin, website_settings, TOKEN
+from .website_config import site_origin, TOKEN
+from .site_data import settings as website_settings, tracked_orders
 from .access import mail_config, mail_ready, send_mail, email_valid
 
 router=APIRouter()
@@ -60,13 +61,15 @@ def new_session(db,account,request,response):
     response.set_cookie(COOKIE,token,httponly=True,secure=site_origin().startswith('https://'),samesite='lax',max_age=DAYS*86400,path='/')
     return response
 
-def grant_query(account_id):
-    return select(Order.id,Order.series,Order.sequence,Order.device,Order.status,Order.created_at,Order.updated_at).join(PortalGrant,PortalGrant.order_id==Order.id).join(CustomerTracking,CustomerTracking.order_id==Order.id).where(PortalGrant.account_id==account_id,PortalGrant.client_id==Order.client_id,PortalGrant.tracking_token==CustomerTracking.token)
+def grant_query(db,account_id):
+    source=tracked_orders(db);c=source.c
+    return select(c.id,c.series,c.sequence,c.device,c.status,c.created_at,c.updated_at).join(PortalGrant,PortalGrant.order_id==c.id).where(PortalGrant.account_id==account_id,PortalGrant.client_id==c.client_id,PortalGrant.tracking_token==c.token),c
 
 def saved_order(db,request,token):
     account,_=current_portal(db,request)
     if not account:return None
-    return db.execute(grant_query(account.id).where(CustomerTracking.token==token)).first()
+    query,c=grant_query(db,account.id)
+    return db.execute(query.where(c.token==token)).first()
 
 def remember_order(db,request,response,order_id,client_id,token):
     account,session=current_portal(db,request)
@@ -113,9 +116,9 @@ def account_page(request:Request,section:Literal['active','completed']='active',
     account,session=current_portal(db,request)
     if not account:return login_view(db)
     from .public_site import e
-    query=grant_query(account.id)
-    query=query.where(Order.status.in_(('issued','cancelled')) if section=='completed' else Order.status.not_in(('issued','cancelled')))
-    rows=list(db.execute(query.order_by(Order.updated_at.desc(),Order.id.desc()).offset((page_no-1)*50).limit(51)))
+    query,c=grant_query(db,account.id)
+    query=query.where(c.status.in_(('issued','cancelled')) if section=='completed' else c.status.not_in(('issued','cancelled')))
+    rows=list(db.execute(query.order_by(c.updated_at.desc(),c.id.desc()).offset((page_no-1)*50).limit(51)))
     more=len(rows)>50;rows=rows[:50]
     body='<section class="account-head"><div><div class="eyebrow">Личный кабинет</div><h1>Мои ремонты</h1></div>'+form('/account/logout','', 'Выйти',session)+'</section>'
     if account.email:body+=f'<p class="muted">Вход: {e(account.email)}</p>'
@@ -159,7 +162,8 @@ def login_post(request:Request,email:str=Form(...,max_length=254),password:str=F
         # Merge only explicitly proven grants in this browser, and only on opt-in.
         guest,_=current_portal(db,request)
         if transfer=='1' and guest and not guest.email and guest.id!=account.id:
-            grants=db.execute(select(PortalGrant.order_id,PortalGrant.client_id,PortalGrant.tracking_token).join(Order,Order.id==PortalGrant.order_id).join(CustomerTracking,CustomerTracking.order_id==Order.id).where(PortalGrant.account_id==guest.id,PortalGrant.client_id==Order.client_id,PortalGrant.tracking_token==CustomerTracking.token))
+            source=tracked_orders(db);c=source.c
+            grants=list(db.execute(select(PortalGrant.order_id,PortalGrant.client_id,PortalGrant.tracking_token).join(source,c.id==PortalGrant.order_id).where(PortalGrant.account_id==guest.id,PortalGrant.client_id==c.client_id,PortalGrant.tracking_token==c.token)))
             insert=pg_insert if db.bind.dialect.name=='postgresql' else sqlite_insert
             for grant in grants:
                 db.execute(insert(PortalGrant).values(account_id=account.id,order_id=grant.order_id,client_id=grant.client_id,tracking_token=grant.tracking_token,created_at=now()).on_conflict_do_update(index_elements=['account_id','order_id'],set_={'client_id':grant.client_id,'tracking_token':grant.tracking_token}))
@@ -192,7 +196,7 @@ def recovery_view(db,error='',status=200,confirm=False,email=''):
 
 def eligible_guest(db,request):
     account,session=current_portal(db,request)
-    if not account or account.email or not db.execute(grant_query(account.id).limit(1)).first():return None,None
+    if not account or account.email or not db.execute(grant_query(db,account.id)[0].limit(1)).first():return None,None
     return account,session
 
 def send_code(config,email,code):
