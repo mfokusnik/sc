@@ -1,8 +1,9 @@
 import re
+from datetime import timedelta
 from types import SimpleNamespace
 from fastapi.testclient import TestClient
-from app import public_site, db
-from app.models import Order, Client, PriceItem, Organization, PortalAccount, PortalGrant
+from app import public_site, db, portal_accounts
+from app.models import Order, Client, PriceItem, Organization, PortalAccount, PortalGrant, PortalSession, now
 from app.website_config import normalize_tracking_phone
 from app.security import ph
 from test_workflows import ok,intake
@@ -432,4 +433,29 @@ def test_rate_limit_uses_forwarded_ip_only_from_trusted_proxy(monkeypatch):
     monkeypatch.setenv('SC_SITE_TRUSTED_PROXY_IPS','')
     request.client.host='127.0.0.1'
     assert public_site.client_ip(request)=='127.0.0.1'
+
+def test_expired_guest_accounts_are_purged_but_registered_and_active_accounts_remain(env,monkeypatch):
+    make,factory=env
+    monkeypatch.setattr(portal_accounts,'SessionLocal',factory)
+    old=now()-timedelta(days=31)
+    expired_hash='a'*64;registered_hash='b'*64;active_hash='c'*64
+    with factory.begin() as session:
+        expired=PortalAccount(created_at=old)
+        registered=PortalAccount(email='retained@example.com',created_at=old)
+        active_guest=PortalAccount(created_at=old)
+        session.add_all([expired,registered,active_guest]);session.flush()
+        expired_id,registered_id,active_id=expired.id,registered.id,active_guest.id
+        session.add_all([
+            PortalSession(token_hash=expired_hash,account_id=expired_id,csrf='x'*43,expires_at=now()-timedelta(hours=1)),
+            PortalSession(token_hash=registered_hash,account_id=registered_id,csrf='y'*43,expires_at=now()-timedelta(hours=1)),
+            PortalSession(token_hash=active_hash,account_id=active_id,csrf='z'*43,expires_at=now()+timedelta(days=1)),
+        ])
+    portal_accounts.cleanup_expired_guests()
+    with factory() as session:
+        assert session.get(PortalAccount,expired_id) is None
+        assert session.get(PortalAccount,registered_id) is not None
+        assert session.get(PortalAccount,active_id) is not None
+        assert session.get(PortalSession,expired_hash) is None
+        assert session.get(PortalSession,registered_hash) is None
+        assert session.get(PortalSession,active_hash) is not None
 

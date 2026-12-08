@@ -1,8 +1,10 @@
 """Public-only ASGI service: no employee APIs or sessions."""
+import asyncio
 from datetime import timedelta
 from pathlib import Path
 from html import escape
 import ipaddress
+import logging
 import re, secrets, threading, time
 from fastapi import FastAPI, Depends, Form, Request
 from fastapi.responses import HTMLResponse, Response, FileResponse
@@ -16,7 +18,7 @@ import os
 from .website_config import normalize_tracking_phone, site_origin, TOKEN
 from .site_data import organization, settings as website_settings, categories as public_categories, prices as public_prices, tracked_orders
 from .public_origin import normalize_origin
-from .portal_accounts import router as portal_router, remember_order, saved_order, current_portal
+from .portal_accounts import router as portal_router, remember_order, saved_order, current_portal, cleanup_expired_guests
 from .site_design import HERO_ART, EXTRA_CSS, LANDING_CSS, category_icon
 
 if os.getenv('SC_SITE_MODE')=='1' and site_origin() and site_origin().startswith('https://') and not os.getenv('SC_SITE_DB_PASSWORD'):
@@ -24,6 +26,27 @@ if os.getenv('SC_SITE_MODE')=='1' and site_origin() and site_origin().startswith
 
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(portal_router)
+
+async def portal_cleanup_loop():
+    while True:
+        try:
+            await asyncio.to_thread(cleanup_expired_guests)
+        except Exception:
+            logging.getLogger(__name__).exception('Customer portal retention cleanup failed')
+        await asyncio.sleep(3600)
+
+@app.on_event('startup')
+async def start_portal_cleanup():
+    if os.getenv('SC_SITE_MODE')=='1':
+        app.state.portal_cleanup_task=asyncio.create_task(portal_cleanup_loop())
+
+@app.on_event('shutdown')
+async def stop_portal_cleanup():
+    task=getattr(app.state,'portal_cleanup_task',None)
+    if task:
+        task.cancel()
+        try:await task
+        except asyncio.CancelledError:pass
 STEPS={'received':('Техника принята','Заявка зарегистрирована.'),'diagnostics':('Диагностика','Проверяем оборудование.'),'approval':('Согласование','Требуется согласование дальнейших работ.'),'repair':('В ремонте','Выполняются ремонтные работы.'),'waiting_parts':('Ожидание запчастей','Ожидаем необходимые комплектующие.'),'outsource':('В работе','Работа продолжается.'),'ready':('Готово к выдаче','Уточните получение техники в сервисном центре.'),'issued':('Техника выдана','Обслуживание завершено.'),'cancelled':('Работы прекращены','Подробности уточните в сервисном центре.')}
 STYLE="""*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#f5f7f6;color:#172722;font:16px/1.6 system-ui,sans-serif}a{color:inherit}header{border-bottom:1px solid #d9e4de;background:#fff}nav,.wrap{max-width:1120px;margin:auto;padding:24px}nav{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.brand{display:flex;align-items:center;gap:12px;font-size:21px;font-weight:750;text-decoration:none}.brand img{width:42px;height:42px;object-fit:contain;border-radius:9px}.links{display:flex;gap:20px;flex-wrap:wrap}.links a{text-decoration:none;font-weight:550;font-size:14px}.hero{background:#173d32;color:#fff;border-radius:24px;padding:clamp(28px,6vw,76px);display:grid;grid-template-columns:1.25fr .75fr;gap:38px;align-items:center}.eyebrow{font-size:13px;letter-spacing:.1em;text-transform:uppercase;font-weight:650;color:#b5dbcb}h1{font-size:clamp(32px,5vw,58px);line-height:1.08;letter-spacing:-.035em;margin:14px 0 18px;overflow-wrap:anywhere}h2{font-size:clamp(24px,3vw,34px);letter-spacing:-.025em;line-height:1.2;margin:0 0 18px}h3{font-size:18px;margin:0 0 6px}.hero p{max-width:560px;white-space:pre-wrap;color:#d9e8e0}.button,button{display:inline-block;text-decoration:none;background:#166348;color:white;border:0;border-radius:10px;padding:12px 20px;font:inherit;font-weight:650;cursor:pointer}.hero .button{background:#e2f1e8;color:#13382a}.info{border:1px solid #ffffff35;border-radius:18px;padding:24px;overflow-wrap:anywhere}.section{margin:48px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}.card,.status-card{background:#fff;border:1px solid #dce5df;border-radius:18px;padding:24px;overflow-wrap:anywhere}.status-card{max-width:640px;margin:42px auto}.status-card h1{font-size:36px}.price{display:flex;align-items:start;justify-content:space-between;gap:16px;padding:15px 0;border-bottom:1px solid #e6ebe8}.price:last-child{border-bottom:0}.muted{color:#53645c;font-size:14px}.price b{white-space:nowrap}.form{display:grid;gap:12px}label{font-weight:600}input{width:100%;padding:12px;border:1px solid #9baea4;border-radius:9px;background:#fff;color:#172722;font:inherit}input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #58a989;outline-offset:3px}.error{background:#fff1ed;color:#8c2b22;padding:12px;border-radius:9px}.status{border-left:4px solid #20805b;padding:12px 18px;background:#e9f4ed;border-radius:8px;margin:20px 0}.status h2{font-size:26px;margin:0 0 5px}.contact{white-space:pre-wrap;overflow-wrap:anywhere}footer{border-top:1px solid #d9e4de;color:#53645c;font-size:14px}footer p{margin:5px 0}@media(max-width:720px){.hero{grid-template-columns:1fr;gap:20px}.wrap,nav{padding:18px}.section{margin:32px 0}.status-card{margin:12px auto;padding:20px}.price{flex-wrap:wrap}.price b{white-space:normal}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}"""
 def e(v):return escape(str(v or ''),quote=True)

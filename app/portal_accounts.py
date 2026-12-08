@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
-from .db import db_session
+from .db import db_session, SessionLocal
 from .models import PortalAccount, PortalSession, PortalGrant, PortalChallenge, CustomerTracking, Order, now
 from .security import sha, ph, verify, DUMMY_HASH
 from .website_config import site_origin, TOKEN, normalize_tracking_phone
@@ -67,13 +67,26 @@ def current_portal(db,request):
 def valid_csrf(session,value):
     return bool(session and re.fullmatch(r'[A-Za-z0-9_-]{43}',value) and secrets.compare_digest(session.csrf,value))
 
+def purge_expired_guests(db):
+    cutoff=now()-timedelta(days=DAYS)
+    db.execute(delete(PortalSession).where(PortalSession.expires_at<=now()))
+    # Registered accounts and any guest with a still-valid session are retained.
+    db.execute(delete(PortalAccount).where(
+        PortalAccount.email==None,
+        PortalAccount.created_at<=cutoff,
+        ~select(PortalSession.account_id).where(PortalSession.account_id==PortalAccount.id).exists(),
+    ))
+
+def cleanup_expired_guests():
+    # Use the site's own restricted database role, not the staff application role.
+    with SessionLocal.begin() as db:
+        purge_expired_guests(db)
+
 def new_session(db,account,request,response):
     # Rotation on login and email activation; guest sessions are also random.
     _,old=current_portal(db,request)
     if old:db.delete(old)
-    db.execute(delete(PortalSession).where(PortalSession.expires_at<=now()))
-    # Purge expired anonymous identities only; registered customer history stays.
-    db.execute(delete(PortalAccount).where(PortalAccount.email==None,PortalAccount.created_at<=now()-timedelta(days=DAYS),~select(PortalSession.account_id).where(PortalSession.account_id==PortalAccount.id).exists()))
+    purge_expired_guests(db)
     token=secrets.token_urlsafe(32)
     db.add(PortalSession(token_hash=sha(token),account_id=account.id,csrf=secrets.token_urlsafe(32),expires_at=now()+timedelta(days=DAYS)))
     db.commit()
