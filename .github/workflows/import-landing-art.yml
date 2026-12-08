@@ -1,0 +1,47 @@
+name: Import approved landing artwork
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import-landing-art.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: landing-art-import
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download exact approved files and convert to WebP
+        run: |
+          pip install 'gdown==5.2.0' 'Pillow==11.3.0'
+          python scripts/import_landing_art.py
+      - name: Verify integration
+        run: |
+          python -m compileall -q app
+          python - <<'PY'
+          from app.site_visuals import device_visual, ART_NAMES
+          from PIL import Image
+          from pathlib import Path
+          for name in ART_NAMES:
+              html=device_visual(name)
+              assert f'/assets/landing/{name}.webp' in html
+              assert f'/assets/landing/{name}-small.webp' in html
+              for suffix in ('','-small'):
+                  with Image.open(Path('app/static/landing')/f'{name}{suffix}.webp') as image:
+                      assert image.format=='WEBP'
+          PY
+      - name: Commit verified artwork
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app/static/landing
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Add nine approved SC landing illustrations in responsive WebP'
+          git push origin HEAD:main

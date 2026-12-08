@@ -16,7 +16,7 @@ from .site_data import organization, settings as website_settings, categories as
 from .public_origin import origin_allowed, configured_origin, request_origin, public_origin
 from .portal_accounts import router as portal_router, remember_order, saved_order, current_portal
 from .site_design import EXTRA_CSS, LANDING_CSS, category_icon
-from .site_visuals import device_visual
+from .site_visuals import device_visual, ART_DIR, ART_NAMES
 
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 app.dependency_overrides[db_session]=customer_db_session
@@ -111,6 +111,14 @@ async def invalid_form(request,exc):
 @app.get('/assets/customer-site.js',include_in_schema=False)
 def site_script():
     return FileResponse(Path(__file__).parent/'static'/'customer-site.js',media_type='text/javascript')
+
+@app.get('/assets/landing/{filename}',include_in_schema=False)
+def landing_asset(filename:str):
+    if filename not in {name+suffix+'.webp' for name in ART_NAMES for suffix in ('','-small')}:
+        return Response(status_code=404)
+    path=ART_DIR/filename
+    if not path.is_file():return Response(status_code=404)
+    return FileResponse(path,media_type='image/webp',headers={'Cache-Control':'public, max-age=86400'})
 
 @app.get('/healthz')
 def health(db:Session=Depends(db_session)):
@@ -365,7 +373,7 @@ def home(request:Request,db:Session=Depends(db_session)):
         '<section id="process" class="site-section process-section"><div class="section-heading" data-reveal>'
         '<div><p class="section-kicker">КАК ВСЁ УСТРОЕНО</p><h2>Как проходит <span>ремонт</span></h2></div>'
         '<p>Понятный маршрут без сюрпризов: сначала выясняем причину, затем обсуждаем решение и только после согласования выполняем работы.</p></div>'
-        +process_cards+'</section>'
+        +('<div class="diagnostic-art" data-reveal>'+device_visual('diagnostics')+'</div>' if (ART_DIR/'diagnostics.webp').is_file() else '')+process_cards+'</section>'
     )
     faq_items=[
         ('Можно ли узнать стоимость заранее?','В прайсе указаны цены на типовые услуги и модели. Точная стоимость зависит от состояния устройства, необходимых работ и деталей. Смету согласуем до начала ремонта.'),
@@ -409,7 +417,7 @@ def home(request:Request,db:Session=Depends(db_session)):
             '<h2>Проверьте <span>статус ремонта</span></h2>'
             '<p>Проверьте этап ремонта по коду с квитанции. После первого обращения сохраните доступ, чтобы возвращаться без повторного ввода данных.</p>'
             '<div class="tracking-points"><span>✓ Проверка по квитанции</span><span>✓ Сохранение обращений</span><span>✓ Доступ к истории ремонта</span></div>'
-            '<a class="text-link" href="/account">Открыть личный кабинет ↗</a></div>'
+            '<a class="text-link" href="/account">Открыть личный кабинет ↗</a>'+('<div class="tracking-art">'+device_visual('tracking')+'</div>' if (ART_DIR/'tracking.webp').is_file() else '')+'</div>'
             +tracking_action+'</div></section>'
         )
     info=contact(o)+(f'<p class="contact-hours">{e(cfg.hours)}</p>' if cfg.hours else '')

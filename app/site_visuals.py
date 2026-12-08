@@ -103,7 +103,7 @@ def network():
 
 DRAWINGS={'computers':laptop,'mobile':phone,'printing':printer,'refills':cartridge,'home':television,'network':network}
 
-def device_visual(kind):
+def svg_device_visual(kind):
     # Each illustration has its own SVG viewport and unique IDs, including the hero.
     if kind=='hero':
         art='<g transform="translate(-20 -5) scale(.93)">'+laptop()+'</g><g transform="translate(290 106) scale(.52)">'+phone()+'</g>'
@@ -112,3 +112,18 @@ def device_visual(kind):
     art=art.replace('sc-metal',f'sc-metal-{kind}').replace('sc-screen',f'sc-screen-{kind}')
     defs=f'<defs><linearGradient id="sc-metal-{kind}" x1="0" y1="0" x2=".85" y2="1"><stop stop-color="#c4d9cc"/><stop offset=".5" stop-color="#7f9f90"/><stop offset="1" stop-color="#3f6657"/></linearGradient><linearGradient id="sc-screen-{kind}" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#183b30"/><stop offset="1" stop-color="#0d211a"/></linearGradient></defs>'
     return f'<svg class="device-art" viewBox="0 0 520 380" fill="none" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">{defs}<ellipse cx="260" cy="328" rx="185" ry="23" fill="#071c14" opacity=".25"/><circle class="art-ring" cx="260" cy="190" r="151" stroke="#b7e4c2" stroke-opacity=".22" stroke-dasharray="3 10"/><circle cx="260" cy="190" r="128" stroke="#b7e4c2" stroke-opacity=".13"/>{art}</svg>'
+
+
+from pathlib import Path
+
+ART_DIR=Path(__file__).parent/'static'/'landing'
+ART_NAMES=frozenset(('hero','computers','mobile','printing','refills','home','network','diagnostics','tracking'))
+
+def device_visual(kind):
+    if kind not in ART_NAMES:return svg_device_visual(kind)
+    if not (ART_DIR/f'{kind}.webp').is_file():
+        return svg_device_visual(kind) if kind not in ('diagnostics','tracking') else ''
+    width,height=(1440,810) if kind=='hero' else (960,720)
+    priority='fetchpriority="high" loading="eager"' if kind=='hero' else 'loading="lazy"'
+    return (f'<picture class="landing-picture"><source media="(max-width: 600px)" srcset="/assets/landing/{kind}-small.webp">'
+            f'<img class="landing-art" src="/assets/landing/{kind}.webp" width="{width}" height="{height}" {priority} decoding="async" alt=""></picture>')

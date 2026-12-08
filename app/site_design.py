@@ -653,3 +653,21 @@ LANDING_CSS += """
 @media(max-width:760px){.price-reset{min-height:44px}.price-search-footer{align-items:flex-start}}
 @media(prefers-reduced-motion:reduce){.reading-progress{transition:none}}
 """
+
+
+LANDING_CSS += """
+.landing-picture{display:block;width:100%;min-width:0}
+.landing-art{display:block;width:100%;height:auto;border-radius:inherit;object-fit:contain}
+.hero-art-wrap .landing-picture{border-radius:24px;overflow:hidden;box-shadow:0 24px 55px #071b1660}
+.hero-art-wrap .landing-art{aspect-ratio:16/9}
+.chapter-visual:has(.landing-picture){aspect-ratio:4/3;background:#102b25}
+.chapter-art:has(.landing-picture){width:100%;height:100%;transform:none;overflow:hidden}
+.chapter-art .landing-picture,.chapter-art .landing-art{height:100%;object-fit:cover}
+.chapter-visual:has(.landing-picture) .chapter-art-caption{background:linear-gradient(transparent,#091d18e6);inset:auto 0 0;padding:28px 18px 14px}
+.chapter-visual.scene-in-view .landing-art{animation:sc-photo-arrive .8s cubic-bezier(.16,1,.3,1) both}
+@keyframes sc-photo-arrive{from{opacity:.75;transform:scale(1.045)}to{opacity:1;transform:scale(1)}}
+.diagnostic-art{max-width:850px;margin:28px auto 0;overflow:hidden;border-radius:24px}
+.tracking-art{max-width:420px;margin-top:24px;border-radius:20px;overflow:hidden}
+@media(max-width:600px){.hero-art-wrap .landing-picture{border-radius:16px}.chapter-visual:has(.landing-picture){aspect-ratio:4/3}.diagnostic-art,.tracking-art{border-radius:16px}}
+@media(prefers-reduced-motion:reduce){.chapter-visual.scene-in-view .landing-art{animation:none}}
+"""
