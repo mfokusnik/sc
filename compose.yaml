@@ -59,6 +59,7 @@ services:
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       SC_SITE_ORIGIN: ${SC_SITE_ORIGIN:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     depends_on:
       web:
         condition: service_healthy

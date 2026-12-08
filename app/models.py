@@ -543,3 +543,37 @@ class CustomerTracking(Base):
     token: Mapped[str] = mapped_column(String(22),unique=True,nullable=False)
     window_started: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
     attempts: Mapped[int] = mapped_column(Integer,default=0,nullable=False)
+
+
+class PortalAccount(Base):
+    __tablename__='portal_accounts'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str|None] = mapped_column(String(254),unique=True,nullable=True)
+    password_hash: Mapped[str|None] = mapped_column(Text,nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
+    failed_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
+    failures: Mapped[int] = mapped_column(Integer,default=0)
+
+class PortalSession(Base):
+    __tablename__='portal_sessions'
+    token_hash: Mapped[str] = mapped_column(String(64),primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey('portal_accounts.id',ondelete='CASCADE'),index=True)
+    csrf: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime,index=True)
+
+class PortalGrant(Base):
+    __tablename__='portal_grants'
+    account_id: Mapped[int] = mapped_column(ForeignKey('portal_accounts.id',ondelete='CASCADE'),primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id',ondelete='CASCADE'),primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey('clients.id',ondelete='CASCADE'))
+    tracking_token: Mapped[str] = mapped_column(String(22))
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
+
+class PortalChallenge(Base):
+    __tablename__='portal_challenges'
+    email: Mapped[str] = mapped_column(String(254),primary_key=True)
+    purpose: Mapped[str] = mapped_column(String(12),primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey('portal_accounts.id',ondelete='CASCADE'),index=True)
+    token_hash: Mapped[str] = mapped_column(String(64))
+    sent_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime] = mapped_column(DateTime,index=True)
