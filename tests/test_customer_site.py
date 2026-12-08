@@ -36,6 +36,10 @@ def test_public_site_defaults_to_full_active_catalog_and_supports_exclusions(env
         assert 'pc' in settings['categories'] and 'phone' in settings['categories']
         public=TestClient(public_site.app)
         html=public.get('/').text
+        for section in ('id="devices"','id="prices"','id="process"','id="contacts"'):
+            assert section in html
+        assert 'data-showcase' in html and 'data-price-search' in html
+        assert 'prefers-reduced-motion:reduce' in html
         assert 'DEFAULT_PUBLIC_MARKER' in html
         assert 'DEFAULT_PRIVATE_MARKER' in html
         settings['excluded_price_ids']=[excluded_id]
