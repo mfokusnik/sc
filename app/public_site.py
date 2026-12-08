@@ -165,6 +165,22 @@ def price_row(p):
         f'<div class="price-value"><b>{money(p.price)}</b>{qualifier}</div></article>'
     )
 
+@app.get('/robots.txt')
+def robots():
+    origin=site_origin()
+    rules=['User-agent: *','Allow: /','Disallow: /account','Disallow: /t/']
+    if origin:rules.append('Sitemap: '+origin+'/sitemap.xml')
+    return Response('\n'.join(rules)+'\n',media_type='text/plain; charset=utf-8')
+
+@app.get('/sitemap.xml')
+def sitemap():
+    origin=site_origin()
+    if not origin:return Response(status_code=404)
+    xml=('<?xml version="1.0" encoding="UTF-8"?>'
+         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+         f'<url><loc>{e(origin)}</loc></url></urlset>')
+    return Response(xml,media_type='application/xml; charset=utf-8')
+
 @app.get('/',response_class=HTMLResponse)
 def home(request:Request,db:Session=Depends(db_session)):
     o=organization(db);cfg=website_settings(db)

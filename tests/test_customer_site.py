@@ -47,6 +47,11 @@ def test_public_site_defaults_to_full_active_catalog_and_supports_exclusions(env
         assert 'rel="canonical" href="https://customer.example.org"' in html
         script=public.get('/assets/customer-site.js')
         assert script.status_code==200 and 'IntersectionObserver' in script.text
+        robots=public.get('/robots.txt')
+        assert robots.status_code==200 and 'Disallow: /account' in robots.text
+        assert 'Sitemap: https://customer.example.org/sitemap.xml' in robots.text
+        sitemap=public.get('/sitemap.xml')
+        assert sitemap.status_code==200 and 'https://customer.example.org' in sitemap.text
         assert 'позиций в опубликованном прайсе' in html and 'Ориентир' in html
         assert 'DEFAULT_PUBLIC_MARKER' in html
         assert 'DEFAULT_PRIVATE_MARKER' in html
@@ -56,6 +61,11 @@ def test_public_site_defaults_to_full_active_catalog_and_supports_exclusions(env
         assert 'DEFAULT_PUBLIC_MARKER' in html
         assert 'DEFAULT_PRIVATE_MARKER' not in html
         assert '12000' not in html and '15000' not in html
+        with factory.begin() as session:
+            session.add(PriceItem(category='pc',title='AUTO_PUBLISHED_MARKER',price=60000,cost=17000,active=True))
+        html=public.get('/').text
+        assert 'AUTO_PUBLISHED_MARKER' in html
+        assert 'DEFAULT_PRIVATE_MARKER' not in html
     finally:
         public_site.app.dependency_overrides.clear()
 
