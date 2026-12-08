@@ -42,6 +42,10 @@ def test_public_site_defaults_to_full_active_catalog_and_supports_exclusions(env
         assert 'aria-label="Категории техники"' in html
         assert 'aria-labelledby="showcase-heading-' in html
         assert 'prefers-reduced-motion:reduce' in html
+        assert 'property="og:type" content="website"' in html
+        assert 'rel="canonical" href="https://customer.example.org"' in html
+        script=public.get('/assets/customer-site.js')
+        assert script.status_code==200 and 'IntersectionObserver' in script.text
         assert 'позиций в опубликованном прайсе' in html and 'Ориентир' in html
         assert 'DEFAULT_PUBLIC_MARKER' in html
         assert 'DEFAULT_PRIVATE_MARKER' in html
@@ -192,6 +196,28 @@ def test_legacy_selected_prices_without_category_selection_remain_visible(env,mo
         assert 'pc' in settings['categories']
         html=TestClient(public_site.app).get('/').text
         assert 'LEGACY_SELECTED_PRICE_MARKER' in html
+    finally:
+        public_site.app.dependency_overrides.clear()
+
+
+def test_hero_category_badges_follow_published_categories(env,monkeypatch):
+    make,factory=env
+    admin=make()
+    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
+    def dep():
+        with factory() as session:yield session
+    public_site.app.dependency_overrides[db.db_session]=dep
+    try:
+        settings=ok(admin.get('/api/website-settings'))['settings']
+        settings.update(categories=['pc'],price_mode='all',price_ids=[],excluded_price_ids=[])
+        ok(admin.put('/api/website-settings',json=settings))
+        html=TestClient(public_site.app).get('/').text
+        start=html.index('class="hero-float hero-float--left"')
+        float_markup=html[start:html.index('</div>',start)+6]
+        assert '<span>Компьютер</span>' in float_markup
+        assert 'Смартфоны' not in float_markup and 'Печать' not in float_markup
+        body=html.split('</style>',1)[1]
+        assert 'hero-float--right' not in body
     finally:
         public_site.app.dependency_overrides.clear()
 
