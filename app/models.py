@@ -553,6 +553,8 @@ class PortalAccount(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
     failed_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
     failures: Mapped[int] = mapped_column(Integer,default=0)
+    mail_started: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
+    mail_count: Mapped[int] = mapped_column(Integer,default=0)
 
 class PortalSession(Base):
     __tablename__='portal_sessions'

@@ -51,6 +51,8 @@ def new_session(db,account,request,response):
     _,old=current_portal(db,request)
     if old:db.delete(old)
     db.execute(delete(PortalSession).where(PortalSession.expires_at<=now()))
+    # Purge expired anonymous identities only; registered customer history stays.
+    db.execute(delete(PortalAccount).where(PortalAccount.email==None,PortalAccount.created_at<=now()-timedelta(days=DAYS),~select(PortalSession.account_id).where(PortalSession.account_id==PortalAccount.id).exists()))
     token=secrets.token_urlsafe(32)
     db.add(PortalSession(token_hash=sha(token),account_id=account.id,csrf=secrets.token_urlsafe(32),expires_at=now()+timedelta(days=DAYS)))
     db.commit()
@@ -122,7 +124,7 @@ def account_page(request:Request,db:Session=Depends(db_session)):
     body+='<section class="section"><h2>Активные ремонты</h2>'+('<div class="grid">'+order_cards(active)+'</div>' if active else '<p class="muted">Нет подтверждённых активных заявок.</p>')+'</section>'
     if finished:body+='<section class="section"><h2>Завершённые</h2><div class="grid">'+order_cards(finished)+'</div></section>'
     body+='<div class="card"><h3>Добавить ремонт</h3><p>Откройте ссылку или отсканируйте QR с новой квитанции и подтвердите телефон. Заявка появится здесь.</p><a class="button" href="/#track">Добавить по квитанции</a></div>'
-    if not account.email:body+='<p><a href="/account/login">Уже есть кабинет? Войти по почте</a></p>'
+    if not account.email:body+='<p><a href="/account/login">Уже есть кабинет? Войти по почте</a> · При входе в другой кабинет эти ремонты потребуется добавить по квитанции заново.</p>'
     return page(db,body,'Мои ремонты')
 
 @router.get('/account/login',response_class=HTMLResponse)
@@ -141,7 +143,8 @@ def login_post(request:Request,email:str=Form(...,max_length=254),password:str=F
         t=now();expired=or_(PortalAccount.failed_at==None,PortalAccount.failed_at<=t-timedelta(minutes=15))
         reserved=db.execute(update(PortalAccount).where(PortalAccount.id==account.id,or_(expired,PortalAccount.failures<8)).values(failed_at=case((expired,t),else_=PortalAccount.failed_at),failures=case((expired,1),else_=PortalAccount.failures+1))).rowcount
         if reserved!=1:db.rollback();return login_view(db,error,400)
-        if not verify(password,account.password_hash):db.commit();return login_view(db,error,400)
+        db.refresh(account)
+        if not account.password_hash or not verify(password,account.password_hash):db.commit();return login_view(db,error,400)
         account.failures=0;account.failed_at=None
         # Do not merge unverified identities or other orders by matching email/phone.
         return new_session(db,account,request,RedirectResponse('/account',303))
@@ -164,6 +167,7 @@ def registration_view(db,session,error='',status=200,confirm=False):
 def recovery_view(db,error='',status=200,confirm=False):
     body='<p>Укажите подтверждённую почту кабинета.</p>'+form('/account/recovery/confirm' if confirm else '/account/recovery',EMAIL+(CODE+PASSWORD if confirm else ''),'Установить новый пароль' if confirm else 'Получить код')
     if confirm:body+='<p><a href="/account/recovery">Отправить код повторно</a></p>'
+    if not mail_ready(mail_config(db)):body='<p>Восстановление по почте сейчас недоступно. Свяжитесь с сервисным центром.</p><p><a href="/account/login">Вернуться ко входу</a></p>'
     return page(db,panel('Восстановление доступа',body,error),'Восстановление доступа',status)
 
 def eligible_guest(db,request):
@@ -179,12 +183,16 @@ def issue_code(db,account,email,purpose,tasks):
     config=mail_config(db)
     if not mail_ready(config):return
     t=now();code=secrets.token_urlsafe(16)
+    expired=or_(PortalAccount.mail_started==None,PortalAccount.mail_started<=t-timedelta(hours=1))
+    quota=db.execute(update(PortalAccount).where(PortalAccount.id==account.id,or_(expired,PortalAccount.mail_count<3)).values(mail_started=case((expired,t),else_=PortalAccount.mail_started),mail_count=case((expired,1),else_=PortalAccount.mail_count+1))).rowcount
+    if quota!=1:db.rollback();return
     insert=pg_insert if db.bind.dialect.name=='postgresql' else sqlite_insert
     # At most one delivery per email/purpose in a minute, across workers.
     vals={'account_id':account.id,'token_hash':sha(code),'sent_at':t,'expires_at':t+timedelta(minutes=20)}
     sent=db.execute(insert(PortalChallenge).values(email=email,purpose=purpose,**vals).on_conflict_do_update(index_elements=['email','purpose'],set_=vals,where=PortalChallenge.sent_at<=t-timedelta(minutes=1))).rowcount
+    if not sent:db.rollback();return
     db.commit()
-    if sent:tasks.add_task(send_code,config,email,code)
+    tasks.add_task(send_code,config,email,code)
 
 def consume_code(db,account,email,purpose,code):
     if not TOKEN.fullmatch(code):return False

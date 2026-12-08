@@ -1,9 +1,10 @@
 """Public-only ASGI service: no employee APIs or sessions."""
 from datetime import timedelta
+from pathlib import Path
 from html import escape
 import re, secrets, threading, time
 from fastapi import FastAPI, Depends, Form, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, Response, FileResponse
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy import select, update, or_, case
 from sqlalchemy.orm import Session
@@ -13,6 +14,7 @@ from .domain import equipment_catalog, order_number
 from .website_config import website_settings, normalize_tracking_phone, site_origin, TOKEN
 from .public_origin import normalize_origin
 from .portal_accounts import router as portal_router, remember_order, saved_order
+from .site_design import HERO_ART, EXTRA_CSS, category_icon
 
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(portal_router)
@@ -32,14 +34,14 @@ def contact(o):
 PALETTES={'teal':('#173d32','#166348','#e2f1e8'),'green':('#213e29','#26683b','#e7f1e7'),'blue':('#183b56','#245d88','#e7f1fb'),'indigo':('#292e58','#494d96','#ececff'),'violet':('#382b50','#64488b','#f1ebf7'),'grape':('#412b50','#795095','#f1ebf7'),'orange':('#512e1d','#9b4b17','#fff0e2'),'red':('#52252b','#9e343b','#f9e5e6'),'gray':('#29373d','#465860','#edf0f2')}
 def theme_css(o):
     dark,accent,pale=PALETTES.get(o.accent,PALETTES['teal'])
-    return STYLE.replace('#173d32',dark).replace('#166348',accent).replace('#e2f1e8',pale)
+    return (STYLE+EXTRA_CSS).replace('#173d32',dark).replace('#166348',accent).replace('#e2f1e8',pale)
 
 def shell(o,body,title,tracking=False):
     logo='<img src="/logo" alt="">' if o.brand_icon else ''
     links='<a href="/#services">Услуги</a><a href="/#contacts">Контакты</a>'
     if tracking:links+='<a href="/#track">Проверить ремонт</a><a class="account-nav" href="/account">Мои ремонты</a>'
     legal=' · '.join(e(v) for v in (o.name,'ИНН '+o.inn if o.inn else '', 'ОГРН '+o.ogrn if o.ogrn else '') if v)
-    return f'<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)} — {e(name(o))}</title><style>{theme_css(o)}</style></head><body><header><nav><a class="brand" href="/">{logo}{e(name(o))}</a><div class="links">{links}</div></nav></header><main class="wrap">{body}</main><footer><div class="wrap">{legal}{contact(o)}</div></footer></body></html>'
+    return f'<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)} — {e(name(o))}</title><style>{theme_css(o)}</style><script src="/assets/customer-site.js" defer></script></head><body><header><nav><a class="brand" href="/">{logo}{e(name(o))}</a><div class="links">{links}</div></nav></header><main class="wrap">{body}</main><footer><div class="wrap">{legal}{contact(o)}</div></footer></body></html>'
 def tracking_form(token='',error=''):
     message=f'<div class="error" role="alert">{e(error)}</div>' if error else ''
     code='' if token else '<label for="code">Код с квитанции</label><input id="code" name="code" required maxlength="22" autocomplete="off" spellcheck="false">'
@@ -63,12 +65,16 @@ async def headers(request,call_next):
         elif not 0<=size<=4096:res=Response(status_code=413)
         else:res=await call_next(request)
     else:res=await call_next(request)
-    res.headers.update({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",'X-Robots-Tag':'noindex, nofollow' if request.url.path!='/' else 'index, follow'})
+    res.headers.update({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",'X-Robots-Tag':'noindex, nofollow' if request.url.path!='/' else 'index, follow'})
     return res
 @app.exception_handler(RequestValidationError)
 async def invalid_form(request,exc):
     # Do not echo submitted phone numbers or validation payloads.
     return HTMLResponse('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Проверьте данные</title><p>Проверьте данные и повторите попытку.</p><a href="/">На сайт</a></html>',status_code=400)
+
+@app.get('/assets/customer-site.js',include_in_schema=False)
+def site_script():
+    return FileResponse(Path(__file__).parent/'static'/'customer-site.js',media_type='text/javascript')
 
 @app.get('/healthz')
 def health(db:Session=Depends(db_session)):
@@ -83,27 +89,28 @@ def logo(db:Session=Depends(db_session)):
 def home(db:Session=Depends(db_session)):
     o=organization(db);cfg=website_settings(db)
     categories={r['key']:r['label'] for r in equipment_catalog(db) if r['active']}
-    visible=[categories[k] for k in cfg.categories if k in categories]
+    visible=[(k,categories[k]) for k in cfg.categories if k in categories]
     prices=list(db.scalars(select(PriceItem).where(PriceItem.active==True,PriceItem.id.in_(cfg.price_ids)).order_by(PriceItem.category,PriceItem.title,PriceItem.id)))
     tracking=cfg.tracking and bool(site_origin())
     intro=f'<p>{e(cfg.description)}</p>' if cfg.description else ''
-    calls=('<a class="button" href="#track">Проверить ремонт</a>' if tracking else '<a class="button" href="#contacts">Контакты</a>')
+    calls='<a class="button" href="#track">Проверить ремонт</a><a class="secondary-action" href="#services">Услуги и цены</a>' if tracking else '<a class="button" href="#services">Услуги и цены</a><a class="secondary-action" href="#contacts">Контакты</a>'
     info=contact(o)+(f'<p class="contact">{e(cfg.hours)}</p>' if cfg.hours else '')
-    body=f'<section class="hero"><div><div class="eyebrow">Сервисный центр</div><h1>{e(cfg.headline or name(o))}</h1>{intro}{calls}</div><div class="info"><h3>Как связаться</h3>{info}</div></section><section id="services" class="section"><h2>Услуги</h2>'
-    if visible:body+='<div class="grid">'+''.join(f'<div class="card"><h3>{e(v)}</h3></div>' for v in visible)+'</div>'
+    body=f'<section class="hero"><div><div class="eyebrow">Сервисный центр · {e(name(o))}</div><h1>{e(cfg.headline or "Ремонт и обслуживание техники")}</h1>{intro}<div class="hero-actions">{calls}</div></div><div>{HERO_ART}</div></section><section id="services" class="section"><p class="section-kicker">Что мы обслуживаем</p><h2>Услуги сервисного центра</h2>'
+    if visible:body+='<div class="grid">'+''.join(f'<div class="card service-card"><span class="service-icon">{category_icon(k)}</span><h3>{e(v)}</h3></div>' for k,v in visible)+'</div>'
     if prices:
         groups={}
         for p in prices:
             if p.category in categories:groups.setdefault(p.category,[]).append(p)
         if groups:
-            body+='<div class="section"><h2>Прайс-лист</h2><div class="grid">'
+            body+='<div class="section"><p class="section-kicker">Стоимость</p><h2>Прайс-лист</h2><div class="price-search" data-price-search hidden><label for="price-search">Найти услугу или модель</label><input type="search" id="price-search" placeholder="Название, модель техники"><p class="muted" role="status" aria-live="polite"></p></div><div class="price-groups">'
             for key,items in groups.items():
-                body+=f'<section class="card"><h3>{e(categories[key])}</h3>'+''.join(f'<div class="price"><div><strong>{e(p.title)}</strong><div class="muted">{e(p.model)}</div></div><b>{money(p.price)}</b></div>' for p in items)+'</section>'
+                body+=f'<section class="card price-group" data-price-group><h3>{e(categories[key])}</h3>'+''.join(f'<div class="price" data-price-row><div><strong>{e(p.title)}</strong><div class="muted">{e(p.model)}</div></div><b>{money(p.price)}</b></div>' for p in items)+'</section>'
             body+='</div></div>'
     if not visible and not prices:body+='<p>Уточнить возможность ремонта и стоимость можно в сервисном центре.</p>'
     body+='</section>'
-    if tracking:body+='<section id="track" class="section"><h2>Проверка ремонта</h2><div class="card">'+tracking_form()+'</div></section>'
-    body+='<section id="contacts" class="section"><h2>Контакты</h2><div class="card">'+info+'</div></section>'
+    body+='<section class="section"><p class="section-kicker">Порядок работы</p><h2>От приёмки до выдачи</h2><div class="process">'+''.join(f'<div class="step"><span class="step-number">0{i}</span><strong>{title}</strong><span class="muted">{detail}</span></div>' for i,(title,detail) in enumerate((('Приёмка','Оформляем заявку и выдаём квитанцию.'),('Диагностика','Определяем неисправность.'),('Согласование и ремонт','Согласовываем работы с заказчиком.'),('Выдача','Сообщаем о готовности техники.')),1))+'</div></section>'
+    if tracking:body+='<section id="track" class="section tracking-section"><div><p class="section-kicker">Для клиентов</p><h2>Узнайте, что с ремонтом</h2><p class="muted">Код находится на квитанции. После первой проверки можно сохранить ремонт на этом устройстве и возвращаться в личный кабинет.</p><a href="/account">Мои ремонты</a></div><div class="card">'+tracking_form()+'</div></section>'
+    body+='<section id="contacts" class="section"><p class="section-kicker">Свяжитесь с нами</p><h2>Контакты</h2><div class="card contact-card">'+(info or '<p>Контактные данные не указаны.</p>')+'</div></section>'
     return HTMLResponse(shell(o,body,'Ремонт и обслуживание',tracking))
 _lock=threading.Lock()
 _buckets={}
