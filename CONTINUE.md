@@ -200,3 +200,6 @@ Work is on branch `feature/customer-site-redesign`; `main` is untouched.
 - Added phone-or-email sign-in for registered customers. The phone alias comes only from a receipt-verified order, is indexed but deliberately non-unique, and ambiguous shared numbers fall back to email. Registration/recovery still use email because no SMS provider is configured. Guest accounts retain repairs for 30 days until email registration converts them to persistent accounts.
 - Added migration 0039 for the optional customer phone alias, with tests for phone login, email compatibility, verified phone capture and shared-number ambiguity.
 - Added robots.txt and a one-page sitemap; account pages and receipt-token URLs are excluded from indexing. Tests also cover SEO metadata, default publication and exclusion rules; the all-prices query naturally includes newly active tariffs.
+
+- Added a short-lived, HttpOnly login-form CSRF cookie and matching hidden token. The token is checked before password lookup, refreshed on errors, and cleared after successful session creation. Login tests now obtain tokens from the rendered form, and cover the unauthenticated /account entry path.
+- Improved mobile fixed-contact-button spacing so the last content is not obscured by the sticky action; its bottom offset and footer respect the device safe area.

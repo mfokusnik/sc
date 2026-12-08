@@ -6,6 +6,12 @@ from app.website_config import normalize_tracking_phone
 from app.security import ph
 from test_workflows import ok,intake
 
+def portal_login(client,data):
+    page=client.get('/account/login')
+    csrf=re.search(r'name="csrf" value="([^"]+)"',page.text).group(1)
+    return client.post('/account/login',data={**data,'csrf':csrf})
+
+
 def test_phone_formats():
     for number in ('+7 (900) 123-45-67','79001234567','89001234567','9001234567'):
         assert normalize_tracking_phone(number)=='79001234567'
@@ -44,6 +50,8 @@ def test_public_site_defaults_to_full_active_catalog_and_supports_exclusions(env
         assert 'aria-labelledby="showcase-heading-' in html
         assert 'prefers-reduced-motion:reduce' in html
         assert 'property="og:type" content="website"' in html
+        assert 'mobile-contact-cta' in html
+        assert 'padding-bottom:84px' in html
         assert 'rel="canonical" href="https://customer.example.org"' in html
         script=public.get('/assets/customer-site.js')
         assert script.status_code==200 and 'IntersectionObserver' in script.text
@@ -281,7 +289,7 @@ def test_customer_can_log_in_with_verified_phone_or_email(env,monkeypatch):
                 password_hash=ph.hash('customer-password-123'),
             ))
         phone_client=TestClient(public_site.app,base_url='https://customer.example.org')
-        response=phone_client.post('/account/login',data={
+        response=portal_login(phone_client,{
             'login':'8 (900) 123-45-67',
             'password':'customer-password-123',
         })
@@ -290,7 +298,7 @@ def test_customer_can_log_in_with_verified_phone_or_email(env,monkeypatch):
         assert phone_client.get('/account').status_code==200
 
         email_client=TestClient(public_site.app,base_url='https://customer.example.org')
-        response=email_client.post('/account/login',data={
+        response=portal_login(email_client,{
             'email':'customer@example.com',
             'password':'customer-password-123',
         })
@@ -338,12 +346,12 @@ def test_shared_phone_requires_email_to_disambiguate_customer_accounts(env,monke
                 PortalAccount(email='second@example.com',phone='79001234567',password_hash=ph.hash('second-password-123')),
             ])
         public=TestClient(public_site.app,base_url='https://customer.example.org')
-        ambiguous=public.post('/account/login',data={
+        ambiguous=portal_login(public,{
             'login':'79001234567','password':'first-password-123',
         })
         assert ambiguous.status_code==400
         assert 'Не удалось войти' in ambiguous.text
-        by_email=public.post('/account/login',data={
+        by_email=portal_login(public,{
             'login':'first@example.com','password':'first-password-123',
         })
         assert by_email.status_code==200 and 'Мои ремонты' in by_email.text
@@ -373,13 +381,38 @@ def test_existing_email_account_backfills_phone_from_verified_repair(env,monkeyp
             session.add(account);session.flush()
             session.add(PortalGrant(account_id=account.id,order_id=oid,client_id=order.client_id,tracking_token=token))
         public=TestClient(public_site.app,base_url='https://customer.example.org')
-        response=public.post('/account/login',data={
+        response=portal_login(public,{
             'login':'legacy@example.com','password':'legacy-password-123',
         })
         assert response.status_code==200 and 'Мои ремонты' in response.text
         with factory() as session:
             account=session.query(PortalAccount).filter_by(email='legacy@example.com').first()
             assert account.phone=='79001234567'
+    finally:
+        public_site.app.dependency_overrides.clear()
+
+def test_customer_login_rejects_missing_csrf_token(env,monkeypatch):
+    make,factory=env
+    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
+    def dep():
+        with factory() as session:yield session
+    public_site.app.dependency_overrides[db.db_session]=dep
+    try:
+        with factory.begin() as session:
+            session.add(PortalAccount(email='csrf@example.com',password_hash=ph.hash('csrf-password-123')))
+        public=TestClient(public_site.app,base_url='https://customer.example.org')
+        response=public.post('/account/login',data={
+            'login':'csrf@example.com','password':'csrf-password-123','csrf':'A'*43,
+        })
+        assert response.status_code==403
+        assert 'Форма входа устарела' in response.text
+        account=public.get('/account')
+        assert account.status_code==200 and 'Мои ремонты' not in account.text
+        csrf=re.search(r'name="csrf" value="([^"]+)"',account.text).group(1)
+        response=public.post('/account/login',data={
+            'login':'csrf@example.com','password':'csrf-password-123','csrf':csrf,
+        })
+        assert response.status_code==200 and 'Мои ремонты' in response.text
     finally:
         public_site.app.dependency_overrides.clear()
 

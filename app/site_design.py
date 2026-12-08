@@ -433,4 +433,6 @@ LANDING_CSS=r"""
 .tracking-add-more-card .tracking-card-heading div>span{color:#728075}
 .tracking-add-more-card .form{margin:0}
 @media(max-width:760px){.tracking-returning{gap:10px}.tracking-add-more-card{padding:16px}}
+
+@media(max-width:760px){.site-home main.wrap{padding-bottom:84px}}
 """
