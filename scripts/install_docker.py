@@ -1,5 +1,6 @@
 """Install/update the managed Compose stack without deleting its data."""
 import json
+from datetime import datetime, timezone
 import subprocess
 from pathlib import Path
 if __package__:
@@ -51,16 +52,20 @@ def ensure_db_auth():
 
 def main():
     ensure_env()
+    started=datetime.now(timezone.utc).isoformat(timespec='seconds')
     try:
         run('up','-d','--wait','db')
         ensure_db_auth()
-        run('up','-d','--build','--wait','--remove-orphans')
+        # A restarting container can retain old credentials, image and health state.
+        # Recreate only web; the verified database container and volumes stay untouched.
+        print('SC: пересоздаём веб-контейнер с актуальной конфигурацией.',flush=True)
+        run('up','-d','--build','--wait','--remove-orphans','--no-deps','--force-recreate','web')
     except (subprocess.CalledProcessError,subprocess.TimeoutExpired,RuntimeError) as exc:
         if isinstance(exc,RuntimeError) and not isinstance(exc,subprocess.SubprocessError):
             print(str(exc),flush=True)
         print('SC не запустился. Диагностика контейнеров:',flush=True)
         subprocess.run(['docker','compose','ps','-a'],cwd=ROOT,check=False)
-        subprocess.run(['docker','compose','logs','--tail=120','web','db'],cwd=ROOT,check=False)
+        subprocess.run(['docker','compose','logs','--since',started,'--timestamps','--tail=120','web','db'],cwd=ROOT,check=False)
         raise SystemExit(getattr(exc,'returncode',1)) from None
     cfg=json.loads(run('config','--format','json',capture_output=True,text=True).stdout)
     ports=cfg.get('services',{}).get('web',{}).get('ports',[])
