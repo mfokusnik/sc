@@ -245,8 +245,10 @@ def test_returning_customer_home_opens_account_without_reentering_receipt(env,mo
         assert home.status_code==200
         assert 'Мой кабинет' in home.text
         assert 'Ваши сохранённые ремонты доступны в кабинете' in home.text
-        assert 'id="code"' not in home.text
-        assert 'id="phone"' not in home.text
+        add_more=home.text.index('<details class="tracking-add-more">')
+        add_more_end=home.text.index('</details>',add_more)
+        assert add_more < home.text.index('id="code"',add_more) < add_more_end
+        assert add_more < home.text.index('id="phone"',add_more) < add_more_end
         assert public.get('/account').status_code==200
     finally:
         public_site.app.dependency_overrides.clear()

@@ -334,7 +334,6 @@ LANDING_CSS=r"""
  .site-home *, .site-home *:before, .site-home *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
  .motion-ready [data-reveal]{opacity:1!important;transform:none!important}
 }
-""";
 
 
 /* The customer account and tracking pages share the public site's visual language. */
@@ -416,3 +415,4 @@ LANDING_CSS=r"""
 @media(prefers-reduced-motion:reduce){
  .site-portal *, .site-portal *:before, .site-portal *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
+"""

@@ -305,10 +305,15 @@ def home(request:Request,db:Session=Depends(db_session)):
     if tracking:
         if customer_session:
             tracking_action=(
+                '<div class="tracking-returning">'
                 '<div class="tracking-form-card tracking-account-card" data-reveal>'
                 '<div class="tracking-card-heading"><span class="tracking-card-icon">✓</span><div><strong>Вы уже с нами</strong><span>Ваши сохранённые ремонты доступны в кабинете</span></div></div>'
                 '<a class="button button-dark" href="/account">Открыть мой кабинет <span aria-hidden="true">↗</span></a>'
-                '<p class="tracking-login">Новый ремонт можно добавить по QR-коду или коду с квитанции.</p></div>'
+                '<p class="tracking-login">Новый ремонт можно добавить по QR-коду или по коду с квитанции.</p></div>'
+                '<details class="tracking-add-more"><summary>Добавить ещё один ремонт по квитанции</summary>'
+                '<div class="tracking-form-card tracking-add-more-card"><div class="tracking-card-heading"><span class="tracking-card-icon">＋</span><div><strong>Новая квитанция</strong><span>Код и телефон из нового обращения</span></div></div>'
+                +tracking_form()+
+                '</div></details></div>'
             )
         else:
             tracking_action=(
