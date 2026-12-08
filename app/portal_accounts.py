@@ -136,7 +136,7 @@ def account_page(request:Request,section:Literal['active','completed']='active',
         if more:body+=f'<a href="/account?section={section}&amp;page_no={page_no+1}">Далее →</a>'
         body+='</div>'
     body+='</section>'
-    body+='<div class="card"><h3>Добавить ремонт</h3><p>Откройте ссылку или отсканируйте QR с новой квитанции и подтвердите телефон. Заявка появится здесь.</p><a class="button" href="/#track">Добавить по квитанции</a></div>'
+    body+='<div class="card"><h3>Добавить ремонт</h3><p>Откройте ссылку или отсканируйте QR с новой квитанции и подтвердите телефон. Заявка появится здесь.</p><a class="button" href="/?add=1#track">Добавить по квитанции</a></div>'
     if not account.email:body+='<p><a href="/account/login">Уже есть кабинет? Войти по почте</a> · При входе можно перенести сохранённые здесь ремонты в свой кабинет.</p>'
     return page(db,body,'Мои ремонты')
 

@@ -174,6 +174,8 @@ def home(request:Request,db:Session=Depends(db_session)):
     prices=public_prices(db,cfg,visible_keys)
     tracking=cfg.tracking and bool(site_origin())
     customer_session=bool(tracking and current_portal(db,request)[0])
+    add_repair_requested=request.query_params.get('add')=='1'
+    details_open=' open' if add_repair_requested else ''
     headline=cfg.headline or 'Ремонт техники с понятными условиями'
     headline_html=('Ремонт техники <span>с понятными условиями.</span>'
                    if headline=='Ремонт техники с понятными условиями' else e(headline))
@@ -310,7 +312,7 @@ def home(request:Request,db:Session=Depends(db_session)):
                 '<div class="tracking-card-heading"><span class="tracking-card-icon">✓</span><div><strong>Вы уже с нами</strong><span>Ваши сохранённые ремонты доступны в кабинете</span></div></div>'
                 '<a class="button button-dark" href="/account">Открыть мой кабинет <span aria-hidden="true">↗</span></a>'
                 '<p class="tracking-login">Новый ремонт можно добавить по QR-коду или по коду с квитанции.</p></div>'
-                '<details class="tracking-add-more"><summary>Добавить ещё один ремонт по квитанции</summary>'
+                f'<details class="tracking-add-more"{details_open}><summary>Добавить ещё один ремонт по квитанции</summary>'
                 '<div class="tracking-form-card tracking-add-more-card"><div class="tracking-card-heading"><span class="tracking-card-icon">＋</span><div><strong>Новая квитанция</strong><span>Код и телефон из нового обращения</span></div></div>'
                 +tracking_form()+
                 '</div></details></div>'

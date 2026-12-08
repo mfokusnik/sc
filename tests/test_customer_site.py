@@ -250,6 +250,8 @@ def test_returning_customer_home_opens_account_without_reentering_receipt(env,mo
         assert add_more < home.text.index('id="code"',add_more) < add_more_end
         assert add_more < home.text.index('id="phone"',add_more) < add_more_end
         assert public.get('/account').status_code==200
+        add_page=public.get('/?add=1')
+        assert '<details class="tracking-add-more" open>' in add_page.text
     finally:
         public_site.app.dependency_overrides.clear()
 
