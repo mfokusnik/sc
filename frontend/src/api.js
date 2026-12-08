@@ -1,4 +1,4 @@
-export class ApiError extends Error {constructor(status,message){super(message);this.status=status}}
+export class ApiError extends Error {constructor(status,message,requestId=''){super(message);this.status=status;this.requestId=requestId}}
 let csrf='';
 export function setCsrf(value){csrf=value||''}
 export async function api(path,method='GET',data,signal){
@@ -10,7 +10,7 @@ export async function api(path,method='GET',data,signal){
  let response;try{response=await fetch('/api'+path,{method,headers,body,signal,credentials:'same-origin'})}catch(e){if(e.name==='AbortError')throw e;throw new ApiError(0,'Нет связи с сервисом. Повторите попытку.')} 
  if(response.status===204)return null;
  let payload;try{payload=await response.json()}catch(e){if(e.name==='AbortError')throw e;if(e.name==='TimeoutError')throw new ApiError(0,'Сервер не ответил вовремя. Повторите попытку.');if(response.ok)throw new ApiError(502,'Сервер вернул некорректный ответ. Повторите загрузку.');payload={detail:'Некорректный ответ сервера (HTTP '+response.status+')'}}
- if(!response.ok){const d=payload?.detail;throw new ApiError(response.status,typeof d==='string'?d:Array.isArray(d)?'Проверьте заполнение полей':'Не удалось выполнить действие')}
+ if(!response.ok){const d=payload?.detail;throw new ApiError(response.status,typeof d==='string'?d:Array.isArray(d)?'Проверьте заполнение полей':'Не удалось выполнить действие',response.headers.get('X-Request-ID')||'')}
  return payload;
 }
 export const rub=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format((n??0)/100);

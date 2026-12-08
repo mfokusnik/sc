@@ -77,12 +77,14 @@ function FirstSetup({brand,seed:serverSeed,onLogin,refresh}){
  if(!zoneChoices.some(([v])=>v===timezone))zoneChoices.unshift([timezone,timezone]);
  const [restore,R]=useState(false),[completed,CS]=useState(null),[file,F]=useState(null),[uploaded,U]=useState(null);
  const inspect=useAction(),seed=file?uploaded:serverSeed;
- const chooseFile=v=>{F(v);U(null);R(false);CS(null);if(v){const fd=new FormData();fd.append('file',v);inspect.run(()=>api('/setup/seed/inspect','POST',fd),r=>{U(r);R(true)})}};
+ const [fileError,FE]=useState(''),[submitError,SE]=useState('');
+ const explain=err=>err.message+(err.requestId?' · Код ошибки: '+err.requestId:'');
+ const chooseFile=v=>{F(v);U(null);R(false);CS(null);FE('');SE('');if(v){const fd=new FormData();fd.append('file',v);inspect.run(async()=>{try{return await api('/setup/seed/inspect','POST',fd)}catch(err){FE(explain(err));throw err}},r=>{U(r);R(!!r.available)})}};
  const [login,L]=useState(''),[password,P]=useState(''),[confirm,C]=useState(''),[error,E]=useState('');
  const {busy,run}=useAction();
- const submit=e=>{e.preventDefault();E('');if(password!==confirm){E('Пароли не совпадают');return}
+ const submit=e=>{e.preventDefault();E('');SE('');if(inspect.busy||busy)return;if(password!==confirm){E('Пароли не совпадают');return}
   const config={login,password,restore:restore&&!!seed?.available,seed_token:restore?seed?.token:null,completed_status:completed||'ready',timezone,wage_trigger:wageTrigger,wage_default_percent:wagePercent===''?null:Number(wagePercent)};
-  run(async()=>{try{if(config.restore&&file){const fd=new FormData();fd.append('file',file);fd.append('config',JSON.stringify(config));return await api('/setup/seed/restore','POST',fd)}return await api('/setup','POST',config)}catch(err){if(err.status===409)await refresh();throw err}},onLogin)};
+  run(async()=>{try{if(config.restore&&file){const fd=new FormData();fd.append('file',file);fd.append('config',JSON.stringify(config));return await api('/setup/seed/restore','POST',fd)}return await api('/setup','POST',config)}catch(err){SE(explain(err));if(err.status===409)await refresh();throw err}},onLogin)};
  return <Center className="login-page" mih="100dvh" p="md"><Paper className="login-paper" withBorder p={{base:'lg',sm:'xl'}} w="100%" maw={460}><form onSubmit={submit}><Stack gap="md">
  <Group wrap="nowrap"><Brand brand={brand}/><Title order={2} size="h3">Первичная настройка</Title></Group>
  <Text size="sm" c="dimmed">Создайте учётную запись администратора.</Text>
@@ -91,10 +93,11 @@ function FirstSetup({brand,seed:serverSeed,onLogin,refresh}){
  <PasswordInput label="Повторите пароль" aria-label="Повторите пароль" autoComplete="new-password" required value={confirm} error={error||undefined} onChange={e=>{C(e.currentTarget.value);E('')}}/>
  <Select label="Часовой пояс сервисного центра" description="Предложен часовой пояс устройства. Проверьте, что он соответствует месту работы." data={zoneChoices.map(([value,label])=>({value,label}))} searchable allowDeselect={false} value={timezone} onChange={TZ}/><Paper withBorder p="sm"><Stack gap="xs"><Text fw={600} size="sm">Начисления мастерам</Text><NumberInput label="Общий процент за работы, %" placeholder="Не задан" description="Если процент ещё не согласован, оставьте поле пустым. Индивидуальные ставки можно настроить позже." value={wagePercent} onChange={WP} min={0} max={100} allowDecimal={false} clampBehavior="strict"/><Select label="Начислять" value={wageTrigger} onChange={WT} allowDeselect={false} data={[{value:"paid",label:"После оплаты"},{value:"paid_issued",label:"После оплаты и выдачи"},{value:"completed",label:"После завершения работ"}]}/></Stack></Paper><Text size="xs" c="dimmed">Стартовый прайс и подсказки будут доступны даже без импорта истории. Цены — исходные ориентиры, их можно изменить в прайсе.</Text><FileInput label="Готовая база из Excel" description={serverSeed?.available?'На сервере найдена база. При необходимости можно выбрать другую книгу.':'Выберите готовую книгу восстановления или начните с чистой базы.'} placeholder="Выбрать .xlsx" accept=".xlsx" clearable value={file} onChange={chooseFile} disabled={busy||inspect.busy}/>
  {inspect.busy&&<Text size="sm" c="dimmed">Проверяем структуру книги…</Text>}
- {file&&!uploaded&&!inspect.busy&&<Alert color="orange">Файл не прошёл проверку. Выберите другой или очистите поле.</Alert>}
+ {fileError&&<Alert color="orange" title="Не удалось проверить книгу">{fileError}<Text size="sm" mt="xs">Файл не будет импортирован. Можно создать администратора с чистой базой.</Text><Button type="button" size="xs" variant="light" mt="xs" disabled={busy||inspect.busy} onClick={()=>chooseFile(null)}>Убрать файл</Button></Alert>}
  {seed?.available&&<Paper withBorder p="sm"><Stack gap="xs"><Checkbox label="Восстановить старую базу" checked={restore} disabled={busy||inspect.busy} onChange={e=>R(e.currentTarget.checked)}/><Text size="sm" c="dimmed">{seed.repairs} ремонтов · {seed.refills} заправок · {seed.clients} клиентских записей · {seed.staff} сотрудников</Text>{restore&&<><Select label={'Статус «Выполнен» ('+seed.completed+')'} data={[{value:'ready',label:'Готово к выдаче'},{value:'issued',label:'Выдано'}]} placeholder="Выберите статус" value={completed} onChange={CS} allowDeselect={false}/><Text size="xs" c="dimmed">Сотрудники без доступа. Исторические оплаты без даты и зарплаты не начисляются. Спорные клиенты сохраняются отдельно.</Text></>}</Stack></Paper>}
  {seed&&!seed.available&&<Alert color="orange">{seed.error}. Можно начать с чистой базы или исправить файл на сервере.</Alert>}
- <Button size="md" type="submit" loading={busy} disabled={inspect.busy||!!(file&&!uploaded)||!!(restore&&seed?.available&&!completed)}>{restore&&seed?.available?'Создать администратора и восстановить':'Создать администратора'}</Button>
+ {submitError&&<Alert color="red" title="Не удалось завершить настройку">{submitError}</Alert>}
+ <Button size="md" type="submit" loading={busy} disabled={inspect.busy||!!(restore&&seed?.available&&!completed)}>{restore&&seed?.available?'Создать администратора и восстановить':'Создать администратора'}</Button>
  </Stack></form></Paper></Center>
 }
 function Login({onLogin,brand}){

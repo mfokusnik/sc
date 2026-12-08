@@ -185,3 +185,29 @@ def test_historical_starter_prices_and_exact_refill_aliases(env):
         row.price=68000
         assert seed_prices(db)==0
     assert next(p for p in admin.get('/api/prices',params={'category':'cartridge','q':'CE285A'}).json() if p['model_match'])['price']==68000
+
+
+def test_first_setup_through_rewritten_codespaces_proxy_and_diagnostics(env,tmp_path,monkeypatch,caplog):
+    from app import initial_seed
+    monkeypatch.setattr(initial_seed,'ROOT',tmp_path)
+    monkeypatch.setenv('CODESPACE_NAME','sc-demo')
+    monkeypatch.setenv('APP_PORT','9232')
+    _,factory=env
+    with factory.begin() as db:
+        db.execute(delete(LoginSession));db.execute(delete(User));db.add(SetupState(id=1))
+    c=TestClient(app,base_url='http://localhost:9232')
+    headers={'Origin':'https://localhost:9232','Sec-Fetch-Site':'same-origin'}
+    payload={'login':'owner','password':'test-secret-not-for-logs'}
+    with caplog.at_level('INFO',logger='uvicorn.error'):
+        denied=c.post('/api/setup',json=payload,headers={**headers,'Sec-Fetch-Site':'cross-site'})
+        assert denied.status_code==403
+        invalid=c.post('/api/setup/seed/inspect',files={'file':('private-name.xlsx',b'not-a-workbook')},headers=headers)
+        assert invalid.status_code==422,invalid.text
+        assert invalid.headers['X-Request-ID'] in caplog.text
+        valid=c.post('/api/setup',json=payload,headers=headers)
+        assert valid.status_code==201,valid.text
+        assert valid.headers['X-Request-ID'] in caplog.text
+    assert 'seed_rejected' in caplog.text and 'stage=completed' in caplog.text
+    assert 'test-secret-not-for-logs' not in caplog.text
+    assert 'private-name.xlsx' not in caplog.text
+    assert c.get('/api/setup/status').json()=={'required':False}

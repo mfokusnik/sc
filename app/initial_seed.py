@@ -16,6 +16,7 @@ from .domain import CATEGORIES, event, org
 from .legacy_import import cell_text, digest, money, norm
 from .legacy_sd import DEFAULT, date_value, phone_values
 from .models import Client, LegacyImport, Order, OrderLine, User
+from .diagnostics import log_event
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = 'service-desk-recovered'
@@ -72,6 +73,7 @@ def read_rows(book, name):
 
 
 def read_seed(raw=None):
+    stage='read'
     try:
         if raw is None:
             path = seed_path()
@@ -81,15 +83,21 @@ def read_seed(raw=None):
                 raw = f.read(MAX_BYTES + 1)
         if not raw or len(raw) > MAX_BYTES:
             raise ValueError('size')
+        stage='zip'
         with ZipFile(BytesIO(raw)) as archive:
             info = archive.infolist()
             if len(info) > 1000 or sum(i.file_size for i in info) > 80*1024*1024 or any(i.flag_bits & 1 for i in info):
                 raise ValueError('archive size')
+        stage='open_workbook'
         book = load_workbook(BytesIO(raw), read_only=True, data_only=False, keep_links=False)
         try:
-            data = {name: read_rows(book, name) for name in HEADERS}
+            data={}
+            for index,name in enumerate(HEADERS):
+                stage='sheet_'+str(index+1)
+                data[name]=read_rows(book,name)
         finally:
             book.close()
+        stage='references'
         client_ids = [r[0] for r in data['Клиенты'] + data['Клиенты_заправок']]
         if len(set(client_ids)) != len(client_ids):
             raise ValueError('duplicate client IDs')
@@ -104,11 +112,15 @@ def read_seed(raw=None):
             if r[0] != 'refill:' + r[1] or (r[2] and r[2] not in cids) or r[8] not in ('received','repair','ready','issued') or r[9] not in ('paid','unpaid'):
                 raise ValueError('unknown refill link or status')
         return data, sha256(raw).hexdigest()
-    except HTTPException:
+    except HTTPException as exc:
+        log_event('seed_rejected',stage=stage,status=exc.status_code)
         raise
-    except Exception:
-        # Do not disclose spreadsheet contents or personal data to anonymous setup clients.
-        raise HTTPException(422, 'Начальная база повреждена или имеет неподдерживаемую структуру') from None
+    except Exception as exc:
+        reasons={'missing sheet':'Отсутствует обязательный лист','too many rows':'Слишком много строк','unexpected columns':'Лишние столбцы','invalid cells':'Недопустимая формула или ячейка','invalid columns':'Недопустимое значение или лишний столбец','unexpected header':'Не совпадают заголовки столбцов','empty sheet':'Обязательный лист пуст','missing or duplicate IDs':'Пропущенные или повторяющиеся ID','duplicate client IDs':'Повторяющиеся ID клиентов','unknown repair link':'Неизвестная связь ремонта или статус','unknown staff link':'Неизвестная связь с сотрудником','unknown refill link or status':'Неизвестная связь заправки или статус','size':'Недопустимый размер книги','archive size':'Недопустимый размер или структура архива'}
+        key=str(exc) if type(exc) is ValueError and str(exc) in reasons else None
+        log_event('seed_rejected',stage=stage,reason=key or type(exc).__name__)
+        sheet=' ('+list(HEADERS)[int(stage[6:])-1]+')' if stage.startswith('sheet_') else ''
+        raise HTTPException(422, 'Начальная база: '+reasons.get(key,'повреждённая или неподдерживаемая книга')+sheet) from None
 
 
 def describe_seed(raw=None):

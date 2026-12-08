@@ -13,6 +13,7 @@ from .security import ph, COOKIE, new_session
 from .domain import event
 from .presentation import user_dict
 from .initial_seed import describe_seed, restore_seed, MAX_BYTES
+from .diagnostics import log_event
 from typing import Literal
 
 router=APIRouter(prefix='/api/setup')
@@ -79,8 +80,10 @@ def setup_status(db:Session=Depends(db_session)):
     return {'required':True, **({'seed':seed} if seed is not None else {})}
 
 def finish_setup(body, response, db, raw=None):
+    log_event('setup_stage',stage='create_admin',restore=body.restore)
     u=create_initial_admin(db,body)
     from .starter_prices import seed_prices
+    log_event('setup_stage',stage='starter_prices')
     seed_prices(db)
     from .domain import org
     settings_row=org(db)
@@ -88,9 +91,13 @@ def finish_setup(body, response, db, raw=None):
     settings_row.wage_trigger=body.wage_trigger
     settings_row.wage_default_percent=body.wage_default_percent
     settings_row.wage_refill_fixed=5000
+    if body.restore:log_event('setup_stage',stage='restore_workbook')
     restored=restore_seed(db,u,body.seed_token,body.completed_status,raw) if body.restore else None
+    log_event('setup_stage',stage='create_session')
     token,session=new_session(db,u,settings.session_hours)
+    log_event('setup_stage',stage='commit')
     db.commit()
+    log_event('setup_stage',stage='completed')
     response.set_cookie(COOKIE,token,httponly=True,secure=settings.cookie_secure,samesite='strict',max_age=settings.session_hours*3600,path='/')
     return {'user':user_dict(u),'csrf':session.csrf,**({'restored':restored} if restored is not None else {})}
 
@@ -105,10 +112,13 @@ def uploaded_seed(db, file):
         raise HTTPException(409,'Первичная настройка уже завершена')
     try:
         if not (file.filename or '').lower().endswith('.xlsx'):
+            log_event('seed_rejected',reason='extension')
             raise HTTPException(422,'Выберите готовую книгу .xlsx')
         raw=file.file.read(MAX_BYTES+1)
         if not raw or len(raw)>MAX_BYTES:
+            log_event('seed_rejected',reason='size',bytes=len(raw))
             raise HTTPException(413,'Файл должен быть не больше 10 МБ')
+        log_event('seed_upload',bytes=len(raw))
         return raw
     finally:
         file.file.close()

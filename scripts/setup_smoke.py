@@ -26,6 +26,11 @@ def main():
                 page.get_by_role('option',name='Выдано',exact=True).click()
                 page.get_by_role('button',name='Создать администратора и восстановить').click()
             else:
+                # A rejected optional workbook must not prevent clean setup.
+                page.locator('input[type=file]').set_input_files({'name':'broken.xlsx','mimeType':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','buffer':b'not a workbook'})
+                expect(page.get_by_text('Не удалось проверить книгу',exact=True)).to_be_visible()
+                expect(page.get_by_text('Код ошибки:',exact=False).first).to_be_visible()
+                expect(page.get_by_role('button',name='Создать администратора',exact=True)).to_be_enabled()
                 page.get_by_role('button',name='Создать администратора',exact=True).click()
             expect(page.get_by_role('heading',name='Обзор работы')).to_be_visible(timeout=120000)
             me=ctx.request.get(origin+'/api/me').json()

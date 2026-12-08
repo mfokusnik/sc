@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 from PIL import Image, UnidentifiedImageError
 from . import schemas as s
 from .config import settings
-from .public_origin import origin_allowed, public_origin, configured_origin, normalize_origin
+from .public_origin import origin_allowed, public_origin, configured_origin, normalize_origin, request_origin
+from .diagnostics import install_diagnostics
 from . import order_payments as payments
 from .db import db_session, customer_db_session, SessionLocal
 from .models import *
@@ -140,14 +141,15 @@ async def security_headers(request, call_next):
     customer_path=request.url.path=='/customer' or request.url.path.startswith('/customer/')
     if not customer_path and request.method not in ('GET','HEAD','OPTIONS'):
         origin=request.headers.get('origin')
-        base=public_origin(request)
+        # Use the actual inbound base for the Codespaces localhost rewrite.
+        base=str(request.base_url) if configured_origin() else request_origin(request)
         site=request.headers.get('sec-fetch-site')
         if not origin_allowed(origin,base,site):
             # Log only normalized origins and an enumerated Fetch Metadata value;
             # never log cookies, CSRF tokens, payloads or query strings.
             logging.getLogger('uvicorn.error').warning(
-                'SC origin rejected: method=%s origin=%s base=%s configured=%s fetch_site=%s',
-                request.method, normalize_origin(origin) or ('absent' if origin is None else 'invalid'),
+                'SC origin rejected: request_id=%s method=%s origin=%s base=%s configured=%s fetch_site=%s',
+                request.state.request_id, request.method, normalize_origin(origin) or ('absent' if origin is None else 'invalid'),
                 normalize_origin(base) or 'invalid', configured_origin() or 'unset',
                 site if site in ('same-origin','same-site','cross-site','none') else 'absent-or-unknown')
             return JSONResponse({'detail':'Недопустимый источник запроса'},403)
@@ -170,6 +172,8 @@ async def security_headers(request, call_next):
 @app.exception_handler(StaleDataError)
 @app.exception_handler(IntegrityError)
 async def conflict(request,exc): return JSONResponse({'detail':'Конфликт данных. Обновите страницу и повторите действие.'},409)
+
+install_diagnostics(app)
 
 @app.get('/',include_in_schema=False)
 def index():
