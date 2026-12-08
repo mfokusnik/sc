@@ -39,6 +39,8 @@ def test_public_site_defaults_to_full_active_catalog_and_supports_exclusions(env
         for section in ('id="devices"','id="prices"','id="process"','id="contacts"'):
             assert section in html
         assert 'data-showcase' in html and 'data-price-search' in html
+        assert 'aria-label="Категории техники"' in html
+        assert 'aria-labelledby="showcase-heading-' in html
         assert 'prefers-reduced-motion:reduce' in html
         assert 'позиций в опубликованном прайсе' in html and 'Ориентир' in html
         assert 'DEFAULT_PUBLIC_MARKER' in html

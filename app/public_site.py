@@ -148,13 +148,13 @@ def showcase_section(visible):
     panels=[]
     for i,(key,title,description,keys) in enumerate(groups,1):
         panels.append(
-            f'<article class="showcase-panel" id="showcase-panel-{e(key)}" data-showcase-panel="{e(key)}" aria-labelledby="showcase-tab-{e(key)}">'
+            f'<article class="showcase-panel" id="showcase-panel-{e(key)}" data-showcase-panel="{e(key)}" aria-labelledby="showcase-heading-{e(key)}">'
             f'<div class="showcase-copy"><p class="showcase-overline">НАПРАВЛЕНИЯ РЕМОНТА · {i:02d}</p>'
-            f'<h3>{e(title)}</h3><p>{e(description)}</p>{category_tags(keys,labels)}'
+            f'<h3 id="showcase-heading-{e(key)}">{e(title)}</h3><p>{e(description)}</p>{category_tags(keys,labels)}'
             f'<a class="text-link" href="#prices">Перейти к прайсу <span aria-hidden="true">↗</span></a></div>'
             f'{showcase_visual(keys,labels)}</article>'
         )
-    return '<div class="showcase" data-showcase><div class="showcase-tabs" data-showcase-tabs hidden>'+tabs+'</div><div class="showcase-panels">'+''.join(panels)+'</div></div>'
+    return '<div class="showcase" data-showcase><div class="showcase-tabs" data-showcase-tabs role="group" aria-label="Категории техники" hidden>'+tabs+'</div><div class="showcase-panels">'+''.join(panels)+'</div></div>'
 
 def price_row(p):
     model=(p.model or '').strip()
