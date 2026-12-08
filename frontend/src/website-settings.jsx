@@ -1,20 +1,170 @@
-import React,{useEffect,useState} from 'react';
-import {Alert,Button,Group,MultiSelect,Paper,Stack,Switch,Text,Textarea,TextInput} from '@mantine/core';
+import React,{useEffect,useMemo,useState} from 'react';
+import {Alert,Badge,Button,Divider,Group,MultiSelect,Paper,SegmentedControl,Stack,Switch,Text,Textarea,TextInput} from '@mantine/core';
 import {Heading,Load,useAction,useData,notify} from './shared.jsx';
 import {api,rub} from './api.js';
 
+const DEFAULT_HEADLINE='Ремонт техники с понятными условиями';
+const DEFAULT_DESCRIPTION='Диагностируем компьютеры, ноутбуки, смартфоны, принтеры и другую технику. Объясняем, что требует ремонта, согласуем стоимость и только после этого приступаем к работе.';
+
+function normalize(data,settings=data.settings){
+ const activePriceIds=new Set(data.prices.map(item=>item.id));
+ const activeCategoryKeys=new Set(data.categories.map(item=>item.key));
+ return {
+  ...settings,
+  price_mode:settings.price_mode||'selected',
+  price_ids:(settings.price_ids||[]).filter(id=>activePriceIds.has(id)),
+  excluded_price_ids:(settings.excluded_price_ids||[]).filter(id=>activePriceIds.has(id)),
+  categories:(settings.categories||[]).filter(key=>activeCategoryKeys.has(key)),
+ };
+}
+
 export function WebsiteSettings({dirty}){
  const q=useData(['website-settings'],'/website-settings');
- return <Stack maw={900}><Heading title="Сайт сервисного центра"/><Load query={q}>{data=><Editor data={data} dirty={dirty}/>}</Load></Stack>;
+ return <Stack maw={1040}><Heading title="Сайт сервисного центра"/><Load query={q}>{data=><Editor data={data} dirty={dirty}/>}</Load></Stack>;
 }
+
 function Editor({data,dirty}){
- const [v,V]=useState(()=>({...data.settings,price_ids:data.settings.price_ids.filter(id=>data.prices.some(p=>p.id===id)),categories:data.settings.categories.filter(id=>data.categories.some(p=>p.key===id))})),[saved,S]=useState(()=>JSON.stringify(data.settings)),action=useAction();
+ const initial=useMemo(()=>normalize(data),[data]);
+ const [v,V]=useState(initial);
+ const [saved,S]=useState(()=>JSON.stringify(initial));
+ const action=useAction();
  const changed=JSON.stringify(v)!==saved;
+ const categoryOptions=data.categories.map(row=>({value:row.key,label:row.label}));
+ const categoryLabels=Object.fromEntries(data.categories.map(row=>[row.key,row.label]));
+ const priceOptions=data.prices.map(item=>({
+  value:String(item.id),
+  label:[item.title,item.model&&!item.title.toLocaleLowerCase('ru-RU').includes(item.model.toLocaleLowerCase('ru-RU'))?item.model:'',categoryLabels[item.category]||'',rub(item.price)].filter(Boolean).join(' · '),
+ }));
+ const publishedCount=data.prices.filter(item=>v.categories.includes(item.category)&&(
+  v.price_mode==='all'?!v.excluded_price_ids.includes(item.id):v.price_ids.includes(item.id)
+ )).length;
  useEffect(()=>{dirty.current=changed;return()=>{dirty.current=false}},[changed,dirty]);
- const patch=x=>V(old=>({...old,...x}));
- return <Stack>
- <Paper withBorder p="md"><Stack><Group justify="space-between"><Text fw={650}>Публичная страница</Text>{data.origin&&<Button component="a" href={data.origin} target="_blank" rel="noopener noreferrer" variant="light">Открыть сайт</Button>}</Group><Text size="sm" c="dimmed">Название, логотип, адрес и телефон берутся из настроек организации. Пустые дополнительные поля не показываются.</Text><TextInput label="Главный заголовок" placeholder="Ремонт и обслуживание техники" value={v.headline} maxLength={160} onChange={e=>patch({headline:e.currentTarget.value})} disabled={action.busy}/><Textarea label="О сервисном центре" value={v.description} maxLength={1000} minRows={3} onChange={e=>patch({description:e.currentTarget.value})} disabled={action.busy}/><Textarea label="Режим работы" value={v.hours} maxLength={300} minRows={2} onChange={e=>patch({hours:e.currentTarget.value})} disabled={action.busy}/></Stack></Paper>
- <Paper withBorder p="md"><Stack><Text fw={650}>Услуги и цены</Text><MultiSelect label="Категории услуг на сайте" searchable data={data.categories.map(r=>({value:r.key,label:r.label}))} value={v.categories} onChange={categories=>patch({categories})} disabled={action.busy}/><MultiSelect label="Публичные позиции прайса" description="Публикуйте только проверенные клиентские цены. Остальной прайс и себестоимость скрыты." searchable limit={50} maxValues={300} data={data.prices.map(p=>({value:String(p.id),label:p.title+(p.model?' · '+p.model:'')+' · '+rub(p.price)}))} value={v.price_ids.map(String)} onChange={ids=>patch({price_ids:ids.map(Number)})} disabled={action.busy}/></Stack></Paper>
- <Paper withBorder p="md"><Stack><Text fw={650}>Проверка ремонта</Text>{!data.origin&&<Alert color="orange">Администратору сервера нужно настроить SC_SITE_ORIGIN. Без этого ссылки не выдаются.</Alert>}<Switch label="Разрешить клиентам проверять статус" checked={v.tracking} disabled={(!data.origin&&!v.tracking)||action.busy} onChange={e=>patch({tracking:e.currentTarget.checked})}/><Text size="xs" c="dimmed">После проверки по квитанции клиент может сохранить ремонт на устройстве. Для кабинета с паролем и восстановления используется подтверждённая почта.</Text>{!data.mail_configured&&<Alert color="yellow">SMTP не настроен. Проверка статуса и сохранение ремонтов на устройстве работают, регистрация по почте недоступна. Настройте раздел «Почта» и SMTP_PASSWORD в окружении.</Alert>}</Stack></Paper>
- <Group><Button disabled={!changed} loading={action.busy} onClick={()=>action.run(()=>api('/website-settings','PUT',v),r=>{V(r.settings);S(JSON.stringify(r.settings));notify('Настройки сайта сохранены')})}>Сохранить</Button></Group></Stack>;
+ const patch=values=>V(old=>({...old,...values}));
+ const restoreRecommended=()=>{
+  patch({
+   headline:DEFAULT_HEADLINE,
+   description:DEFAULT_DESCRIPTION,
+   price_mode:'all',
+   price_ids:[],
+   excluded_price_ids:[],
+   categories:data.categories.map(row=>row.key),
+  });
+ };
+ const save=()=>action.run(()=>api('/website-settings','PUT',v),result=>{
+  const next=normalize(data,result.settings);
+  V(next);
+  S(JSON.stringify(next));
+  notify('Сайт и публикация прайса сохранены');
+ });
+
+ return <Stack gap="lg">
+  <Paper withBorder radius="lg" p="lg">
+   <Stack gap="md">
+    <Group justify="space-between" align="center">
+     <div><Text fw={750} size="lg">Публичная страница</Text><Text size="sm" c="dimmed">Готовый сайт сервисного центра — без ручной сборки блоков.</Text></div>
+     <Group gap="xs">
+      <Badge color={data.origin?'green':'orange'} variant="light">{data.origin?'Адрес сайта задан':'Нужен адрес сайта'}</Badge>
+      {data.origin&&<Button component="a" href={data.origin} target="_blank" rel="noopener noreferrer" variant="light">Открыть сайт ↗</Button>}
+     </Group>
+    </Group>
+    <Text size="sm" c="dimmed">Название, логотип, фирменный цвет, телефон и адрес берутся из настроек организации. Каталог и цены синхронизируются с основным прайсом SC.</Text>
+    {!data.origin&&<Alert color="orange" title="Клиентские ссылки ещё не настроены">Для проверки ремонта по квитанции и личного кабинета задайте SC_SITE_ORIGIN в настройках сервера. Публикация каталога и прайса от этого не зависит.</Alert>}
+    <Divider/>
+    <Text fw={700}>Первый экран</Text>
+    <TextInput label="Заголовок" description="Крупная надпись на первом экране сайта." value={v.headline} maxLength={160} onChange={event=>patch({headline:event.currentTarget.value})} disabled={action.busy}/>
+    <Textarea label="Короткое описание" description="Несколько предложений о том, чем занимается сервисный центр." value={v.description} maxLength={1000} minRows={3} autosize onChange={event=>patch({description:event.currentTarget.value})} disabled={action.busy}/>
+    <Textarea label="Режим работы" description="Показывается в контактах. Оставьте пустым, если график пока не указан." value={v.hours} maxLength={300} minRows={2} autosize onChange={event=>patch({hours:event.currentTarget.value})} disabled={action.busy}/>
+   </Stack>
+  </Paper>
+
+  <Paper withBorder radius="lg" p="lg">
+   <Stack gap="md">
+    <Group justify="space-between" align="center">
+     <div><Text fw={750} size="lg">Каталог техники</Text><Text size="sm" c="dimmed">Все действующие направления уже включены.</Text></div>
+     <Badge color="green" variant="light">{v.categories.length} из {data.categories.length}</Badge>
+    </Group>
+    <MultiSelect
+     label="Показывать на сайте"
+     description="Уберите только те категории, с которыми сервисный центр не работает. Новые категории можно будет включить здесь."
+     searchable
+     clearable
+     data={categoryOptions}
+     value={v.categories}
+     onChange={categories=>patch({categories})}
+     disabled={action.busy}
+    />
+    <Group justify="flex-end">
+     <Button size="xs" variant="subtle" onClick={()=>patch({categories:data.categories.map(row=>row.key)})} disabled={action.busy||v.categories.length===data.categories.length}>Показать все категории</Button>
+    </Group>
+   </Stack>
+  </Paper>
+
+  <Paper withBorder radius="lg" p="lg">
+   <Stack gap="md">
+    <Group justify="space-between" align="center">
+     <div><Text fw={750} size="lg">Прайс-лист на сайте</Text><Text size="sm" c="dimmed">Не нужно собирать публикацию вручную — по умолчанию показываются все актуальные тарифы.</Text></div>
+     <Badge color="green" variant="light">{publishedCount} позиций</Badge>
+    </Group>
+    <SegmentedControl
+     fullWidth
+     value={v.price_mode}
+     onChange={price_mode=>patch({price_mode,price_ids:price_mode==='all'?[]:v.price_ids,excluded_price_ids:price_mode==='selected'?[]:v.excluded_price_ids})}
+     data={[
+      {label:'Весь актуальный прайс',value:'all'},
+      {label:'Только выбранные позиции',value:'selected'},
+     ]}
+     disabled={action.busy}
+    />
+    {v.price_mode==='all'
+     ? <MultiSelect
+        label="Исключить отдельные позиции"
+        description="Все остальные активные позиции с установленной ценой публикуются автоматически. Новые тарифы тоже появятся на сайте. Себестоимость, закупочные цены и зарплатные ставки не передаются."
+        searchable
+        clearable
+        limit={100}
+        maxValues={300}
+        data={priceOptions}
+        value={v.excluded_price_ids.map(String)}
+        onChange={ids=>patch({excluded_price_ids:ids.map(Number)})}
+        disabled={action.busy}
+       />
+     : <MultiSelect
+        label="Публиковать только эти позиции"
+        description="Используйте этот режим, если хотите вручную сформировать отдельный короткий прайс."
+        searchable
+        clearable
+        limit={100}
+        maxValues={300}
+        data={priceOptions}
+        value={v.price_ids.map(String)}
+        onChange={ids=>patch({price_ids:ids.map(Number)})}
+        disabled={action.busy}
+       />
+    }
+    <Text size="xs" c="dimmed">На сайт попадают только активные позиции с ненулевой ценой. Для отдельных исторических ориентиров сайт показывает соответствующую пометку. Изменение прайса не меняет суммы уже созданных заявок.</Text>
+    <Group justify="flex-end">
+     <Button size="xs" variant="subtle" onClick={()=>patch({price_mode:'all',price_ids:[],excluded_price_ids:[]})} disabled={action.busy||v.price_mode==='all'&&v.excluded_price_ids.length===0}>Показывать весь прайс</Button>
+    </Group>
+   </Stack>
+  </Paper>
+
+  <Paper withBorder radius="lg" p="lg">
+   <Stack gap="md">
+    <div><Text fw={750} size="lg">Клиентский кабинет</Text><Text size="sm" c="dimmed">Проверка статуса ремонта и сохранение обращений клиента.</Text></div>
+    <Switch
+     label="Разрешить проверку ремонта по квитанции"
+     description="Клиент вводит код с квитанции и телефон, указанный при приёмке."
+     checked={v.tracking}
+     disabled={(!data.origin&&!v.tracking)||action.busy}
+     onChange={event=>patch({tracking:event.currentTarget.checked})}
+    />
+    {!data.mail_configured&&v.tracking&&<Alert color="yellow">Проверка по квитанции и сохранение на этом устройстве доступны. Регистрация по почте и восстановление пароля заработают после настройки SMTP.</Alert>}
+   </Stack>
+  </Paper>
+
+  <Group justify="space-between" align="center">
+   <Button variant="subtle" color="gray" onClick={restoreRecommended} disabled={action.busy}>Вернуть рекомендуемые настройки</Button>
+   <Button loading={action.busy} disabled={!changed} onClick={save}>Сохранить сайт</Button>
+  </Group>
+ </Stack>;
 }

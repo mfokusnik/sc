@@ -1,5 +1,6 @@
 """Staff-only publication settings and customer link issuance."""
 import os, re, secrets
+from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
 from sqlalchemy import select
@@ -22,11 +23,42 @@ class WebsiteIn(Strict):
     description:str=Field(default='',max_length=1000)
     hours:str=Field(default='',max_length=300)
     tracking:bool=False
+    # "all" is the zero-configuration mode: publish every active, priced item
+    # and let the owner hide exceptions. "selected" preserves older allow-lists.
+    price_mode:Literal['all','selected']='selected'
     price_ids:list[int]=Field(default_factory=list,max_length=300)
+    excluded_price_ids:list[int]=Field(default_factory=list,max_length=300)
     categories:list[str]=Field(default_factory=list,max_length=100)
 
+DEFAULT_HEADLINE='Ремонт техники с понятными условиями'
+DEFAULT_DESCRIPTION=('Диагностируем компьютеры, ноутбуки, смартфоны, принтеры и другую технику. '
+                     'Объясняем, что требует ремонта, согласуем стоимость и только после этого приступаем к работе.')
+
 def website_settings(db):
-    return WebsiteIn.model_validate(org(db).intake_policy.get('_website',{}))
+    raw=(org(db).intake_policy or {}).get('_website')
+    categories=[r['key'] for r in equipment_catalog(db) if r['active']]
+    if not raw:
+        return WebsiteIn(
+            headline=DEFAULT_HEADLINE,
+            description=DEFAULT_DESCRIPTION,
+            tracking=bool(site_origin()),
+            price_mode='all',
+            categories=categories,
+        )
+    raw=dict(raw)
+    # Older editor versions stored empty selections even when the owner had
+    # never configured publication. Treat that blank state as "publish all".
+    if 'price_mode' not in raw:
+        raw['price_mode']='selected' if raw.get('price_ids') else 'all'
+        if not raw.get('categories'):
+            raw['categories']=categories
+        if not raw.get('headline'):
+            raw['headline']=DEFAULT_HEADLINE
+        if not raw.get('description'):
+            raw['description']=DEFAULT_DESCRIPTION
+        if 'tracking' not in raw:
+            raw['tracking']=bool(site_origin())
+    return WebsiteIn.model_validate(raw)
 
 def site_origin():
     value=normalize_origin(os.getenv('SC_SITE_ORIGIN','').strip())
@@ -60,20 +92,31 @@ def receipt_tracking(db,doc,layout,*,commit=True):
 
 @router.get('/api/website-settings')
 def read_settings(db:Session=Depends(db_session),u=Depends(require('settings'))):
-    choices=[{'id':p.id,'title':p.title,'model':p.model,'price':p.price,'category':p.category} for p in db.scalars(select(PriceItem).where(PriceItem.active==True).order_by(PriceItem.category,PriceItem.title,PriceItem.id))]
+    choices=[{'id':p.id,'title':p.title,'model':p.model,'price':p.price,'category':p.category} for p in db.scalars(select(PriceItem).where(PriceItem.active==True,PriceItem.price>0).order_by(PriceItem.category,PriceItem.title,PriceItem.id))]
     from .access import mail_config, mail_ready
     return {'settings':website_settings(db).model_dump(),'origin':site_origin(),'mail_configured':mail_ready(mail_config(db)),'prices':choices,'categories':[r for r in equipment_catalog(db) if r['active']]}
 
 @router.put('/api/website-settings')
 def save_settings(body:WebsiteIn,db:Session=Depends(db_session),u=Depends(require('settings'))):
     if body.tracking and not site_origin():raise HTTPException(422,'Сначала настройте SC_SITE_ORIGIN')
-    if len(set(body.price_ids))!=len(body.price_ids) or len(set(body.categories))!=len(body.categories):raise HTTPException(422,'Уберите повторяющиеся позиции')
+    if (len(set(body.price_ids))!=len(body.price_ids)
+        or len(set(body.excluded_price_ids))!=len(body.excluded_price_ids)
+        or len(set(body.categories))!=len(body.categories)):
+        raise HTTPException(422,'Уберите повторяющиеся позиции')
     o=lock_org(db)
-    if set(body.categories)-{r['key'] for r in equipment_catalog(db) if r['active']}:raise HTTPException(422,'Выберите действующие категории')
-    active=set(db.scalars(select(PriceItem.id).where(PriceItem.active==True,PriceItem.id.in_(body.price_ids))))
-    if active!=set(body.price_ids):raise HTTPException(422,'Выберите действующие позиции прайса')
+    if set(body.categories)-{r['key'] for r in equipment_catalog(db) if r['active']}:
+        raise HTTPException(422,'Выберите действующие категории')
+    requested=body.excluded_price_ids if body.price_mode=='all' else body.price_ids
+    active=set(db.scalars(select(PriceItem.id).where(
+        PriceItem.active==True,PriceItem.price>0,PriceItem.id.in_(requested)
+    )))
+    if active!=set(requested):
+        raise HTTPException(422,'Выберите действующие позиции прайса')
+    all_active=set(db.scalars(select(PriceItem.id).where(PriceItem.active==True,PriceItem.price>0)))
+    published_count=(len(all_active-set(body.excluded_price_ids))
+                     if body.price_mode=='all' else len(body.price_ids))
     o.intake_policy={**o.intake_policy,'_website':body.model_dump()}
-    event(db,u,'website.settings','organization',o.id,{'tracking':body.tracking,'price_count':len(body.price_ids)})
+    event(db,u,'website.settings','organization',o.id,{'tracking':body.tracking,'price_count':published_count,'price_mode':body.price_mode})
     db.commit()
     return read_settings(db,u)
 

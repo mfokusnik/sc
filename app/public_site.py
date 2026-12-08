@@ -16,7 +16,7 @@ from .website_config import normalize_tracking_phone, site_origin, TOKEN
 from .site_data import organization, settings as website_settings, categories as public_categories, prices as public_prices, tracked_orders
 from .public_origin import normalize_origin
 from .portal_accounts import router as portal_router, remember_order, saved_order
-from .site_design import HERO_ART, EXTRA_CSS, category_icon
+from .site_design import HERO_ART, EXTRA_CSS, LANDING_CSS, category_icon
 
 if os.getenv('SC_SITE_MODE')=='1' and site_origin() and site_origin().startswith('https://') and not os.getenv('SC_SITE_DB_PASSWORD'):
     raise RuntimeError('Configure a separate SC_SITE_DB_PASSWORD before exposing the customer site over HTTPS')
@@ -26,7 +26,10 @@ app.include_router(portal_router)
 STEPS={'received':('Техника принята','Заявка зарегистрирована.'),'diagnostics':('Диагностика','Проверяем оборудование.'),'approval':('Согласование','Требуется согласование дальнейших работ.'),'repair':('В ремонте','Выполняются ремонтные работы.'),'waiting_parts':('Ожидание запчастей','Ожидаем необходимые комплектующие.'),'outsource':('В работе','Работа продолжается.'),'ready':('Готово к выдаче','Уточните получение техники в сервисном центре.'),'issued':('Техника выдана','Обслуживание завершено.'),'cancelled':('Работы прекращены','Подробности уточните в сервисном центре.')}
 STYLE="""*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#f5f7f6;color:#172722;font:16px/1.6 system-ui,sans-serif}a{color:inherit}header{border-bottom:1px solid #d9e4de;background:#fff}nav,.wrap{max-width:1120px;margin:auto;padding:24px}nav{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.brand{display:flex;align-items:center;gap:12px;font-size:21px;font-weight:750;text-decoration:none}.brand img{width:42px;height:42px;object-fit:contain;border-radius:9px}.links{display:flex;gap:20px;flex-wrap:wrap}.links a{text-decoration:none;font-weight:550;font-size:14px}.hero{background:#173d32;color:#fff;border-radius:24px;padding:clamp(28px,6vw,76px);display:grid;grid-template-columns:1.25fr .75fr;gap:38px;align-items:center}.eyebrow{font-size:13px;letter-spacing:.1em;text-transform:uppercase;font-weight:650;color:#b5dbcb}h1{font-size:clamp(32px,5vw,58px);line-height:1.08;letter-spacing:-.035em;margin:14px 0 18px;overflow-wrap:anywhere}h2{font-size:clamp(24px,3vw,34px);letter-spacing:-.025em;line-height:1.2;margin:0 0 18px}h3{font-size:18px;margin:0 0 6px}.hero p{max-width:560px;white-space:pre-wrap;color:#d9e8e0}.button,button{display:inline-block;text-decoration:none;background:#166348;color:white;border:0;border-radius:10px;padding:12px 20px;font:inherit;font-weight:650;cursor:pointer}.hero .button{background:#e2f1e8;color:#13382a}.info{border:1px solid #ffffff35;border-radius:18px;padding:24px;overflow-wrap:anywhere}.section{margin:48px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}.card,.status-card{background:#fff;border:1px solid #dce5df;border-radius:18px;padding:24px;overflow-wrap:anywhere}.status-card{max-width:640px;margin:42px auto}.status-card h1{font-size:36px}.price{display:flex;align-items:start;justify-content:space-between;gap:16px;padding:15px 0;border-bottom:1px solid #e6ebe8}.price:last-child{border-bottom:0}.muted{color:#53645c;font-size:14px}.price b{white-space:nowrap}.form{display:grid;gap:12px}label{font-weight:600}input{width:100%;padding:12px;border:1px solid #9baea4;border-radius:9px;background:#fff;color:#172722;font:inherit}input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #58a989;outline-offset:3px}.error{background:#fff1ed;color:#8c2b22;padding:12px;border-radius:9px}.status{border-left:4px solid #20805b;padding:12px 18px;background:#e9f4ed;border-radius:8px;margin:20px 0}.status h2{font-size:26px;margin:0 0 5px}.contact{white-space:pre-wrap;overflow-wrap:anywhere}footer{border-top:1px solid #d9e4de;color:#53645c;font-size:14px}footer p{margin:5px 0}@media(max-width:720px){.hero{grid-template-columns:1fr;gap:20px}.wrap,nav{padding:18px}.section{margin:32px 0}.status-card{margin:12px auto;padding:20px}.price{flex-wrap:wrap}.price b{white-space:normal}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}"""
 def e(v):return escape(str(v or ''),quote=True)
-def money(value):return f'{value/100:,.2f}'.replace(',',' ').replace('.',',')+' ₽'
+def money(value):
+    whole,cents=divmod(int(value or 0),100)
+    rubles=f'{whole:,}'.replace(',',' ')
+    return rubles+(f',{cents:02d}' if cents else '')+' ₽'
 def name(o):return o.brand_name or o.name
 def contact(o):
     address=f'<p class="contact">{e(o.address)}</p>' if o.address else ''
@@ -38,14 +41,19 @@ def contact(o):
 PALETTES={'teal':('#173d32','#166348','#e2f1e8'),'green':('#213e29','#26683b','#e7f1e7'),'blue':('#183b56','#245d88','#e7f1fb'),'indigo':('#292e58','#494d96','#ececff'),'violet':('#382b50','#64488b','#f1ebf7'),'grape':('#412b50','#795095','#f1ebf7'),'orange':('#512e1d','#9b4b17','#fff0e2'),'red':('#52252b','#9e343b','#f9e5e6'),'gray':('#29373d','#465860','#edf0f2')}
 def theme_css(o):
     dark,accent,pale=PALETTES.get(o.accent,PALETTES['teal'])
-    return (STYLE+EXTRA_CSS).replace('#173d32',dark).replace('#166348',accent).replace('#e2f1e8',pale)
+    variables=f':root{{--brand-ink:{dark};--brand-accent:{accent};--brand-soft:{pale};}}'
+    return variables+(STYLE+EXTRA_CSS+LANDING_CSS).replace('#173d32',dark).replace('#166348',accent).replace('#e2f1e8',pale)
 
-def shell(o,body,title,tracking=False):
-    logo='<img src="/logo" alt="">' if o.brand_icon else ''
-    links='<a href="/#services">Услуги</a><a href="/#contacts">Контакты</a>'
-    if tracking:links+='<a href="/#track">Проверить ремонт</a><a class="account-nav" href="/account">Мои ремонты</a>'
+def shell(o,body,title,tracking=False,body_class='',description=''):
+    logo='<img src="/logo" alt="">' if o.brand_icon else '<span class="brand-mark" aria-hidden="true">А</span>'
+    links='<a href="/#devices">Техника</a><a href="/#prices">Цены</a><a href="/#process">Как работаем</a><a href="/#contacts">Контакты</a>'
+    if tracking:links+='<a href="/#track">Статус ремонта</a><a class="account-nav" href="/account">Кабинет</a>'
     legal=' · '.join(e(v) for v in (o.name,'ИНН '+o.inn if o.inn else '', 'ОГРН '+o.ogrn if o.ogrn else '') if v)
-    return f'<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)} — {e(name(o))}</title><style>{theme_css(o)}</style><script src="/assets/customer-site.js" defer></script></head><body><header><nav><a class="brand" href="/">{logo}{e(name(o))}</a><div class="links">{links}</div></nav></header><main class="wrap">{body}</main><footer><div class="wrap">{legal}{contact(o)}</div></footer></body></html>'
+    desc=description or 'Ремонт и обслуживание компьютеров, ноутбуков, смартфонов, принтеров и другой техники.'
+    class_attr=f' class="{e(body_class)}"' if body_class else ''
+    canonical=f'<link rel="canonical" href="{e(site_origin())}">' if body_class=='site-home' and site_origin() else ''
+    theme=PALETTES.get(o.accent,PALETTES['teal'])[0]
+    return f'<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="{e(desc)}"><meta name="theme-color" content="{e(theme)}">{canonical}<title>{e(title)} — {e(name(o))}</title><style>{theme_css(o)}</style><script src="/assets/customer-site.js" defer></script></head><body{class_attr}><a class="skip-link" href="#main-content">К содержанию</a><header><nav aria-label="Основная навигация"><a class="brand" href="/">{logo}<span>{e(name(o))}</span></a><div class="links">{links}</div></nav></header><main id="main-content" class="wrap">{body}</main><footer><div class="wrap">{legal}{contact(o)}</div></footer></body></html>'
 def tracking_form(token='',error=''):
     message=f'<div class="error" role="alert">{e(error)}</div>' if error else ''
     code='' if token else '<label for="code">Код с квитанции</label><input id="code" name="code" required maxlength="22" autocomplete="off" spellcheck="false">'
@@ -89,33 +97,222 @@ def logo(db:Session=Depends(db_session)):
     o=organization(db)
     if not o or not o.brand_icon:return Response(status_code=404)
     return Response(o.brand_icon,media_type='image/png')
+SHOWCASE_GROUPS=[
+    ('computers','Компьютеры и ноутбуки','Диагностика, обслуживание, настройка системы и замена неисправных компонентов.',['pc','laptop','monitor']),
+    ('mobile','Смартфоны и планшеты','Работа с дисплеями, разъёмами, аккумуляторами и программной частью.',['phone','tablet']),
+    ('printing','Принтеры и картриджи','Обслуживание печатающей техники, устранение проблем подачи, заправка и восстановление картриджей.',['printer','cartridge']),
+    ('digital','Домашняя и цифровая техника','Телевизоры, приставки, навигация, аудио, сеть и источники бесперебойного питания.',['tv','navigation','console','audio','network','ups','other']),
+]
+
+def category_tags(keys,labels):
+    return '<div class="category-tags">'+''.join(
+        f'<span class="category-tag">{category_icon(key)}<span>{e(labels[key])}</span></span>'
+        for key in keys if key in labels
+    )+'</div>'
+
+def showcase_visual(keys,labels):
+    cards=[]
+    for index,key in enumerate(keys[:3]):
+        cards.append(
+            f'<div class="showcase-device showcase-device--{index}">'
+            f'<span class="showcase-device-icon">{category_icon(key)}</span>'
+            f'<span class="showcase-device-label">{e(labels[key])}</span></div>'
+        )
+    return f'<div class="showcase-visual showcase-visual--count-{len(cards)}"><div class="showcase-orbit showcase-orbit--one"></div><div class="showcase-orbit showcase-orbit--two"></div>'+''.join(cards)+'</div>'
+
+def showcase_section(visible):
+    labels=dict(visible)
+    groups=[]
+    grouped=set()
+    for key,title,description,keys in SHOWCASE_GROUPS:
+        actual=[item for item in keys if item in labels]
+        if not actual:continue
+        grouped.update(actual)
+        groups.append((key,title,description,actual))
+    extra=[key for key,_ in visible if key not in grouped]
+    if extra:
+        groups.append(('other-devices','И другая техника','Подскажем по конкретной модели и задаче — состав работ определим после диагностики.',extra))
+    if not groups:return ''
+    tab_items=[]
+    for i,(key,title,_,_) in enumerate(groups):
+        pressed='true' if i==0 else 'false'
+        tab_items.append(
+            f'<button type="button" id="showcase-tab-{e(key)}" data-showcase-tab="{e(key)}" aria-controls="showcase-panel-{e(key)}" aria-pressed="{pressed}">{e(title)}</button>'
+        )
+    tabs=''.join(tab_items)
+    panels=[]
+    for i,(key,title,description,keys) in enumerate(groups,1):
+        panels.append(
+            f'<article class="showcase-panel" id="showcase-panel-{e(key)}" data-showcase-panel="{e(key)}" aria-labelledby="showcase-tab-{e(key)}">'
+            f'<div class="showcase-copy"><p class="showcase-overline">НАПРАВЛЕНИЯ РЕМОНТА · {i:02d}</p>'
+            f'<h3>{e(title)}</h3><p>{e(description)}</p>{category_tags(keys,labels)}'
+            f'<a class="text-link" href="#prices">Перейти к прайсу <span aria-hidden="true">↗</span></a></div>'
+            f'{showcase_visual(keys,labels)}</article>'
+        )
+    return '<div class="showcase" data-showcase><div class="showcase-tabs" data-showcase-tabs hidden>'+tabs+'</div><div class="showcase-panels">'+''.join(panels)+'</div></div>'
+
+def price_row(p):
+    model=(p.model or '').strip()
+    subtitle=f'<span class="price-model">{e(model)}</span>' if model and model.casefold() not in (p.title or '').casefold() else ''
+    qualifier='<span class="price-qualifier">Ориентир</span>' if getattr(p,'line_kind','')=='unclassified' else ''
+    return (
+        f'<article class="price-row" data-price-row><div class="price-description"><strong>{e(p.title)}</strong>{subtitle}</div>'
+        f'<div class="price-value"><b>{money(p.price)}</b>{qualifier}</div></article>'
+    )
+
 @app.get('/',response_class=HTMLResponse)
 def home(db:Session=Depends(db_session)):
     o=organization(db);cfg=website_settings(db)
-    categories=public_categories(o)
-    visible=[(k,categories[k]) for k in cfg.categories if k in categories]
-    prices=public_prices(db,cfg,categories)
+    all_categories=public_categories(o)
+    visible=[(key,all_categories[key]) for key in cfg.categories if key in all_categories]
+    visible_keys=[key for key,_ in visible]
+    prices=public_prices(db,cfg,visible_keys)
     tracking=cfg.tracking and bool(site_origin())
-    intro=f'<p>{e(cfg.description)}</p>' if cfg.description else ''
-    calls='<a class="button" href="#track">Проверить ремонт</a><a class="secondary-action" href="#services">Услуги и цены</a>' if tracking else '<a class="button" href="#services">Услуги и цены</a><a class="secondary-action" href="#contacts">Контакты</a>'
-    info=contact(o)+(f'<p class="contact">{e(cfg.hours)}</p>' if cfg.hours else '')
-    body=f'<section class="hero"><div><div class="eyebrow">Сервисный центр · {e(name(o))}</div><h1>{e(cfg.headline or "Ремонт и обслуживание техники")}</h1>{intro}<div class="hero-actions">{calls}</div></div><div>{HERO_ART}</div></section><section id="services" class="section"><p class="section-kicker">Что мы обслуживаем</p><h2>Услуги сервисного центра</h2>'
-    if visible:body+='<div class="grid">'+''.join(f'<div class="card service-card"><span class="service-icon">{category_icon(k)}</span><h3>{e(v)}</h3></div>' for k,v in visible)+'</div>'
-    if prices:
-        groups={}
-        for p in prices:
-            if p.category in categories:groups.setdefault(p.category,[]).append(p)
-        if groups:
-            body+='<div class="section"><p class="section-kicker">Стоимость</p><h2>Прайс-лист</h2><div class="price-search" data-price-search hidden><label for="price-search">Найти услугу или модель</label><input type="search" id="price-search" placeholder="Название, модель техники"><p class="muted" role="status" aria-live="polite"></p></div><div class="price-groups">'
-            for key,items in groups.items():
-                body+=f'<section class="card price-group" data-price-group><h3>{e(categories[key])}</h3>'+''.join(f'<div class="price" data-price-row><div><strong>{e(p.title)}</strong><div class="muted">{e(p.model)}</div></div><b>{money(p.price)}</b></div>' for p in items)+'</section>'
-            body+='</div></div>'
-    if not visible and not prices:body+='<p>Уточнить возможность ремонта и стоимость можно в сервисном центре.</p>'
-    body+='</section>'
-    body+='<section class="section"><p class="section-kicker">Порядок работы</p><h2>От приёмки до выдачи</h2><div class="process">'+''.join(f'<div class="step"><span class="step-number">0{i}</span><strong>{title}</strong><span class="muted">{detail}</span></div>' for i,(title,detail) in enumerate((('Приёмка','Оформляем заявку и выдаём квитанцию.'),('Диагностика','Определяем неисправность.'),('Согласование и ремонт','Согласовываем работы с заказчиком.'),('Выдача','Сообщаем о готовности техники.')),1))+'</div></section>'
-    if tracking:body+='<section id="track" class="section tracking-section"><div><p class="section-kicker">Для клиентов</p><h2>Узнайте, что с ремонтом</h2><p class="muted">Код находится на квитанции. После первой проверки можно сохранить ремонт на этом устройстве и возвращаться в личный кабинет.</p><a href="/account">Мои ремонты</a></div><div class="card">'+tracking_form()+'</div></section>'
-    body+='<section id="contacts" class="section"><p class="section-kicker">Свяжитесь с нами</p><h2>Контакты</h2><div class="card contact-card">'+(info or '<p>Контактные данные не указаны.</p>')+'</div></section>'
-    return HTMLResponse(shell(o,body,'Ремонт и обслуживание',tracking))
+    headline=cfg.headline or 'Ремонт техники с понятными условиями'
+    headline_html=('Ремонт техники <span>с понятными условиями.</span>'
+                   if headline=='Ремонт техники с понятными условиями' else e(headline))
+    description=cfg.description or 'Диагностируем технику, объясняем неисправность и согласуем стоимость до начала работ.'
+    phone_number=re.sub(r'[^+0-9]','',o.phone or '')
+    can_call=bool(re.fullmatch(r'\+?[0-9]{7,15}',phone_number))
+    hero_actions='<a class="button button-light" href="#prices">Услуги и цены <span aria-hidden="true">↗</span></a><a class="secondary-action" href="#devices">Что ремонтируем</a>'
+    if tracking:hero_actions+='<a class="hero-status-link" href="#track">Проверить статус <span aria-hidden="true">→</span></a>'
+    hero_art=(
+        '<div class="hero-art-wrap"><div class="hero-art-glow"></div>'+HERO_ART+
+        f'<div class="hero-float hero-float--phone">{category_icon("phone")}<span>Смартфоны</span></div>'
+        f'<div class="hero-float hero-float--printer">{category_icon("printer")}<span>Печать</span></div>'
+        '<div class="hero-float hero-float--status"><span class="live-dot"></span><span>Стоимость — до начала работ</span></div></div>'
+    )
+    hero=(
+        '<section class="hero"><div class="hero-grid"><div class="hero-copy" data-reveal>'
+        f'<div class="eyebrow"><span class="eyebrow-mark"></span> Сервисный центр · {e(name(o))}</div>'
+        f'<h1>{headline_html}</h1><p class="hero-lead">{e(description)}</p>'
+        f'<div class="hero-actions">{hero_actions}</div>'
+        '<div class="hero-proof"><span>Диагностика</span><i></i><span>Согласование</span><i></i><span>Ремонт</span></div>'
+        '</div><div class="hero-visual" data-reveal>'+hero_art+'</div></div>'
+        '<div class="hero-bottomline"><span>РЕМОНТ · ОБСЛУЖИВАНИЕ · ЗАПРАВКА</span><span>ТЕХНИКА ДЛЯ РАБОТЫ И ЖИЗНИ</span></div></section>'
+    )
+    ticker=''
+    if visible:
+        ticker='<div class="category-ticker" aria-label="Виды техники"><div class="ticker-track">'+''.join(
+            f'<span>{category_icon(key)}{e(label)}</span>' for key,label in visible
+        )+''.join(f'<span aria-hidden="true">{category_icon(key)}{e(label)}</span>' for key,label in visible)+'</div></div>'
+    devices=(
+        '<section id="devices" class="site-section devices-section"><div class="section-heading" data-reveal>'
+        '<div><p class="section-kicker">ЧТО МЫ РЕМОНТИРУЕМ</p><h2>Разная техника.<br><span>Один понятный подход.</span></h2></div>'
+        '<p>От компьютера, который нужен для работы, до принтера, смартфона или домашней электроники — начнём с диагностики и объясним, что можно сделать.</p></div>'
+        +showcase_section(visible)+ticker+'</section>'
+    )
+    feature_items=[
+        ('01','Сначала разобраться','Проверяем устройство и определяем, в чём причина неисправности.'),
+        ('02','Согласовать до ремонта','Объясняем состав работ и стоимость, затем приступаем после вашего согласия.'),
+        ('03','Без лишних обещаний','Срок зависит от неисправности и комплектующих — сообщаем его после диагностики.'),
+        ('04','Понимать, что происходит','Этапы обращения и информация о ремонте доступны в одном месте.' if tracking else 'Расскажем о ходе работ и сообщим, когда техника будет готова.'),
+    ]
+    features='<div class="feature-grid">'+''.join(
+        f'<article class="feature-card" data-reveal><span class="feature-number">{num}</span><h3>{e(title)}</h3><p>{e(copy)}</p></article>'
+        for num,title,copy in feature_items
+    )+'</div>'
+    why=(
+        '<section class="site-section principles-section"><div class="section-heading" data-reveal>'
+        '<div><p class="section-kicker">ПОНЯТНЫЙ СЕРВИС</p><h2>Никакой магии.<br><span>Только ясные этапы.</span></h2></div>'
+        '<p>Не нужно разбираться в технических терминах. Наша задача — объяснить ситуацию человеческим языком и согласовать дальнейшие действия.</p></div>'
+        +features+'</section>'
+    )
+    grouped={}
+    for p in prices:
+        if p.category in visible_keys:grouped.setdefault(p.category,[]).append(p)
+    price_groups=[]
+    for key,label in visible:
+        items=grouped.get(key,[])
+        if not items:continue
+        price_groups.append(
+            f'<section class="price-group" data-price-group data-category="{e(key)}">'
+            f'<div class="price-group-heading"><span class="price-category-icon">{category_icon(key)}</span>'
+            f'<div><h3>{e(label)}</h3><span>{len(items)} поз.</span></div></div>'
+            f'<div class="price-list">{"".join(price_row(p) for p in items)}</div></section>'
+        )
+    price_controls=''
+    if price_groups:
+        filters='<button type="button" class="price-filter is-active" data-price-filter="all" aria-pressed="true">Все услуги</button>'
+        filters+=''.join(f'<button type="button" class="price-filter" data-price-filter="{e(key)}" aria-pressed="false">{e(label)}</button>' for key,label in visible if key in grouped)
+        price_controls=(
+            '<div class="price-toolbar" data-price-search hidden><div class="price-filters">'+filters+'</div>'
+            '<label class="price-search"><span class="sr-only">Найти услугу или модель</span>'
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>'
+            '<input type="search" id="price-search" placeholder="Найти услугу или модель" autocomplete="off"></label>'
+            '<p class="price-count" role="status" aria-live="polite"></p></div>'
+        )
+    price_content=(
+        '<div class="price-layout"><div class="price-intro" data-reveal><p class="section-kicker">ПОНЯТНАЯ СТОИМОСТЬ</p>'
+        '<h2>Цены без<br><span>мелкого шрифта.</span></h2>'
+        '<p>Публикуем действующие позиции прайса. Итоговая смета зависит от состояния техники, объёма работ и необходимых деталей.</p>'
+        '<div class="price-assurance"><span class="assurance-icon">✓</span><span>Стоимость согласуется до начала ремонта.</span></div></div>'
+        '<div class="price-content" data-reveal>'+price_controls+
+        ('<div class="price-groups">'+''.join(price_groups)+'</div>' if price_groups else
+         '<div class="price-empty"><h3>Стоимость уточняется по модели и неисправности</h3><p>Опишите устройство и проблему — подскажем, с чего начать.</p><a class="text-link" href="#contacts">Связаться с нами ↗</a></div>')+
+        '<p class="price-disclaimer">Цены указаны в рублях. Для отдельных работ стоимость является ориентиром; точный состав и итоговая сумма подтверждаются после диагностики.</p></div></div>'
+    )
+    pricing='<section id="prices" class="site-section pricing-section">'+price_content+'</section>'
+    steps=[
+        ('01','Приёмка','Фиксируем устройство, описание проблемы и комплектацию.'),
+        ('02','Диагностика','Проверяем технику и определяем причину неисправности.'),
+        ('03','Согласование','Объясняем состав работ и стоимость до начала ремонта.'),
+        ('04','Ремонт и выдача','Выполняем согласованные работы и сообщаем о готовности.'),
+    ]
+    process_cards='<div class="process-grid">'+''.join(
+        f'<article class="process-step" data-reveal><span class="process-index">{num}</span><div class="process-line"></div><h3>{e(title)}</h3><p>{e(copy)}</p></article>'
+        for num,title,copy in steps
+    )+'</div>'
+    process=(
+        '<section id="process" class="site-section process-section"><div class="section-heading" data-reveal>'
+        '<div><p class="section-kicker">КАК ВСЁ УСТРОЕНО</p><h2>От первого обращения<br><span>до готовой техники.</span></h2></div>'
+        '<p>Понятный маршрут без сюрпризов: сначала выясняем причину, затем обсуждаем решение и только после согласования выполняем работы.</p></div>'
+        +process_cards+'</section>'
+    )
+    faq_items=[
+        ('Можно ли узнать стоимость заранее?','В прайсе указаны цены на типовые услуги и модели. Точная стоимость зависит от состояния устройства, необходимых работ и деталей. Смету согласуем до начала ремонта.'),
+        ('Сколько времени занимает ремонт?','Срок зависит от неисправности, сложности работ и наличия комплектующих. После диагностики сообщим, сколько времени потребуется.'),
+        ('Что делать, если нужной модели нет в прайсе?','Прайс не ограничивает список техники. Напишите или позвоните нам — возможность ремонта и стоимость уточним по конкретной модели.'),
+    ]
+    if tracking:
+        faq_items.append(('Как проверить статус ремонта?','Введите код с квитанции и телефон, указанный при приёмке. После проверки можно сохранить обращение на устройстве или привязать его к личному кабинету.'))
+    faq='<div class="faq-list">'+''.join(
+        f'<details class="faq-item" data-reveal><summary>{e(question)}<span aria-hidden="true">+</span></summary><p>{e(answer)}</p></details>'
+        for question,answer in faq_items
+    )+'</div>'
+    faq_section=(
+        '<section class="site-section faq-section"><div class="section-heading" data-reveal>'
+        '<div><p class="section-kicker">ЧАСТЫЕ ВОПРОСЫ</p><h2>Коротко<br><span>о главном.</span></h2></div>'
+        '<p>Если не нашли ответ — свяжитесь с нами. Разберёмся в конкретной ситуации.</p></div>'+faq+'</section>'
+    )
+    tracking_section=''
+    if tracking:
+        tracking_section=(
+            '<section id="track" class="site-section tracking-section"><div class="tracking-grid">'
+            '<div class="tracking-copy" data-reveal><p class="section-kicker">КЛИЕНТСКИЙ КАБИНЕТ</p>'
+            '<h2>Ремонт<br><span>под контролем.</span></h2>'
+            '<p>Проверьте этап ремонта по коду с квитанции и номеру телефона. Сохраните обращение, чтобы вернуться к нему позже.</p>'
+            '<div class="tracking-points"><span>✓ Проверка по квитанции</span><span>✓ Сохранение обращений</span><span>✓ Доступ к истории ремонта</span></div>'
+            '<a class="text-link" href="/account">Открыть личный кабинет ↗</a></div>'
+            '<div class="tracking-form-card" data-reveal><div class="tracking-card-heading"><span class="tracking-card-icon">↗</span><div><strong>Проверить ремонт</strong><span>Данные с вашей квитанции</span></div></div>'
+            +tracking_form()+
+            '<p class="tracking-login">Уже есть кабинет? <a href="/account">Войти</a></p></div></div></section>'
+        )
+    info=contact(o)+(f'<p class="contact-hours">{e(cfg.hours)}</p>' if cfg.hours else '')
+    contact_actions=(f'<a class="button button-dark" href="tel:{e(phone_number)}">Позвонить <span aria-hidden="true">↗</span></a>' if can_call else '<a class="button button-dark" href="#prices">Посмотреть услуги</a>')
+    contact_section=(
+        '<section id="contacts" class="site-section contact-section"><div class="contact-grid">'
+        '<div data-reveal><p class="section-kicker">МЫ НА СВЯЗИ</p><h2>Давайте разберёмся<br><span>с вашей техникой.</span></h2>'
+        '<p>Расскажите, что произошло с устройством. Подскажем, с чего начать и как передать технику на диагностику.</p>'
+        +contact_actions+'</div>'
+        '<div class="contact-card" data-reveal><p class="contact-label">СЕРВИСНЫЙ ЦЕНТР</p>'
+        f'<h3>{e(name(o))}</h3>{info or "<p>Свяжитесь с нами, чтобы уточнить адрес и условия приёма.</p>"}'
+        '</div></div></section>'
+    )
+    mobile_cta=(f'<a class="mobile-contact-cta" href="tel:{e(phone_number)}">Позвонить в сервисный центр</a>' if can_call else '<a class="mobile-contact-cta" href="#prices">Услуги и цены</a>')
+    body=hero+devices+why+pricing+process+faq_section+tracking_section+contact_section+mobile_cta
+    return HTMLResponse(shell(o,body,'Ремонт техники',tracking,body_class='site-home',description=description))
+
 _lock=threading.Lock()
 _buckets={}
 def allow_ip(request):

@@ -160,3 +160,16 @@ PR #2 объединён в main по явной просьбе владельц
 Изоляция сайта: 0037 включает три PostgreSQL VIEW для публичных реквизитов, опубликованных цен и выданных ссылок; `app.site_role` настраивает отдельную роль sc_site при наличии SC_SITE_DB_PASSWORD. Site в Compose получает только отдельный пароль при его наличии, HTTPS-режим без него не запускается. Локальный SQLite использует эквивалентные проекции. Полноценная проверка PostgreSQL/прокси пока обязательна перед публикацией.
 
 Проверка клиентской логики: 23/23 изолированных проверок SQLite на копии ключевых функций и минимальных тестовых моделях (не полный API-прогон); 6/6 проверок точного JS поиска на DOM-заглушках; 59/59 проверок руководства из исходников. Добавлены интеграционные тесты полного цикла кабинета; не запускались. GitHub Actions, сборка Docker, полноценная браузерная приёмка и реальные проверки PostgreSQL/SMTP не проводились. Перед публичной эксплуатацией обязательны.
+
+## 2026-12-08 — Public customer site redesign (first implementation pass)
+
+Work is on branch `feature/customer-site-redesign`; `main` is untouched.
+
+- Replaced the minimal public home page with a responsive, multi-section service-centre landing page: animated hero, device-category showcase, service principles, searchable/filterable price list, repair process, FAQ, customer tracking panel, and contacts.
+- Motion uses local CSS/SVG and vanilla JavaScript only. Scroll reveals use IntersectionObserver; the showcase switches between device groups; price search/filter remains progressively enhanced. Reduced-motion preferences disable non-essential motion. No remote fonts, CDN scripts, WebGL, or generated banners were added.
+- First-run publication now defaults to all active categories and all active, non-zero tariff items. The owner excludes exceptions instead of selecting every item. New active tariffs automatically appear in the default all-prices mode. Old empty website settings are upgraded in memory to recommended defaults; old non-empty allow-lists remain selected-only.
+- Added an admin settings screen focused on the few useful controls: first-screen copy, visible categories, full-price/exclusions mode, and customer tracking. Costs, procurement details, wage rules, and internal evidence are not exposed.
+- Added migration 0038 to extend the restricted public price view with a safe `line_kind` label and the new default publication rules. Existing `sc_site` SELECT access is retained by CREATE OR REPLACE VIEW.
+- Added regression coverage for legacy blank website settings, default publication, and exclusions. Updated starter-catalog documentation.
+- Image/banner assets are intentionally deferred until the visual structure is reviewed, as requested. The current artwork uses the existing vector illustration plus local device icon compositions.
+- No Actions were triggered. Python tests, frontend build, PostgreSQL migration, and real browser/mobile visual acceptance still need to be run in the Codespaces environment before merging.

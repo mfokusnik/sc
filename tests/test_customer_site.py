@@ -1,7 +1,7 @@
 import re
 from fastapi.testclient import TestClient
 from app import public_site, db
-from app.models import Order, Client, PriceItem
+from app.models import Order, Client, PriceItem, Organization
 from app.website_config import normalize_tracking_phone
 from test_workflows import ok,intake
 
@@ -10,6 +10,43 @@ def test_phone_formats():
         assert normalize_tracking_phone(number)=='79001234567'
     for number in ('1234567','890012345678','9001234567x','',None):
         assert normalize_tracking_phone(number) is None
+
+def test_public_site_defaults_to_full_active_catalog_and_supports_exclusions(env,monkeypatch):
+    make,factory=env
+    admin=make()
+    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
+    def dep():
+        with factory() as session:yield session
+    public_site.app.dependency_overrides[db.db_session]=dep
+    try:
+        with factory.begin() as session:
+            included=PriceItem(category='pc',title='DEFAULT_PUBLIC_MARKER',price=65000,cost=12000,active=True)
+            excluded=PriceItem(category='pc',title='DEFAULT_PRIVATE_MARKER',price=75000,cost=15000,active=True)
+            session.add_all([included,excluded]);session.flush()
+            included_id,excluded_id=included.id,excluded.id
+            org=session.get(Organization,1)
+            org.intake_policy={**(org.intake_policy or {}),'_website':{
+                'headline':'','description':'','hours':'','tracking':False,
+                'price_ids':[],'categories':[],
+            }}
+        settings=ok(admin.get('/api/website-settings'))['settings']
+        assert settings['price_mode']=='all'
+        assert settings['price_ids']==[]
+        assert settings['excluded_price_ids']==[]
+        assert 'pc' in settings['categories'] and 'phone' in settings['categories']
+        public=TestClient(public_site.app)
+        html=public.get('/').text
+        assert 'DEFAULT_PUBLIC_MARKER' in html
+        assert 'DEFAULT_PRIVATE_MARKER' in html
+        settings['excluded_price_ids']=[excluded_id]
+        ok(admin.put('/api/website-settings',json=settings))
+        html=public.get('/').text
+        assert 'DEFAULT_PUBLIC_MARKER' in html
+        assert 'DEFAULT_PRIVATE_MARKER' not in html
+        assert '12000' not in html and '15000' not in html
+    finally:
+        public_site.app.dependency_overrides.clear()
+
 
 def test_public_site_isolated_and_tracking_private(env,monkeypatch):
     make,factory=env
@@ -34,7 +71,7 @@ def test_public_site_isolated_and_tracking_private(env,monkeypatch):
             private=PriceItem(category='pc',title='PRIVATE_COST_MARKER',price=99900,active=True)
             session.add_all([published,private]);session.flush();pid=published.id
         data=ok(admin.get('/api/website-settings'))['settings']
-        data.update(tracking=True,price_ids=[pid],categories=['pc'])
+        data.update(tracking=True,price_mode='selected',price_ids=[pid],categories=['pc'])
         ok(admin.put('/api/website-settings',json=data))
         html=public.get('/').text
         assert 'Публичная услуга' in html and 'PRIVATE_COST_MARKER' not in html and '23456' not in html
