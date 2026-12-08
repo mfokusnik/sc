@@ -115,9 +115,13 @@ def save_settings(body:WebsiteIn,db:Session=Depends(db_session),u=Depends(requir
     )))
     if active!=set(requested):
         raise HTTPException(422,'Выберите действующие позиции прайса')
-    all_active=set(db.scalars(select(PriceItem.id).where(PriceItem.active==True,PriceItem.price>0)))
-    published_count=(len(all_active-set(body.excluded_price_ids))
-                     if body.price_mode=='all' else len(body.price_ids))
+    all_rows=list(db.execute(select(PriceItem.id,PriceItem.category).where(PriceItem.active==True,PriceItem.price>0)))
+    selected_ids=set(body.price_ids)
+    excluded_ids=set(body.excluded_price_ids)
+    if body.price_mode=='all':
+        published_count=sum(1 for row in all_rows if row.category in body.categories and row.id not in excluded_ids)
+    else:
+        published_count=sum(1 for row in all_rows if row.category in body.categories and row.id in selected_ids)
     o.intake_policy={**o.intake_policy,'_website':body.model_dump()}
     event(db,u,'website.settings','organization',o.id,{'tracking':body.tracking,'price_count':published_count,'price_mode':body.price_mode})
     db.commit()
