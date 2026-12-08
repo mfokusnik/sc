@@ -135,7 +135,7 @@ def save_settings(body:WebsiteIn,request:Request,db:Session=Depends(db_session),
 def customer_link(oid:int,request:Request,db:Session=Depends(db_session),u=Depends(require('orders'))):
     get(db,Order,oid)
     url=tracking_url(db,oid,origin=customer_origin(request,website_settings(db).public_url))
-    if not url:raise HTTPException(422,'Проверка ремонта выключена или телефон клиента некорректен')
+    if not url:raise HTTPException(422,'Проверьте публикацию сайта, настройку проверки ремонта и номер телефона клиента')
     return {'url':url}
 
 @router.post('/api/orders/{oid}/customer-link/rotate')

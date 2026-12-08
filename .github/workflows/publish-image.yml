@@ -80,6 +80,34 @@ jobs:
           for host in site.localhost staff.localhost; do
             curl --noproxy '*' --fail --retry 10 --retry-all-errors --cacert /tmp/sc-test-root.crt --resolve "$host:443:127.0.0.1" "https://$host/healthz"
           done
+      - name: Check server settings in Chrome
+        run: |
+          python -m venv "$RUNNER_TEMP/sc-browser"
+          "$RUNNER_TEMP/sc-browser/bin/pip" -q install selenium==4.30.0
+          "$RUNNER_TEMP/sc-browser/bin/python" tests/vps_browser.py /tmp/sc-session
+      - name: Install and update from a registry in a clean directory
+        env:
+          POSTGRES_PASSWORD: ci-synthetic
+          SC_IMAGE: sc-build-test:local
+        run: |
+          docker compose -f compose.vps.yaml down -v
+          docker run -d --name sc-test-registry -p 127.0.0.1:5000:5000 registry:2
+          docker tag sc-build-test:local localhost:5000/sc:tested
+          docker push localhost:5000/sc:tested
+          export SC_SOURCE="file://$GITHUB_WORKSPACE"
+          export COMPOSE_PROJECT_NAME=sc-installer-test
+          export SC_IMAGE=localhost:5000/sc:tested
+          unset POSTGRES_PASSWORD
+          mkdir "$RUNNER_TEMP/sc-install"
+          cd "$RUNNER_TEMP/sc-install"
+          trap 'docker compose -f compose.vps.yaml down -v; docker rm -f sc-test-registry' EXIT
+          sh "$GITHUB_WORKSPACE/scripts/install_vps.sh"
+          sha256sum .env > before-update
+          curl -fsS -H 'Content-Type: application/json' -d '{"login":"first-admin","password":"temporary-ci-password"}' http://127.0.0.1:9232/api/setup | jq -e '.user.login == "first-admin"'
+          docker compose -f compose.vps.yaml down
+          sh "$GITHUB_WORKSPACE/scripts/install_vps.sh"
+          sha256sum -c before-update
+          curl -fsS http://127.0.0.1:9232/api/setup/status | jq -e '.required == false'
       - name: Publish tested image
         env:
           TAGS: ${{ steps.meta.outputs.tags }}

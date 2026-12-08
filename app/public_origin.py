@@ -82,6 +82,7 @@ def customer_origin(request, override=''):
     """Resolve the public port from the staff address; optional override is saved in SC."""
     explicit=normalize_origin(override)
     if explicit:return explicit
+    if os.getenv('SC_PROXY_ADMIN'):return ''
     configured=configured_origin()
     if configured:
         p=urlsplit(configured)

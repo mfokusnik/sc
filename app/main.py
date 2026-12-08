@@ -119,7 +119,9 @@ app.include_router(mobile_router)
 @app.get('/customer/{path:path}',include_in_schema=False)
 def customer_site_root(request:Request,path:str='',db:Session=Depends(db_session)):
     # Old printed links remain usable, but public pages are served only by site.
-    destination=customer_origin(request,website_settings(db).public_url)+'/'+path.lstrip('/')
+    origin=customer_origin(request,website_settings(db).public_url)
+    if not origin:raise HTTPException(404,'Публичный сайт выключен')
+    destination=origin+'/'+path.lstrip('/')
     if request.url.query:destination+='?'+request.url.query
     return RedirectResponse(destination,status_code=307,headers={'Referrer-Policy':'no-referrer'})
 

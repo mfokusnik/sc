@@ -15,6 +15,12 @@ class InfrastructureTests(unittest.TestCase):
         self.assertIn('profile shortlived',config)
         self.assertEqual(addresses(b)['staff'],'https://8.8.8.8')
 
+    def test_disabled_managed_site_has_no_customer_url(self):
+        from app.public_origin import customer_origin
+        with patch.dict('os.environ', {'SC_PROXY_ADMIN':'http://172.31.93.2:2019'}):
+            self.assertEqual(customer_origin(None), '')
+            self.assertEqual(customer_origin(None, 'https://site.example'), 'https://site.example')
+
     def test_separate_ip_ports(self):
         b=normalize(Routes(ip='8.8.8.8',site_mode='ip',staff_mode='ip'))
         self.assertEqual(addresses(b),{'site':'https://8.8.8.8:8443','staff':'https://8.8.8.8'})

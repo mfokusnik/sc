@@ -74,11 +74,11 @@ function Editor({data,dirty}){
     <Group justify="space-between" align="center">
      <div><Text fw={750} size="lg">Публичная страница</Text><Text size="sm" c="dimmed">Готовый сайт сервисного центра — без ручной сборки блоков.</Text></div>
      <Group gap="xs">
-      <Badge color="green" variant="light">Отдельный сайт · порт 9233</Badge>
-      <Button component="a" href={publishedOrigin} target="_blank" rel="noopener noreferrer" variant="light">Открыть сайт ↗</Button>
+      <Badge color={publishedOrigin?"green":"gray"} variant="light">{publishedOrigin?"Отдельный сайт · порт 9233":"Сайт не опубликован"}</Badge>
+      {publishedOrigin&&<Button component="a" href={publishedOrigin} target="_blank" rel="noopener noreferrer" variant="light">Открыть сайт ↗</Button>}
      </Group>
     </Group>
-    <Text size="sm" c="dimmed">Сайт работает отдельно от рабочего интерфейса на порту 9233. Адрес определяется автоматически. Если у сайта есть собственный публичный адрес, его можно указать ниже — без изменения ENV. Название, логотип, фирменный цвет, телефон и адрес берутся из настроек организации.</Text>
+    <Text size="sm" c="dimmed">{data.managed_proxy?"Публичный адрес сайта задаётся в разделе «Сервер и домены».":"Сайт работает отдельно на порту 9233. При необходимости укажите его публичный адрес ниже."} Название, логотип, фирменный цвет, телефон и адрес берутся из настроек организации.</Text>
     <TextInput label="Публичный адрес сайта" description={data.managed_proxy?'Адрес задаётся в разделе «Сервер и домены».':'Необязательно. Адрес для клиентов: '+publishedOrigin} placeholder="Определяется автоматически" value={v.public_url||''} maxLength={300} onChange={event=>patch({public_url:event.currentTarget.value})} disabled={action.busy||data.managed_proxy}/>
     <Divider/>
     <Text fw={700}>Первый экран</Text>
