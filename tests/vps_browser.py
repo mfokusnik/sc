@@ -30,7 +30,8 @@ def main(cookie_file):
         wait.until(lambda driver: 'Маршруты сохранены' in driver.find_element(By.TAG_NAME, 'body').text)
         browser.refresh()
         wait.until(lambda driver: address(driver).get_attribute('value') == '8.8.8.8')
-        wait.until(lambda driver: 'Сайт не опубликован' in driver.find_element(By.TAG_NAME, 'body').text)
+        wait.until(lambda driver: driver.find_element(By.XPATH, "//*[text()='Сайт не опубликован']").is_displayed())
+        assert not browser.find_elements(By.LINK_TEXT, 'Открыть сайт ↗')
 
 
 if __name__ == '__main__':
