@@ -641,3 +641,15 @@ LANDING_CSS += """
 """
 
 LANDING_CSS += """[hidden]{display:none!important}.site-home .hero-float,.site-home .hero-art-glow{animation-iteration-count:2}.site-home .chapter-price-link:focus-visible,.chapter-link:focus-visible,.quick-route a:focus-visible{outline-offset:4px}"""
+
+
+LANDING_CSS += """
+.site-home .site-section[id],.story-showcase .service-chapter[id]{scroll-margin-top:var(--header-offset,110px)}
+.price-search-footer{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:10px}
+.price-search-footer .price-count{margin:0}
+.price-reset{background:transparent;color:var(--brand-ink);border:1px solid #cad8cc;border-radius:999px;padding:7px 12px;font-size:13px;line-height:1.4;min-height:36px}
+.price-reset:hover{background:var(--brand-soft)}
+.chapter-price-preview li strong small{font-size:10px;font-weight:500}
+@media(max-width:760px){.price-reset{min-height:44px}.price-search-footer{align-items:flex-start}}
+@media(prefers-reduced-motion:reduce){.reading-progress{transition:none}}
+"""

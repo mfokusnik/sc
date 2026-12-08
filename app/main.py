@@ -214,7 +214,7 @@ def logout(request:Request,response:Response,db:Session=Depends(db_session),u=De
     db.execute(delete(LoginSession).where(LoginSession.token_hash==sha(request.cookies[COOKIE]))); db.commit(); response.delete_cookie(COOKIE,path='/'); return {'ok':True}
 @app.get('/api/meta')
 def meta(db:Session=Depends(db_session),u=Depends(current)):
-    o=org(db); return {'categories':category_labels(db),'equipment_catalog':equipment_catalog(db),'statuses':status_labels(db),'status_variants':status_variants(db),'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name,'timezone':o.timezone,'today':business_date(db),'intake_policy':public_policy(db),'storage_locations':o.storage_locations,'journal_layout':layout_snapshot(db) if can(u,'orders') else None,'device_library_enabled':o.device_library_enabled,'customer_tracking_enabled':bool(site_origin() and website_settings(db).tracking)}
+    o=org(db); return {'categories':category_labels(db),'equipment_catalog':equipment_catalog(db),'statuses':status_labels(db),'status_variants':status_variants(db),'part_statuses':PART_STATUSES,'doc_kinds':DOC_KINDS,'diagnosis_fee':o.diagnosis_fee,'organization':o.name,'timezone':o.timezone,'today':business_date(db),'intake_policy':public_policy(db),'storage_locations':o.storage_locations,'journal_layout':layout_snapshot(db) if can(u,'orders') else None,'device_library_enabled':o.device_library_enabled,'customer_tracking_enabled':website_settings(db).tracking}
 def text_matches(column, q):
     return func.lower(column).contains(q.lower(), autoescape=True)
 

@@ -28,6 +28,7 @@ jobs:
           python-version: '3.13'
           cache: pip
       - name: Clean Docker installation using the actual installer
+        id: install
         run: |
           python scripts/install_docker.py
           curl --fail --silent --show-error http://127.0.0.1:9232/healthz
@@ -46,6 +47,7 @@ jobs:
           PY
           docker compose exec -T db psql -U service -d service -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version'
       - name: Restart existing containers without losing the database
+        id: restart
         run: |
           docker compose restart
           docker compose up -d --wait
@@ -60,7 +62,7 @@ jobs:
           python -m app.bootstrap
           python -m pytest -q
       - name: Customer landing browser acceptance
-        if: success()
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.restart.outcome == 'success' }}
         run: |
           playwright install --with-deps chromium
           python scripts/customer_site_smoke.py

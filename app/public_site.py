@@ -198,7 +198,13 @@ def showcase_section(visible,prices):
             f'<span class="chapter-menu-icon">{category_icon(keys[0])}</span><span class="chapter-menu-arrow" aria-hidden="true">↓</span></a>'
         )
         symptoms=''.join(f'<li>{e(symptom)}</li>' for symptom in story[1:])
-        links=''.join(f'<a href="#prices" class="chapter-price-link" data-price-jump="{e(k)}">{e(labels[k])} <span aria-hidden="true">↗</span></a>' for k in keys)
+        priced_keys={p.category for p in prices}
+        links=''.join(
+            f'<a href="#prices" class="chapter-price-link" data-price-jump="{e(k)}">{e(labels[k])} <span aria-hidden="true">↗</span></a>'
+            if k in priced_keys else
+            f'<a href="#contacts" class="chapter-price-link">{e(labels[k])} — уточнить цену <span aria-hidden="true">↗</span></a>'
+            for k in keys
+        )
         panels.append(
             f'<article class="showcase-panel service-chapter chapter-{e(key)}" id="showcase-panel-{e(key)}" data-showcase-panel="{e(key)}" aria-labelledby="showcase-heading-{e(key)}">'
             f'<div class="chapter-visual" data-scene><span class="chapter-index" aria-hidden="true">{i:02d}</span>'
@@ -234,7 +240,7 @@ def sitemap(request:Request):
     if not origin:return Response(status_code=404)
     xml=('<?xml version="1.0" encoding="UTF-8"?>'
          '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-         f'<url><loc>{e(origin)}</loc></url></urlset>')
+         f'<url><loc>{e(origin)}/</loc></url></urlset>')
     return Response(xml,media_type='application/xml; charset=utf-8')
 
 @app.get('/',response_class=HTMLResponse)
@@ -330,7 +336,8 @@ def home(request:Request,db:Session=Depends(db_session)):
             '<label class="price-search"><span class="sr-only">Найти услугу или модель</span>'
             '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>'
             '<input type="search" id="price-search" placeholder="Найти услугу или модель" autocomplete="off"></label>'
-            '<p class="price-count" role="status" aria-live="polite"></p></div>'
+            '<div class="price-search-footer"><p class="price-count" role="status" aria-live="polite"></p>'
+            '<button type="button" class="price-reset" data-price-reset hidden>Сбросить фильтры</button></div></div>'
         )
     price_content=(
         '<div class="price-layout"><div class="price-intro" data-reveal><p class="section-kicker">ПОНЯТНАЯ СТОИМОСТЬ</p>'

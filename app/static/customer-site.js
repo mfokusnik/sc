@@ -11,12 +11,16 @@
   const groups = Array.from(document.querySelectorAll('[data-price-group]'));
   if (toolbar && input && groups.length) {
     const count = toolbar.querySelector('[role="status"]');
+    const reset = toolbar.querySelector('[data-price-reset]');
+    const compactModel = value => normal(value).replace(/[^a-zа-я0-9]/g, '');
     const filters = Array.from(toolbar.querySelectorAll('[data-price-filter]'));
     let activeCategory = 'all';
     toolbar.hidden = false;
 
     const filter = (updateOpen = false) => {
       const words = normal(input.value).split(/\s+/).filter(Boolean);
+      const compact = compactModel(input.value);
+      const modelLike = /[a-zа-я]/i.test(compact) && /[0-9]/.test(compact) && compact.length >= 4;
       let matches = 0;
       for (const group of groups) {
         const category = group.dataset.category || '';
@@ -25,7 +29,7 @@
         let visible = 0;
         for (const row of group.querySelectorAll('[data-price-row]')) {
           const haystack = normal(label + ' ' + row.textContent);
-          const match = categoryMatches && words.every(word => haystack.includes(word));
+          const match = categoryMatches && (words.every(word => haystack.includes(word)) || (modelLike && compactModel(row.textContent).includes(compact)));
           row.hidden = !match;
           if (match) visible += 1;
         }
@@ -38,6 +42,7 @@
         button.classList.toggle('is-active', selected);
         button.setAttribute('aria-pressed', String(selected));
       }
+      if (reset) reset.hidden = activeCategory === 'all' && !input.value.trim();
       if (count) {
         count.textContent = matches
           ? 'Найдено: ' + matches + ' ' + (matches%100>=11&&matches%100<=14?'позиций':matches%10===1?'позиция':matches%10>=2&&matches%10<=4?'позиции':'позиций')
@@ -46,6 +51,12 @@
     };
 
     input.addEventListener('input', () => filter(true));
+    reset?.addEventListener('click', () => {
+      activeCategory = 'all';
+      input.value = '';
+      filter(true);
+      input.focus({preventScroll:true});
+    });
     toolbar.addEventListener('click', event => {
       const button = event.target.closest('[data-price-filter]');
       if (!button || !toolbar.contains(button)) return;
@@ -72,6 +83,14 @@
   const scenes = Array.from(document.querySelectorAll('[data-scene]'));
   const process = document.querySelector('[data-process-steps]');
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  // The Russian navigation may wrap onto extra lines at narrow widths.
+  const header = document.querySelector('header');
+  const measureHeader = () => {
+    if (header) document.documentElement.style.setProperty('--header-offset', Math.ceil(header.getBoundingClientRect().height + 16) + 'px');
+  };
+  measureHeader();
+  if (header && 'ResizeObserver' in window) new ResizeObserver(measureHeader).observe(header);
+  window.addEventListener('resize', measureHeader, {passive:true});
   let pending = false;
   const clamp = value => Math.max(0, Math.min(1, value));
   const current = nodes => {

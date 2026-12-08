@@ -28,13 +28,27 @@ def main():
             expect(page.locator('[data-price-group][data-category="cartridge"]')).to_be_hidden()
             page.locator('[data-price-filter="cartridge"]').click()
             expect(page.locator('[data-price-group][data-category="cartridge"][open]')).to_be_visible()
-            page.locator('#price-search').fill('CE285A')
+            page.locator('#price-search').fill('CE 285-A')
             expect(page.locator('[data-price-row]:visible')).to_have_count(1)
             expect(page.locator('[data-price-row]:visible')).to_contain_text('CE285A')
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),width
             assert not errors,errors
             page.screenshot(path=str(target/f'prices-{width}.png'),full_page=True)
+            page.locator('[data-price-reset]').click()
+            expect(page.locator('#price-search')).to_have_value('')
+            expect(page.locator('[data-price-group][open]')).to_have_count(0)
             page.close()
+        # Also exercise real motion, not just the reduced-motion layout.
+        page=browser.new_page(viewport={'width':1440,'height':900},reduced_motion='no-preference')
+        errors=[]
+        page.on('pageerror',lambda error:errors.append(str(error)))
+        page.goto(URL,wait_until='networkidle')
+        page.locator('[data-showcase-panel="printing"] .chapter-visual').scroll_into_view_if_needed()
+        expect(page.locator('[data-showcase-panel="printing"] [data-scene]')).to_have_class('chapter-visual scene-in-view')
+        page.wait_for_function("document.querySelector('[data-reading-progress]').style.transform !== 'scaleX(0)'")
+        assert not errors,errors
+        page.screenshot(path=str(target/'motion-printing.png'))
+        page.close()
         page=browser.new_page(viewport={'width':375,'height':900},java_script_enabled=False)
         page.goto(URL)
         expect(page.locator('[data-showcase-panel="printing"]')).to_be_visible()
