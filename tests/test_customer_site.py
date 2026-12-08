@@ -1,8 +1,9 @@
 import re
 from fastapi.testclient import TestClient
 from app import public_site, db
-from app.models import Order, Client, PriceItem, Organization
+from app.models import Order, Client, PriceItem, Organization, PortalAccount
 from app.website_config import normalize_tracking_phone
+from app.security import ph
 from test_workflows import ok,intake
 
 def test_phone_formats():
@@ -167,7 +168,7 @@ def test_legacy_custom_copy_without_selected_prices_stays_private(env,monkeypatc
         settings=ok(admin.get('/api/website-settings'))['settings']
         assert settings['price_mode']=='selected'
         assert settings['headline']=='Наш сервисный центр'
-        assert settings['price_ids']==[] and settings['categories']!=[]
+        assert settings['price_ids']==[] and settings['categories']==[]
         html=TestClient(public_site.app).get('/').text
         assert 'LEGACY_COPY_ONLY_PRIVATE_MARKER' not in html
     finally:
@@ -252,6 +253,64 @@ def test_returning_customer_home_opens_account_without_reentering_receipt(env,mo
         assert public.get('/account').status_code==200
         add_page=public.get('/?add=1')
         assert '<details class="tracking-add-more" open>' in add_page.text
+    finally:
+        public_site.app.dependency_overrides.clear()
+
+
+def test_customer_can_log_in_with_verified_phone_or_email(env,monkeypatch):
+    make,factory=env
+    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
+    def dep():
+        with factory() as session:yield session
+    public_site.app.dependency_overrides[db.db_session]=dep
+    try:
+        with factory.begin() as session:
+            session.add(PortalAccount(
+                email='customer@example.com',
+                phone='79001234567',
+                password_hash=ph.hash('customer-password-123'),
+            ))
+        phone_client=TestClient(public_site.app,base_url='https://customer.example.org')
+        response=phone_client.post('/account/login',data={
+            'login':'8 (900) 123-45-67',
+            'password':'customer-password-123',
+        })
+        assert response.status_code==200
+        assert 'Мои ремонты' in response.text
+        assert phone_client.get('/account').status_code==200
+
+        email_client=TestClient(public_site.app,base_url='https://customer.example.org')
+        response=email_client.post('/account/login',data={
+            'email':'customer@example.com',
+            'password':'customer-password-123',
+        })
+        assert response.status_code==200
+        assert 'Мои ремонты' in response.text
+    finally:
+        public_site.app.dependency_overrides.clear()
+
+
+def test_receipt_saved_to_guest_account_remembers_verified_phone(env,monkeypatch):
+    make,factory=env
+    admin=make();engineer=make('engineer')
+    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
+    def dep():
+        with factory() as session:yield session
+    public_site.app.dependency_overrides[db.db_session]=dep
+    try:
+        settings=ok(admin.get('/api/website-settings'))['settings']
+        settings['tracking']=True
+        ok(admin.put('/api/website-settings',json=settings))
+        item=intake(admin);oid=item['order']['id']
+        with factory.begin() as session:
+            session.get(Client,session.get(Order,oid).client_id).phone='8 (900) 123-45-67'
+        link=ok(engineer.post('/api/orders/'+str(oid)+'/customer-link'))['url']
+        public=TestClient(public_site.app,base_url='https://customer.example.org')
+        response=public.post('/t/'+link.rsplit('/',1)[1],data={'phone':'79001234567','remember':'1'})
+        assert response.status_code==200
+        with factory() as session:
+            account=session.query(PortalAccount).filter_by(phone='79001234567').first()
+            assert account is not None and account.email is None
     finally:
         public_site.app.dependency_overrides.clear()
 

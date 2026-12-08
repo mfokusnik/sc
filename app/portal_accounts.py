@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from .db import db_session
 from .models import PortalAccount, PortalSession, PortalGrant, PortalChallenge, CustomerTracking, Order, now
 from .security import sha, ph, verify, DUMMY_HASH
-from .website_config import site_origin, TOKEN
+from .website_config import site_origin, TOKEN, normalize_tracking_phone
 from .site_data import settings as website_settings, tracked_orders
 from .access import mail_config, mail_ready, send_mail, email_valid
 
@@ -34,6 +34,25 @@ def enabled(db):
 def normalized_email(value):
     value=value.strip().lower()
     return value if value and value.isascii() and len(value)<=254 and email_valid(value) else None
+
+def normalized_login(value):
+    if not isinstance(value,str) or len(value)>254:return None,None
+    email=normalized_email(value)
+    if email:return 'email',email
+    phone=normalize_tracking_phone(value)
+    if phone:return 'phone',phone
+    return None,None
+
+def verified_account_phone(db,account_id):
+    source=tracked_orders(db);c=source.c
+    row=db.execute(
+        select(c.phone).join(PortalGrant,PortalGrant.order_id==c.id).where(
+            PortalGrant.account_id==account_id,
+            PortalGrant.client_id==c.client_id,
+            PortalGrant.tracking_token==c.token,
+        ).order_by(PortalGrant.created_at.asc()).limit(1)
+    ).first()
+    return normalize_tracking_phone(row.phone) if row else None
 
 def password_valid(value):
     return 12<=len(value)<=128 and len(value.encode('utf-8'))<=512 and '\x00' not in value
@@ -77,6 +96,10 @@ def remember_order(db,request,response,order_id,client_id,token):
         account=PortalAccount()
         db.add(account);db.flush()
     insert=pg_insert if db.bind.dialect.name=='postgresql' else sqlite_insert
+    if not account.phone:
+        source=tracked_orders(db);c=source.c
+        row=db.execute(select(c.phone).where(c.id==order_id,c.client_id==client_id,c.token==token)).first()
+        account.phone=normalize_tracking_phone(row.phone) if row else None
     db.execute(insert(PortalGrant).values(account_id=account.id,order_id=order_id,client_id=client_id,tracking_token=token,created_at=now()).on_conflict_do_update(index_elements=['account_id','order_id'],set_={'client_id':client_id,'tracking_token':token}))
     if not session:return new_session(db,account,request,response)
     db.commit()
@@ -95,6 +118,7 @@ def form(action,fields,button,session=None):
     return f'<form class="form" method="post" action="{action}">{hidden}{fields}<button type="submit">{button}</button></form>'
 
 EMAIL='<label for="email">Электронная почта</label><input id="email" name="email" type="email" autocomplete="email" maxlength="254" required>'
+LOGIN='<label for="login">Электронная почта или телефон</label><input id="login" name="login" type="text" inputmode="email" autocomplete="username" maxlength="254" required>'
 PASSWORD='<label for="password">Пароль</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required><p class="muted">Не менее 12 символов.</p>'
 CODE='<label for="code">Код из письма</label><input id="code" name="code" autocomplete="one-time-code" maxlength="22" required spellcheck="false">'
 def panel(title,body,error=''):
@@ -102,9 +126,9 @@ def panel(title,body,error=''):
     msg=f'<div class="error" role="alert">{e(error)}</div>' if error else ''
     return f'<section class="status-card"><h1>{e(title)}</h1>{msg}{body}</section>'
 def login_view(db,error='',status=200):
-    fields=EMAIL+PASSWORD.replace('new-password','current-password').replace(' minlength="12"','').replace('<p class="muted">Не менее 12 символов.</p>','')
+    fields=LOGIN+PASSWORD.replace('new-password','current-password').replace(' minlength="12"','').replace('<p class="muted">Не менее 12 символов.</p>','')
     fields+='<label class="remember"><input type="checkbox" name="transfer" value="1"> Добавить ремонты, сохранённые на этом устройстве</label>'
-    return page(db,panel('Вход в кабинет',form('/account/login',fields,'Войти')+'<p><a href="/account/recovery">Забыли пароль?</a></p><p>Первый визит? <a href="/#track">Проверьте заявку по квитанции</a>.</p>',error),'Вход',status)
+    return page(db,panel('Вход в кабинет','<p>Входите по подтверждённой почте или по телефону из сохранённой квитанции.</p>'+form('/account/login',fields,'Войти')+'<p><a href="/account/recovery">Забыли пароль?</a></p><p>Первый визит? <a href="/#track">Проверьте заявку по квитанции</a>.</p>',error),'Вход',status)
 def order_cards(rows):
     from .public_site import e,STEPS
     from .domain import order_number
@@ -137,7 +161,7 @@ def account_page(request:Request,section:Literal['active','completed']='active',
         body+='</div>'
     body+='</section>'
     body+='<div class="card"><h3>Добавить ремонт</h3><p>Откройте ссылку или отсканируйте QR с новой квитанции и подтвердите телефон. Заявка появится здесь.</p><a class="button" href="/?add=1#track">Добавить по квитанции</a></div>'
-    if not account.email:body+='<p><a href="/account/login">Уже есть кабинет? Войти по почте</a> · При входе можно перенести сохранённые здесь ремонты в свой кабинет.</p>'
+    if not account.email:body+='<p><a href="/account/login">Уже есть кабинет? Войти по почте или телефону</a> · При входе можно перенести сохранённые здесь ремонты в свой кабинет.</p>'
     return page(db,body,'Мои ремонты')
 
 @router.get('/account/login',response_class=HTMLResponse)
@@ -145,13 +169,18 @@ def login_get(db:Session=Depends(db_session)):
     return login_view(db) if enabled(db) else unavailable(db)
 
 @router.post('/account/login',response_class=HTMLResponse)
-def login_post(request:Request,email:str=Form(...,max_length=254),password:str=Form(...,max_length=128),transfer:str=Form('',max_length=1),db:Session=Depends(db_session)):
+def login_post(request:Request,login:str=Form('',max_length=254),email:str=Form('',max_length=254),password:str=Form(...,max_length=128),transfer:str=Form('',max_length=1),db:Session=Depends(db_session)):
     from .public_site import allow_ip
     if not enabled(db):return unavailable(db)
     if not allow_ip(request):return login_view(db,'Попробуйте позже.',429)
-    email=normalized_email(email)
-    error='Не удалось войти. Проверьте почту и пароль или попробуйте позже.'
-    account=db.scalar(select(PortalAccount).where(PortalAccount.email==email)) if email else None
+    kind,value=normalized_login(login or email)
+    error='Не удалось войти. Проверьте почту или телефон и пароль либо попробуйте позже.'
+    account=None
+    if kind=='email':
+        account=db.scalar(select(PortalAccount).where(PortalAccount.email==value))
+    elif kind=='phone':
+        matches=list(db.scalars(select(PortalAccount).where(PortalAccount.phone==value,PortalAccount.password_hash!=None).limit(2)))
+        if len(matches)==1:account=matches[0]
     if account and account.password_hash:
         t=now();expired=or_(PortalAccount.failed_at==None,PortalAccount.failed_at<=t-timedelta(minutes=15))
         reserved=db.execute(update(PortalAccount).where(PortalAccount.id==account.id,or_(expired,PortalAccount.failures<8)).values(failed_at=case((expired,t),else_=PortalAccount.failed_at),failures=case((expired,1),else_=PortalAccount.failures+1))).rowcount
@@ -159,6 +188,8 @@ def login_post(request:Request,email:str=Form(...,max_length=254),password:str=F
         db.refresh(account)
         if not account.password_hash or not verify(password,account.password_hash):db.commit();return login_view(db,error,400)
         account.failures=0;account.failed_at=None
+        if not account.phone:
+            account.phone=verified_account_phone(db,account.id)
         # Merge only explicitly proven grants in this browser, and only on opt-in.
         guest,_=current_portal(db,request)
         if transfer=='1' and guest and not guest.email and guest.id!=account.id:
@@ -263,6 +294,10 @@ def register_confirm(request:Request,email:str=Form(...,max_length=254),code:str
     try:
         changed=db.execute(update(PortalAccount).where(PortalAccount.id==account.id,PortalAccount.email==None).values(email=email,password_hash=ph.hash(password))).rowcount
         if changed!=1:db.rollback();return RedirectResponse('/account',303)
+        db.flush()
+        db.refresh(account)
+        if not account.phone:
+            account.phone=verified_account_phone(db,account.id)
         db.flush()
         db.execute(delete(PortalSession).where(PortalSession.account_id==account.id,PortalSession.token_hash!=session.token_hash))
         db.execute(delete(PortalChallenge).where(PortalChallenge.account_id==account.id))

@@ -549,6 +549,9 @@ class PortalAccount(Base):
     __tablename__='portal_accounts'
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str|None] = mapped_column(String(254),unique=True,nullable=True)
+    # A phone alias is populated only from a receipt+phone-verified order.
+    # It is intentionally non-unique: shared numbers must fall back to email.
+    phone: Mapped[str|None] = mapped_column(String(16),nullable=True,index=True)
     password_hash: Mapped[str|None] = mapped_column(Text,nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
     failed_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
