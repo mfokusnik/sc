@@ -126,7 +126,9 @@ def print_batch(batch_id:UUID,request:Request,db:Session=Depends(db_session),u=D
     if not docs: raise HTTPException(404,'Приём не найден')
     origin=public_origin(request)
     layout=selected_layout(db,request.query_params.get('template'),'intake')
-    pages=[render(d,origin,layout=layout) for d in docs]
+    from .website_config import receipt_tracking
+    pages=[render(d,origin,layout=layout,customer_url=receipt_tracking(db,d,layout,commit=False)) for d in docs]
+    db.commit()
     # Each original receipt remains an immutable snapshot. Print them in one browser tab.
     head=pages[0].split('</head>',1)[0]
     head+='<style>@media print{.paper:not(:last-child){break-after:page}}</style></head>'

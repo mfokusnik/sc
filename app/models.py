@@ -535,3 +535,11 @@ class RefillExtraNorm(Base):
     material_id: Mapped[int] = mapped_column(ForeignKey('toner_materials.id'),primary_key=True)
     grams: Mapped[int] = mapped_column(BigInteger)
     __table_args__=(CheckConstraint('grams > 0'),)
+
+
+class CustomerTracking(Base):
+    __tablename__='customer_tracking'
+    order_id: Mapped[int] = mapped_column(ForeignKey('orders.id',ondelete='CASCADE'),primary_key=True)
+    token: Mapped[str] = mapped_column(String(22),unique=True,nullable=False)
+    window_started: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer,default=0,nullable=False)

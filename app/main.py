@@ -41,6 +41,8 @@ from .intake_config import router as intake_config_router, public_policy, extra_
 app=FastAPI(title='Мастерская / Service Center',version='1.0.1',docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(frontdesk_router)
 app.include_router(print_layouts_router)
+from .website_config import router as website_router, receipt_tracking
+app.include_router(website_router)
 app.include_router(import_router)
 app.include_router(analytics_router)
 app.include_router(client_router)
@@ -700,7 +702,7 @@ def print_label(oid:int,request:Request,db:Session=Depends(db_session),u=Depends
 def print_doc(did:int,request:Request,db:Session=Depends(db_session),u=Depends(require('orders'))):
     doc=get(db,Document,did)
     layout=selected_layout(db,request.query_params.get('template'),doc.kind)
-    return HTMLResponse(render(doc,public_origin(request),request.query_params.get('auto')=='1',layout=layout))
+    return HTMLResponse(render(doc,public_origin(request),request.query_params.get('auto')=='1',layout=layout,customer_url=receipt_tracking(db,doc,layout)))
 MAX_IMAGE=10*1024*1024
 Image.MAX_IMAGE_PIXELS=25_000_000
 @app.post('/api/orders/{oid}/attachments',status_code=201)

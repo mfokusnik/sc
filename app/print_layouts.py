@@ -51,6 +51,7 @@ class PrintLayout(Strict):
     columns:Literal[1,2]=2
     compact:bool=False
     show_qr:bool=True
+    show_customer_tracking:bool=True
     active:bool=True
     blocks:list[TextBlock]=Field(default_factory=list,max_length=8)
     body:str=Field(default='',max_length=6000)
@@ -128,7 +129,9 @@ def preview_html(request,db,layout,embedded=False):
     o=org(db)
     snapshot={'organization':{k:getattr(o,k) for k in ('name','inn','ogrn','address','phone','terms')},'client':{'name':'Иван Иванов','phone':'+7 (900) 000-00-00'},'order_id':123,'order_number':'000123','kind':layout.kind,'revision':1,'issued_at':'2026-01-01T00:00:00Z','employee':'Сотрудник','category':'Принтер','device':'HP LaserJet Pro M1132','serial_number':'DEMO-123456','issue':'Не захватывает бумагу','kit':'Кабель питания','condition':'Следы эксплуатации','diagnosis_fee':50000,'diagnosis_conditional':True,'diagnosis':'Неисправность узла подачи' if layout.kind!='intake' else '', 'lines':[{'title':'Ремонт узла подачи','qty':1,'unit_price':150000,'discount':0,'total':150000,'warranty_months':3,'warranty_until':'2026-04-01'}] if layout.kind!='intake' else [],'total':150000 if layout.kind!='intake' else 0,'extra_fields':[{'label':'Дополнительное поле','value':'Пример'}],'paid':False,'print_options':o.intake_policy.get('_printing',{})}
     doc=SimpleNamespace(id=0,snapshot=snapshot,digest='Предпросмотр')
-    html=render(doc,public_origin(request),layout=layout)
+    from .website_config import site_origin
+    demo=(site_origin() or 'https://example.invalid')+'/t/DEMO-ONLY-NOT-A-LINK'
+    html=render(doc,public_origin(request),layout=layout,customer_url=demo if layout.kind=='intake' and layout.show_customer_tracking else None)
     if embedded:
         width,height=(210,297) if layout.paper=='A4' else (148,210)
         if layout.orientation=='landscape':width,height=height,width
