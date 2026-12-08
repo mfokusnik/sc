@@ -2,6 +2,7 @@
 from datetime import timedelta
 from pathlib import Path
 from html import escape
+import ipaddress
 import re, secrets, threading, time
 from fastapi import FastAPI, Depends, Form, Request
 from fastapi.responses import HTMLResponse, Response, FileResponse
@@ -365,8 +366,41 @@ def home(request:Request,db:Session=Depends(db_session)):
 
 _lock=threading.Lock()
 _buckets={}
+
+def client_ip(request):
+    peer=request.client.host if request.client else 'unknown'
+    try:
+        peer_address=ipaddress.ip_address(peer.split('%',1)[0])
+    except ValueError:
+        return peer
+    if isinstance(peer_address,ipaddress.IPv6Address) and peer_address.ipv4_mapped:
+        peer_address=peer_address.ipv4_mapped
+    trusted=[]
+    for value in os.getenv('SC_SITE_TRUSTED_PROXY_IPS','').split(','):
+        value=value.strip()
+        if not value:continue
+        try:trusted.append(ipaddress.ip_network(value,strict=False))
+        except ValueError:continue
+    def is_trusted(address):
+        return any(address.version==network.version and address in network for network in trusted)
+    if not is_trusted(peer_address):return str(peer_address)
+    forwarded=[]
+    for value in request.headers.get('x-forwarded-for','').split(','):
+        value=value.strip()
+        if not value:continue
+        try:address=ipaddress.ip_address(value.split('%',1)[0])
+        except ValueError:continue
+        if isinstance(address,ipaddress.IPv6Address) and address.ipv4_mapped:
+            address=address.ipv4_mapped
+        forwarded.append(address)
+    # Walk from the socket peer towards the client. Ignore trusted proxies and
+    # stop at the first untrusted address; never trust a client-supplied left edge.
+    for address in reversed(forwarded):
+        if not is_trusted(address):return str(address)
+    return str(peer_address)
+
 def allow_ip(request):
-    key=request.client.host if request.client else 'unknown';t=time.monotonic()
+    key=client_ip(request);t=time.monotonic()
     with _lock:
         if len(_buckets)>=4096:
             for k in list(_buckets):

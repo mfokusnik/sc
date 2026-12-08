@@ -62,6 +62,7 @@ services:
       SC_SITE_MODE: "1"
       SC_SITE_DB_PASSWORD: ${SC_SITE_DB_PASSWORD:-}
       SC_SITE_ORIGIN: ${SC_SITE_ORIGIN:-}
+      SC_SITE_TRUSTED_PROXY_IPS: ${SC_SITE_TRUSTED_PROXY_IPS:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     depends_on:
       web:

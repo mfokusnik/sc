@@ -1,4 +1,5 @@
 import re
+from types import SimpleNamespace
 from fastapi.testclient import TestClient
 from app import public_site, db
 from app.models import Order, Client, PriceItem, Organization, PortalAccount, PortalGrant
@@ -415,4 +416,17 @@ def test_customer_login_rejects_missing_csrf_token(env,monkeypatch):
         assert response.status_code==200 and 'Мои ремонты' in response.text
     finally:
         public_site.app.dependency_overrides.clear()
+
+def test_rate_limit_uses_forwarded_ip_only_from_trusted_proxy(monkeypatch):
+    monkeypatch.setenv('SC_SITE_TRUSTED_PROXY_IPS','127.0.0.1,10.0.0.0/8')
+    request=SimpleNamespace(
+        client=SimpleNamespace(host='127.0.0.1'),
+        headers={'x-forwarded-for':'198.51.100.23, 10.2.3.4'},
+    )
+    assert public_site.client_ip(request)=='198.51.100.23'
+    request.client.host='198.51.100.24'
+    assert public_site.client_ip(request)=='198.51.100.24'
+    monkeypatch.setenv('SC_SITE_TRUSTED_PROXY_IPS','')
+    request.client.host='127.0.0.1'
+    assert public_site.client_ip(request)=='127.0.0.1'
 
