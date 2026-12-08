@@ -55,6 +55,7 @@ def test_installer_recreates_only_web_after_database_auth(monkeypatch):
         ('up','-d','--wait','db'),
         'auth',
         ('up','-d','--build','--wait','--remove-orphans','--no-deps','--force-recreate','web'),
+        ('up','-d','--build','--wait','--no-deps','--force-recreate','site'),
         ('config','--format','json'),
     ]
 

@@ -11,25 +11,30 @@
   const groups = Array.from(document.querySelectorAll('[data-price-group]'));
   if (toolbar && input && groups.length) {
     const count = toolbar.querySelector('[role="status"]');
+    const reset = toolbar.querySelector('[data-price-reset]');
+    const compactModel = value => normal(value).replace(/[^a-zа-я0-9]/g, '');
     const filters = Array.from(toolbar.querySelectorAll('[data-price-filter]'));
     let activeCategory = 'all';
     toolbar.hidden = false;
 
-    const filter = () => {
+    const filter = (updateOpen = false) => {
       const words = normal(input.value).split(/\s+/).filter(Boolean);
+      const compact = compactModel(input.value);
+      const modelLike = /[a-zа-я]/i.test(compact) && /[0-9]/.test(compact) && compact.length >= 4;
       let matches = 0;
       for (const group of groups) {
         const category = group.dataset.category || '';
         const categoryMatches = activeCategory === 'all' || category === activeCategory;
-        const label = normal(group.querySelector('h3')?.textContent);
+        const label = normal(group.querySelector('.price-group-title')?.textContent);
         let visible = 0;
         for (const row of group.querySelectorAll('[data-price-row]')) {
           const haystack = normal(label + ' ' + row.textContent);
-          const match = categoryMatches && words.every(word => haystack.includes(word));
+          const match = categoryMatches && (words.every(word => haystack.includes(word)) || (modelLike && compactModel(row.textContent).includes(compact)));
           row.hidden = !match;
           if (match) visible += 1;
         }
         group.hidden = visible === 0;
+        if (updateOpen) group.open = visible > 0 && (words.length > 0 || activeCategory !== 'all');
         matches += visible;
       }
       for (const button of filters) {
@@ -37,46 +42,109 @@
         button.classList.toggle('is-active', selected);
         button.setAttribute('aria-pressed', String(selected));
       }
+      if (reset) reset.hidden = activeCategory === 'all' && !input.value.trim();
       if (count) {
         count.textContent = matches
-          ? 'Найдено позиций: ' + matches
+          ? 'Найдено: ' + matches + ' ' + (matches%100>=11&&matches%100<=14?'позиций':matches%10===1?'позиция':matches%10>=2&&matches%10<=4?'позиции':'позиций')
           : 'Ничего не найдено. Измените запрос или категорию.';
       }
     };
 
-    input.addEventListener('input', filter);
+    input.addEventListener('input', () => filter(true));
+    reset?.addEventListener('click', () => {
+      activeCategory = 'all';
+      input.value = '';
+      filter(true);
+      input.focus({preventScroll:true});
+    });
     toolbar.addEventListener('click', event => {
       const button = event.target.closest('[data-price-filter]');
       if (!button || !toolbar.contains(button)) return;
       activeCategory = button.dataset.priceFilter || 'all';
-      filter();
+      filter(true);
     });
-    filter();
+    for (const link of document.querySelectorAll('[data-price-jump]')) {
+      link.addEventListener('click', () => {
+        const key = link.dataset.priceJump;
+        activeCategory = filters.some(b => b.dataset.priceFilter === key) ? key : 'all';
+        input.value = '';
+        filter(true);
+      });
+    }
+    filter(true);
   }
 
-  // Compact device showcase: keyboard-accessible tabs with a no-JS fallback.
-  for (const showcase of document.querySelectorAll('[data-showcase]')) {
-    const tabs = showcase.querySelector('[data-showcase-tabs]');
-    const buttons = Array.from(showcase.querySelectorAll('[data-showcase-tab]'));
-    const panels = Array.from(showcase.querySelectorAll('[data-showcase-panel]'));
-    if (!tabs || buttons.length < 2 || panels.length !== buttons.length) continue;
-
-    const activate = key => {
-      for (const button of buttons) {
-        const selected = button.dataset.showcaseTab === key;
-        button.setAttribute('aria-pressed', String(selected));
+  // Chapter navigation: all sections remain in the document, including without JS.
+  const chapters = Array.from(document.querySelectorAll('[data-showcase-panel]'));
+  const chapterLinks = Array.from(document.querySelectorAll('[data-showcase-tab]'));
+  const sections = Array.from(document.querySelectorAll('main .site-section[id]'));
+  const navLinks = Array.from(document.querySelectorAll('header .links a[href^="/#"]'));
+  const progress = document.querySelector('[data-reading-progress]');
+  const scenes = Array.from(document.querySelectorAll('[data-scene]'));
+  const process = document.querySelector('[data-process-steps]');
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  // The Russian navigation may wrap onto extra lines at narrow widths.
+  const header = document.querySelector('header');
+  const measureHeader = () => {
+    if (header) document.documentElement.style.setProperty('--header-offset', Math.ceil(header.getBoundingClientRect().height + 16) + 'px');
+  };
+  measureHeader();
+  if (header && 'ResizeObserver' in window) new ResizeObserver(measureHeader).observe(header);
+  window.addEventListener('resize', measureHeader, {passive:true});
+  let pending = false;
+  const clamp = value => Math.max(0, Math.min(1, value));
+  const current = nodes => {
+    const line = Math.min(240, innerHeight * .28);
+    let selected = null;
+    for (const node of nodes) {
+      const rect = node.getBoundingClientRect();
+      if (rect.top <= line && rect.bottom > line) selected = node;
+    }
+    return selected;
+  };
+  const setActive = (links, predicate) => {
+    for (const link of links) {
+      if (predicate(link)) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+  };
+  const update = () => {
+    pending = false;
+    const doc = document.documentElement;
+    const range = Math.max(1, doc.scrollHeight - innerHeight);
+    if (progress) progress.style.transform = 'scaleX(' + clamp(scrollY / range) + ')';
+    const chapter = current(chapters);
+    const section = current(sections);
+    setActive(chapterLinks, link => link.dataset.showcaseTab === chapter?.dataset.showcasePanel);
+    setActive(navLinks, link => link.getAttribute('href') === '/#' + section?.id);
+    if (process) {
+      const rect = process.getBoundingClientRect();
+      process.style.setProperty('--process-progress', String(clamp((innerHeight * .85 - rect.top) / Math.max(1, rect.height))));
+    }
+    // A tiny scroll-linked shift only for decorative artwork, only while visible.
+    for (const scene of scenes) {
+      const rect = scene.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > innerHeight) continue;
+      const offset = reduced.matches ? 0 : (clamp((rect.top + rect.height / 2) / innerHeight) - .5) * 24;
+      scene.style.setProperty('--scene-offset', offset.toFixed(1) + 'px');
+    }
+  };
+  const requestUpdate = () => {
+    if (!pending) { pending = true; requestAnimationFrame(update); }
+  };
+  window.addEventListener('scroll', requestUpdate, {passive:true});
+  window.addEventListener('resize', requestUpdate, {passive:true});
+  reduced.addEventListener?.('change', requestUpdate);
+  requestUpdate();
+  if (!reduced.matches && 'IntersectionObserver' in window) {
+    const artObserver = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add('scene-in-view');
+        artObserver.unobserve(entry.target);
       }
-      for (const panel of panels) {
-        panel.hidden = panel.dataset.showcasePanel !== key;
-      }
-    };
-    showcase.classList.add('is-interactive');
-    tabs.hidden = false;
-    activate(buttons[0].dataset.showcaseTab);
-    tabs.addEventListener('click', event => {
-      const button = event.target.closest('[data-showcase-tab]');
-      if (button && tabs.contains(button)) activate(button.dataset.showcaseTab);
-    });
+    }, {threshold:.22});
+    scenes.forEach(scene => artObserver.observe(scene));
   }
 
   // Scroll reveals are progressive and never hide content if the API is absent.

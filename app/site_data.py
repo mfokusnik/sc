@@ -1,7 +1,7 @@
 """Public projections; PostgreSQL views are the only read access to SC orders."""
 from sqlalchemy import MetaData,Table,Column,Integer,String,DateTime,JSON,LargeBinary,BigInteger,select
 from .models import Organization,PriceItem,Order,Client,CustomerTracking
-from .website_config import WebsiteIn, site_origin, DEFAULT_HEADLINE, DEFAULT_DESCRIPTION
+from .website_config import WebsiteIn, DEFAULT_HEADLINE, DEFAULT_DESCRIPTION
 from .equipment_catalog import catalog_rows
 
 metadata=MetaData()
@@ -25,6 +25,8 @@ def settings(db):
             price_mode='all',
             categories=[r['key'] for r in catalog_rows(o.intake_policy or {}) if r['active']],
         )
+    raw=dict(raw)
+    if raw.get('headline')=='Ремонт техники с понятными условиями':raw['headline']=DEFAULT_HEADLINE
     # Older editor versions stored empty selections even when publication had
     # never been configured. Make those installations useful without a setup chore.
     if 'price_mode' not in raw:

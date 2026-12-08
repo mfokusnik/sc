@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
-from app.public_origin import configured_origin, origin_allowed, public_origin, normalize_origin
+from app.public_origin import configured_origin, origin_allowed, public_origin, normalize_origin, customer_origin
 
 class OriginTests(unittest.TestCase):
     def test_local(self):
@@ -76,3 +76,15 @@ class OriginTests(unittest.TestCase):
         self.assertIsNone(normalize_origin('https://x/?foo'))
 
 if __name__=='__main__':unittest.main()
+
+
+class CustomerOriginTests(unittest.TestCase):
+    def test_separate_port_and_admin_override(self):
+        req=SimpleNamespace(headers={'host':'localhost:9232'},url=SimpleNamespace(scheme='http'),base_url='http://localhost:9232/')
+        with patch.dict('os.environ',{},clear=True):
+            self.assertEqual(customer_origin(req),'http://localhost:9233')
+            self.assertEqual(customer_origin(req,'https://service.example.org'),'https://service.example.org')
+            req.headers={'host':'sc-demo-9232.app.github.dev','x-forwarded-proto':'https'}
+            self.assertEqual(customer_origin(req),'https://sc-demo-9233.app.github.dev')
+        with patch.dict('os.environ',{'CODESPACE_NAME':'sc-demo','APP_PORT':'9232'},clear=True):
+            self.assertEqual(customer_origin(req),'https://sc-demo-9233.app.github.dev')
