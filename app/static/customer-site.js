@@ -40,7 +40,7 @@
       }
       if (count) {
         count.textContent = matches
-          ? 'Найдено позиций: ' + matches
+          ? 'Найдено: ' + matches + ' ' + (matches%100>=11&&matches%100<=14?'позиций':matches%10===1?'позиция':matches%10>=2&&matches%10<=4?'позиции':'позиций')
           : 'Ничего не найдено. Измените запрос или категорию.';
       }
     };
@@ -63,29 +63,69 @@
     filter(true);
   }
 
-  // Compact device showcase: keyboard-accessible tabs with a no-JS fallback.
-  for (const showcase of document.querySelectorAll('[data-showcase]')) {
-    const tabs = showcase.querySelector('[data-showcase-tabs]');
-    const buttons = Array.from(showcase.querySelectorAll('[data-showcase-tab]'));
-    const panels = Array.from(showcase.querySelectorAll('[data-showcase-panel]'));
-    if (!tabs || buttons.length < 2 || panels.length !== buttons.length) continue;
-
-    const activate = key => {
-      for (const button of buttons) {
-        const selected = button.dataset.showcaseTab === key;
-        button.setAttribute('aria-pressed', String(selected));
+  // Chapter navigation: all sections remain in the document, including without JS.
+  const chapters = Array.from(document.querySelectorAll('[data-showcase-panel]'));
+  const chapterLinks = Array.from(document.querySelectorAll('[data-showcase-tab]'));
+  const sections = Array.from(document.querySelectorAll('main .site-section[id]'));
+  const navLinks = Array.from(document.querySelectorAll('header .links a[href^="/#"]'));
+  const progress = document.querySelector('[data-reading-progress]');
+  const scenes = Array.from(document.querySelectorAll('[data-scene]'));
+  const process = document.querySelector('[data-process-steps]');
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let pending = false;
+  const clamp = value => Math.max(0, Math.min(1, value));
+  const current = nodes => {
+    const line = Math.min(240, innerHeight * .28);
+    let selected = null;
+    for (const node of nodes) {
+      const rect = node.getBoundingClientRect();
+      if (rect.top <= line && rect.bottom > line) selected = node;
+    }
+    return selected;
+  };
+  const setActive = (links, predicate) => {
+    for (const link of links) {
+      if (predicate(link)) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+  };
+  const update = () => {
+    pending = false;
+    const doc = document.documentElement;
+    const range = Math.max(1, doc.scrollHeight - innerHeight);
+    if (progress) progress.style.transform = 'scaleX(' + clamp(scrollY / range) + ')';
+    const chapter = current(chapters);
+    const section = current(sections);
+    setActive(chapterLinks, link => link.dataset.showcaseTab === chapter?.dataset.showcasePanel);
+    setActive(navLinks, link => link.getAttribute('href') === '/#' + section?.id);
+    if (process) {
+      const rect = process.getBoundingClientRect();
+      process.style.setProperty('--process-progress', String(clamp((innerHeight * .85 - rect.top) / Math.max(1, rect.height))));
+    }
+    // A tiny scroll-linked shift only for decorative artwork, only while visible.
+    for (const scene of scenes) {
+      const rect = scene.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > innerHeight) continue;
+      const offset = reduced.matches ? 0 : (clamp((rect.top + rect.height / 2) / innerHeight) - .5) * 24;
+      scene.style.setProperty('--scene-offset', offset.toFixed(1) + 'px');
+    }
+  };
+  const requestUpdate = () => {
+    if (!pending) { pending = true; requestAnimationFrame(update); }
+  };
+  window.addEventListener('scroll', requestUpdate, {passive:true});
+  window.addEventListener('resize', requestUpdate, {passive:true});
+  reduced.addEventListener?.('change', requestUpdate);
+  requestUpdate();
+  if (!reduced.matches && 'IntersectionObserver' in window) {
+    const artObserver = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add('scene-in-view');
+        artObserver.unobserve(entry.target);
       }
-      for (const panel of panels) {
-        panel.hidden = panel.dataset.showcasePanel !== key;
-      }
-    };
-    showcase.classList.add('is-interactive');
-    tabs.hidden = false;
-    activate(buttons[0].dataset.showcaseTab);
-    tabs.addEventListener('click', event => {
-      const button = event.target.closest('[data-showcase-tab]');
-      if (button && tabs.contains(button)) activate(button.dataset.showcaseTab);
-    });
+    }, {threshold:.22});
+    scenes.forEach(scene => artObserver.observe(scene));
   }
 
   // Scroll reveals are progressive and never hide content if the API is absent.

@@ -15,7 +15,8 @@ from .website_config import normalize_tracking_phone, TOKEN
 from .site_data import organization, settings as website_settings, categories as public_categories, prices as public_prices, tracked_orders
 from .public_origin import origin_allowed, configured_origin, request_origin, public_origin
 from .portal_accounts import router as portal_router, remember_order, saved_order, current_portal
-from .site_design import HERO_ART, EXTRA_CSS, LANDING_CSS, category_icon
+from .site_design import EXTRA_CSS, LANDING_CSS, category_icon
+from .site_visuals import device_visual
 
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 app.dependency_overrides[db_session]=customer_db_session
@@ -149,17 +150,32 @@ def category_tags(keys,labels):
         for key in keys if key in labels
     )+'</div>'
 
-def showcase_visual(keys,labels):
-    cards=[]
-    for index,key in enumerate(keys[:3]):
-        cards.append(
-            f'<div class="showcase-device showcase-device--{index}">'
-            f'<span class="showcase-device-icon">{category_icon(key)}</span>'
-            f'<span class="showcase-device-label">{e(labels[key])}</span></div>'
-        )
-    return f'<div class="showcase-visual showcase-visual--count-{len(cards)}"><div class="showcase-orbit showcase-orbit--one"></div><div class="showcase-orbit showcase-orbit--two"></div>'+''.join(cards)+'</div>'
+# Each chapter has a service-specific story, not a repeated icon panel.
+SERVICE_STORIES={
+    'computers':('Когда компьютер подводит','Не включается','Перегревается','Работает медленно','Не загружается система'),
+    'mobile':('Вернуть связь с привычным миром','Не заряжается','Разбит экран','Не работает разъём','Сбои программ'),
+    'printing':('Чтобы работа не останавливалась','Полосы при печати','Замятие бумаги','Ошибки принтера','Не печатает'),
+    'refills':('Снова чёткая печать','Бледный отпечаток','Заканчивается тонер','Подбор по модели','Заправка и обслуживание'),
+    'home':('Техника для дома и отдыха','Нет изображения','Не включается','Пропадает звук','Сбои устройства'),
+    'network':('Связь и питание без лишних хлопот','Нестабильная сеть','Сбои питания','Не включается','Не работает оборудование'),
+}
 
-def showcase_section(visible):
+def preview_prices(prices,keys,kind):
+    items=[p for p in prices if p.category in keys]
+    if kind=='refills':
+        # Show different manufacturers, without publishing an entire price wall.
+        unique={}
+        for p in sorted(items,key=lambda row:(row.price,row.title)):
+            maker=((p.model or p.title or '').split() or [''])[0]
+            unique.setdefault(maker,p)
+        items=list(unique.values())
+    else:
+        items=sorted(items,key=lambda row:(0 if 'диагностик' in row.title.casefold() else 1,row.price,row.title))
+    if not items:return '<p class="chapter-price-note">Стоимость уточняется после диагностики.</p>'
+    rows=''.join(f'<li><span>{e(p.title)}</span><strong>{money(p.price)}'+(' <small>ориентир</small>' if getattr(p,'line_kind','')=='unclassified' else '')+'</strong></li>' for p in items[:3])
+    return '<div class="chapter-price-preview"><p>Примеры цен из прайса</p><ul>'+rows+'</ul></div>'
+
+def showcase_section(visible,prices):
     labels=dict(visible)
     groups=[]
     grouped=set()
@@ -170,25 +186,31 @@ def showcase_section(visible):
         groups.append((key,title,description,actual))
     extra=[key for key,_ in visible if key not in grouped]
     if extra:
-        groups.append(('other-devices','И другая техника','Подскажем по конкретной модели и задаче — состав работ определим после диагностики.',extra))
+        groups.append(('other-devices','Другая техника','Расскажите о модели и неисправности — уточним возможность ремонта.',extra))
     if not groups:return ''
-    tab_items=[]
-    for i,(key,title,_,_) in enumerate(groups):
-        pressed='true' if i==0 else 'false'
-        tab_items.append(
-            f'<button type="button" id="showcase-tab-{e(key)}" data-showcase-tab="{e(key)}" aria-controls="showcase-panel-{e(key)}" aria-pressed="{pressed}"><span class="showcase-tab-icon">{category_icon(groups[i][3][0])}</span><span>{e(title)}</span><span class="showcase-tab-arrow" aria-hidden="true">↗</span></button>'
-        )
-    tabs=''.join(tab_items)
+    tabs=[]
     panels=[]
     for i,(key,title,description,keys) in enumerate(groups,1):
-        panels.append(
-            f'<article class="showcase-panel" id="showcase-panel-{e(key)}" data-showcase-panel="{e(key)}" aria-labelledby="showcase-heading-{e(key)}">'
-            f'<div class="showcase-copy"><p class="showcase-overline">НАПРАВЛЕНИЯ РЕМОНТА · {i:02d}</p>'
-            f'<h3 id="showcase-heading-{e(key)}">{e(title)}</h3><p>{e(description)}</p>{category_tags(keys,labels)}'
-            f'<a class="text-link" href="#prices" data-price-jump="{e(keys[0])}">Услуги и цены <span aria-hidden="true">↗</span></a></div>'
-            f'{showcase_visual(keys,labels)}</article>'
+        story=SERVICE_STORIES.get(key,('Поможем разобраться','Уточнение неисправности','Диагностика по модели'))
+        tabs.append(
+            f'<a id="showcase-tab-{e(key)}" class="chapter-link" href="#showcase-panel-{e(key)}" data-showcase-tab="{e(key)}">'
+            f'<span class="chapter-menu-number">{i:02d}</span><span class="chapter-menu-title">{e(title)}</span>'
+            f'<span class="chapter-menu-icon">{category_icon(keys[0])}</span><span class="chapter-menu-arrow" aria-hidden="true">↓</span></a>'
         )
-    return '<div class="showcase" data-showcase><div class="showcase-tabs" data-showcase-tabs role="group" aria-label="Категории техники" hidden>'+tabs+'</div><div class="showcase-panels">'+''.join(panels)+'</div></div>'
+        symptoms=''.join(f'<li>{e(symptom)}</li>' for symptom in story[1:])
+        links=''.join(f'<a href="#prices" class="chapter-price-link" data-price-jump="{e(k)}">{e(labels[k])} <span aria-hidden="true">↗</span></a>' for k in keys)
+        panels.append(
+            f'<article class="showcase-panel service-chapter chapter-{e(key)}" id="showcase-panel-{e(key)}" data-showcase-panel="{e(key)}" aria-labelledby="showcase-heading-{e(key)}">'
+            f'<div class="chapter-visual" data-scene><span class="chapter-index" aria-hidden="true">{i:02d}</span>'
+            f'<div class="chapter-art">{device_visual(key)}</div><div class="chapter-art-caption"><span>{e(title)}</span><span>Иллюстрация</span></div></div>'
+            f'<div class="showcase-copy chapter-copy" data-reveal><p class="chapter-eyebrow">{e(story[0])}</p>'
+            f'<h3 id="showcase-heading-{e(key)}">{e(title)}</h3><p>{e(description)}</p>'
+            f'<ul class="chapter-symptoms" aria-label="С чем можно обратиться">{symptoms}</ul>'
+            f'{preview_prices(prices,keys,key)}'
+            f'<div class="chapter-links" aria-label="Перейти к ценам">{links}</div></div></article>'
+        )
+    return '<div class="showcase story-showcase" data-showcase><div class="chapter-menu" data-showcase-tabs role="group" aria-label="Категории техники">'+''.join(tabs)+'</div><div class="story-chapters">'+''.join(panels)+'</div></div>'
+
 
 def price_row(p):
     model=(p.model or '').strip()
@@ -245,7 +267,7 @@ def home(request:Request,db:Session=Depends(db_session)):
             f'<div class="hero-float hero-float--{side}">{category_icon(key)}<span>{e(label)}</span></div>'
         )
     hero_art=(
-        '<div class="hero-art-wrap"><div class="hero-art-glow"></div>'+HERO_ART+
+        '<div class="hero-art-wrap" data-scene><div class="hero-art-glow"></div>'+device_visual('hero')+
         ''.join(floating_categories)+
         '<div class="hero-float hero-float--status"><span class="live-dot"></span><span>Стоимость — до начала работ</span></div></div>'
     )
@@ -256,7 +278,7 @@ def home(request:Request,db:Session=Depends(db_session)):
         f'<div class="hero-actions">{hero_actions}</div>'
         '<div class="hero-proof"><span>Диагностика</span><i></i><span>Согласование</span><i></i><span>Ремонт</span></div>'
         '</div><div class="hero-visual" data-reveal>'+hero_art+'</div></div>'
-        '<div class="hero-bottomline"><span>РЕМОНТ · ОБСЛУЖИВАНИЕ · ЗАПРАВКА</span><span>ТЕХНИКА ДЛЯ РАБОТЫ И ЖИЗНИ</span></div></section>'
+        '<div class="hero-bottomline"><span>Ремонт · обслуживание · заправка</span><a class="hero-scroll" href="#devices">Выбрать свою технику <span aria-hidden="true">↓</span></a></div></section>'
     )
     ticker=''
     if visible:
@@ -266,8 +288,8 @@ def home(request:Request,db:Session=Depends(db_session)):
     devices=(
         '<section id="devices" class="site-section devices-section"><div class="section-heading" data-reveal>'
         '<div><p class="section-kicker">ЧТО МЫ РЕМОНТИРУЕМ</p><h2>Какую технику <span>ремонтируем</span></h2></div>'
-        '<p>Выберите направление — покажем, с какими задачами можно обратиться и где посмотреть цены.</p></div>'
-        +showcase_section(visible)+'</section>'
+        '<p>Найдите свою технику. Для каждого направления — типичные неисправности, примеры цен и переход к полному прайсу.</p></div>'
+        +showcase_section(visible,prices)+'</section>'
     )
     feature_items=[
         ('01','Сначала разобраться','Проверяем устройство и определяем, в чём причина неисправности.'),
@@ -328,7 +350,7 @@ def home(request:Request,db:Session=Depends(db_session)):
         ('03','Согласование','Объясняем состав работ и стоимость до начала ремонта.'),
         ('04','Ремонт и выдача','Выполняем согласованные работы и сообщаем о готовности.'),
     ]
-    process_cards='<div class="process-grid">'+''.join(
+    process_cards='<div class="process-grid" data-process-steps>'+''.join(
         f'<article class="process-step" data-reveal><span class="process-index">{num}</span><div class="process-line"></div><h3>{e(title)}</h3><p>{e(copy)}</p></article>'
         for num,title,copy in steps
     )+'</div>'
@@ -395,7 +417,9 @@ def home(request:Request,db:Session=Depends(db_session)):
         '</div></div></section>'
     )
     mobile_cta=(f'<a class="mobile-contact-cta" href="tel:{e(phone_number)}">Позвонить в сервисный центр</a>' if can_call else '<a class="mobile-contact-cta" href="#prices">Услуги и цены</a>')
-    body=hero+devices+why+pricing+process+faq_section+tracking_section+contact_section+mobile_cta
+    quick_status='<a href="#track">Проверить ремонт <span aria-hidden="true">↗</span></a>' if tracking else ''
+    quick='<div class="quick-route" aria-label="Быстрые действия"><a href="#devices">Выбрать технику <span aria-hidden="true">↗</span></a><a href="#prices">Найти цену <span aria-hidden="true">↗</span></a>'+quick_status+'<a href="#contacts">Связаться <span aria-hidden="true">↗</span></a></div>'
+    body='<div class="reading-progress" data-reading-progress aria-hidden="true"></div>'+hero+quick+devices+pricing+process+tracking_section+why+faq_section+contact_section+mobile_cta
     return HTMLResponse(shell(o,body,'Ремонт техники',tracking,body_class='site-home',description=description,request=request))
 
 _lock=threading.Lock()

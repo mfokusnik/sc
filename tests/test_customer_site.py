@@ -514,3 +514,31 @@ def test_price_catalog_has_compact_independent_groups_and_russian_counts(env):
         assert 'Заправка тест-39' in html and 'Проверка принтера' in html
     finally:
         public_site.app.dependency_overrides.clear()
+
+
+def test_service_chapters_are_visible_without_script_and_use_only_public_tariffs(env):
+    make,factory=env
+    admin=make()
+    def dep():
+        with factory() as session:yield session
+    public_site.app.dependency_overrides[db.db_session]=dep
+    try:
+        with factory.begin() as session:
+            public=PriceItem(category='printer',title='PUBLIC_CHAPTER_MARKER',price=65000,active=True)
+            private=PriceItem(category='printer',title='PRIVATE_CHAPTER_MARKER',price=10000,active=True)
+            session.add_all([public,private]);session.flush()
+            public_id=public.id
+        settings=ok(admin.get('/api/website-settings'))['settings']
+        settings.update(categories=['printer','cartridge'],price_mode='selected',price_ids=[public_id])
+        ok(admin.put('/api/website-settings',json=settings))
+        html=TestClient(public_site.app).get('/').text.split('</style>',1)[1]
+        assert 'href="#showcase-panel-printing"' in html
+        assert 'href="#showcase-panel-refills"' in html
+        assert 'chapter-printing' in html and 'chapter-refills' in html
+        assert 'class="device-art"' in html
+        assert 'PUBLIC_CHAPTER_MARKER' in html and 'PRIVATE_CHAPTER_MARKER' not in html
+        assert 'data-reading-progress' in html
+        assert 'Примеры цен из прайса' in html
+        assert 'Стоимость уточняется после диагностики' in html
+    finally:
+        public_site.app.dependency_overrides.clear()

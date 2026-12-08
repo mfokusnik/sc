@@ -14,7 +14,7 @@ permissions:
   contents: read
 jobs:
   clean-install:
-    if: github.head_ref == 'fix/install-acceptance-20261208'
+    if: github.head_ref == 'fix/customer-site-9233'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -35,6 +35,15 @@ jobs:
           curl --fail --silent --show-error http://127.0.0.1:9233/ >/tmp/customer.html
           curl --fail --silent --show-error http://127.0.0.1:9233/assets/customer-site.js >/dev/null
           grep -q 'data-showcase' /tmp/customer.html
+          test "$(curl --silent -o /dev/null -w '%{http_code}' http://127.0.0.1:9233/api/me)" = 404
+          test "$(curl --silent -o /dev/null -w '%{http_code}' http://127.0.0.1:9232/customer/)" = 307
+          python - <<'PY'
+          import json, secrets, urllib.request
+          data=json.dumps({'login':'acceptance','password':secrets.token_urlsafe(24)}).encode()
+          req=urllib.request.Request('http://127.0.0.1:9232/api/setup',data=data,headers={'Content-Type':'application/json'})
+          with urllib.request.urlopen(req) as response:
+              assert response.status==201
+          PY
           docker compose exec -T db psql -U service -d service -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version'
       - name: Restart existing containers without losing the database
         run: |
@@ -50,6 +59,18 @@ jobs:
           alembic upgrade head
           python -m app.bootstrap
           python -m pytest -q
+      - name: Customer landing browser acceptance
+        if: success()
+        run: |
+          playwright install --with-deps chromium
+          python scripts/customer_site_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: customer-site-screenshots
+          path: artifacts/customer-site/
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Collect diagnostics
         if: always()
         run: |
