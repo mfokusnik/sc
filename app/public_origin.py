@@ -19,7 +19,8 @@ def normalize_origin(value):
     except ValueError:
         return None
 
-def configured_origin():    name=os.getenv('CODESPACE_NAME','').strip().lower()
+def configured_origin():
+    name=os.getenv('CODESPACE_NAME','').strip().lower()
     domain=os.getenv('GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN','').strip() or 'app.github.dev'
     port=os.getenv('APP_PORT','9232')
     if (re.fullmatch(r'[a-z0-9-]+',name) and re.fullmatch(r'[a-z0-9-]+(?:\.[a-z0-9-]+)+',domain) and port.isascii() and port.isdigit() and 1<=int(port)<=65535):

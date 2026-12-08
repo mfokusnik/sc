@@ -26,6 +26,7 @@ COPY --from=device-data /device-data /opt/sc-device-data
 COPY --from=ui-build /frontend/dist app/ui
 COPY migrations migrations
 COPY alembic.ini .
+RUN python -m compileall -q app migrations && python -c "from app.main import app; from app.public_site import app as customer_app"
 RUN mkdir -p /app/backups && chown appuser:appuser /app/backups && chmod 700 /app/backups
 USER appuser
 EXPOSE 9232

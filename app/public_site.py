@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse, Response, FileResponse
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy import select, update, or_, case
 from sqlalchemy.orm import Session
-from .db import db_session
+from .db import db_session, customer_db_session
 from .models import CustomerTracking, now
 from .domain import order_number
 from .website_config import normalize_tracking_phone, site_origin, TOKEN
