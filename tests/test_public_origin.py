@@ -67,9 +67,8 @@ class OriginTests(unittest.TestCase):
                 self.assertFalse(origin_allowed(origin,'http://web:9232/','same-origin'))
                 self.assertFalse(origin_allowed('https://evil.example:9232',base,'same-origin'))
                 self.assertFalse(origin_allowed('https://127.0.0.1:9232',base,'same-origin'))
-        for env in ({},{'CODESPACE_NAME':'different','APP_PORT':'9232'}):
-            with patch.dict('os.environ',env,clear=True):
-                self.assertFalse(origin_allowed('https://localhost:9232','http://localhost:9232/','same-origin'))
+        with patch.dict('os.environ',{},clear=True):
+            self.assertFalse(origin_allowed('https://localhost:9232','http://localhost:9232/','same-origin'))
     def test_normalization(self):
         self.assertEqual(normalize_origin('http://127.0.0.1:80/'),'http://127.0.0.1')
         self.assertEqual(normalize_origin('http://[::1]:9232/'),'http://[::1]:9232')

@@ -2,7 +2,7 @@ import asyncio, io, json, logging, re, secrets, time
 from collections import defaultdict
 from pathlib import Path
 from urllib.parse import urlsplit
-from fastapi import FastAPI, Depends, Request, Response, HTTPException, UploadFile, File, Form, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Depends, Request, Response, HTTPException, UploadFile, File, Form, WebSocket, WebSocketDisconnect, Query
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, or_, func, delete, case
@@ -549,10 +549,10 @@ def set_warranty(oid:int,lid:int,body:s.WarrantyIn,db:Session=Depends(db_session
     return order_dict(db,o,u,True)
 
 @app.get('/api/prices')
-def prices(q:str='',category:str='',all:bool=False,db:Session=Depends(db_session),u=Depends(require('orders'))):
+def prices(q:str='',category:str='',include_inactive:bool=Query(False,alias='all'),db:Session=Depends(db_session),u=Depends(require('orders'))):
     q=q.strip().casefold(); qry=select(PriceItem).order_by(PriceItem.category,PriceItem.model,PriceItem.title)
     if category: qry=qry.where(PriceItem.category==category)
-    if not (all and can(u,'pricing')): qry=qry.where(PriceItem.active==True)
+    if not (include_inactive and can(u,'pricing')): qry=qry.where(PriceItem.active==True)
     def matches(p):
         hay=' '.join([p.model,p.title,*p.aliases])
         if category=='cartridge':
