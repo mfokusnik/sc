@@ -5,12 +5,15 @@ from app import public_site, portal_accounts, db
 from app.models import Order, Client, PortalAccount, PortalGrant, PortalSession
 from test_workflows import intake,ok
 
+def login(client,data,**kwargs):
+    token=csrf(client.get('/account/login'))
+    return client.post('/account/login',data={**data,'csrf':token},**kwargs)
+
 def csrf(response):
     return re.search(r'name="csrf" value="([^"]+)"',response.text).group(1)
 
 def test_guest_and_email_portal_lifecycle(env,monkeypatch):
     make,factory=env;admin=make()
-    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
     def dep():
         with factory() as session:yield session
     public_site.app.dependency_overrides[db.db_session]=dep
@@ -57,8 +60,8 @@ def test_guest_and_email_portal_lifecycle(env,monkeypatch):
         result=public.post('/account/register/confirm',data={'email':email,'code':code,'password':password,'csrf':csrf(register)},follow_redirects=False)
         assert result.status_code==303 and public.cookies.get('sc_customer')!=old_session
         assert 'FIRST_DEVICE_MARKER' in public.get('/account').text
-        assert other.post('/account/login',data={'email':email,'password':'wrong'}).status_code==400
-        assert other.post('/account/login',data={'email':email,'password':password},follow_redirects=False).status_code==303
+        assert login(other,{'email':email,'password':'wrong'}).status_code==400
+        assert login(other,{'email':email,'password':password},follow_redirects=False).status_code==303
         assert 'FIRST_DEVICE_MARKER' in other.get('/account').text and 'SECOND_DEVICE_MARKER' in other.get('/account').text
         with factory.begin() as session:
             session.get(Order,first['id']).status='issued'
@@ -69,8 +72,8 @@ def test_guest_and_email_portal_lifecycle(env,monkeypatch):
         assert reset!=code
         assert public.post('/account/recovery/confirm',data={'email':email,'code':reset,'password':'A different strong password!'},follow_redirects=False).status_code==303
         assert 'SECOND_DEVICE_MARKER' not in other.get('/account').text
-        assert other.post('/account/login',data={'email':email,'password':password}).status_code==400
-        assert other.post('/account/login',data={'email':email,'password':'A different strong password!'},follow_redirects=False).status_code==303
+        assert login(other,{'email':email,'password':password}).status_code==400
+        assert login(other,{'email':email,'password':'A different strong password!'},follow_redirects=False).status_code==303
         assert other.post('/account/recovery/confirm',data={'email':email,'code':reset,'password':password}).status_code==400
         ok(admin.post(path(second['id'])+'/rotate'))
         assert 'SECOND_DEVICE_MARKER' not in other.get('/account').text

@@ -93,6 +93,9 @@ def test_public_site_isolated_and_tracking_private(env,monkeypatch):
     public_site.app.dependency_overrides[db.db_session]=dep
     public_site._buckets.clear()
     try:
+        data=ok(admin.get('/api/website-settings'))['settings']
+        data['tracking']=True
+        ok(admin.put('/api/website-settings',json=data))
         public=TestClient(public_site.app)
         assert public.get('/api/me').status_code==404
         assert public.get('/api/orders').status_code==404
@@ -100,7 +103,7 @@ def test_public_site_isolated_and_tracking_private(env,monkeypatch):
         assert public.get('/docs').status_code==404
         assert public.post('/track',json={'code':'x','phone':'secret'}).status_code==415
         assert public.post('/track',data={'phone':'x'*5000}).status_code==413
-        invalid=public.post('/track',data={'phone':'PRIVATE_INVALID_PHONE'})
+        invalid=public.post('/track',data={'code':'bad','phone':'PRIVATE_INVALID_PHONE'})
         assert invalid.status_code==400 and 'PRIVATE_INVALID_PHONE' not in invalid.text
         assert engineer.get('/api/website-settings').status_code==403
         with factory.begin() as session:
@@ -138,8 +141,8 @@ def test_public_site_isolated_and_tracking_private(env,monkeypatch):
         assert public.post(path,data={'phone':'79001234567'}).status_code==400
         replacement=ok(admin.post(endpoint+'/rotate'))['url']
         assert replacement!=link and public.post(path,data={'phone':'79001234567'}).status_code==400
-        assert public.get('/t/'+replacement.rsplit('/',1)[1]).status_code==404
-            data['tracking']=False;ok(admin.put('/api/website-settings',json=data))
+        assert public.get('/t/'+replacement.rsplit('/',1)[1]).status_code==200
+        data['tracking']=False;ok(admin.put('/api/website-settings',json=data))
         assert public.get('/t/'+replacement.rsplit('/',1)[1]).status_code==404
     finally:
         public_site.app.dependency_overrides.clear()
@@ -276,6 +279,10 @@ def test_returning_customer_home_opens_account_without_reentering_receipt(env,mo
 
 def test_customer_can_log_in_with_verified_phone_or_email(env,monkeypatch):
     make,factory=env
+    admin=make()
+    settings=ok(admin.get('/api/website-settings'))['settings']
+    settings['tracking']=True
+    ok(admin.put('/api/website-settings',json=settings))
     def dep():
         with factory() as session:yield session
     public_site.app.dependency_overrides[db.db_session]=dep
@@ -332,6 +339,10 @@ def test_receipt_saved_to_guest_account_remembers_verified_phone(env,monkeypatch
 
 def test_shared_phone_requires_email_to_disambiguate_customer_accounts(env,monkeypatch):
     make,factory=env
+    admin=make()
+    settings=ok(admin.get('/api/website-settings'))['settings']
+    settings['tracking']=True
+    ok(admin.put('/api/website-settings',json=settings))
     def dep():
         with factory() as session:yield session
     public_site.app.dependency_overrides[db.db_session]=dep
@@ -388,6 +399,10 @@ def test_existing_email_account_backfills_phone_from_verified_repair(env,monkeyp
 
 def test_customer_login_rejects_missing_csrf_token(env,monkeypatch):
     make,factory=env
+    admin=make()
+    settings=ok(admin.get('/api/website-settings'))['settings']
+    settings['tracking']=True
+    ok(admin.put('/api/website-settings',json=settings))
     def dep():
         with factory() as session:yield session
     public_site.app.dependency_overrides[db.db_session]=dep

@@ -154,6 +154,8 @@ async def security_headers(request, call_next):
     res=await call_next(request)
     res.headers['X-Content-Type-Options']='nosniff'; res.headers['X-Frame-Options']='DENY'; res.headers['Referrer-Policy']='no-referrer' if customer_path else 'same-origin'
     if not request.url.path.startswith('/static/'): res.headers['Cache-Control']='no-store'
+    if customer_path and 'Content-Security-Policy' in res.headers:
+        return res
     if not request.url.path.startswith('/print/'):
         # Mantine and AG Grid generate styles at runtime. No inline scripts or eval.
         style="'self' 'unsafe-inline'" if customer_path or request.url.path in ('/','/mobile','/mobile/') and (UI/'index.html').is_file() or request.url.path.startswith('/ui/') else "'self'"

@@ -1,7 +1,8 @@
 from test_workflows import intake,ok
 
 def test_document_creation_through_configured_proxy(env,monkeypatch):
-    monkeypatch.setenv('SC_PUBLIC_ORIGIN','https://sc-demo-9232.app.github.dev')
+    monkeypatch.setenv('CODESPACE_NAME','sc-demo')
+    monkeypatch.setenv('APP_PORT','9232')
     make,_=env
     a=make()
     o=intake(a)['order']

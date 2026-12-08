@@ -19,14 +19,13 @@ class OriginTests(unittest.TestCase):
             self.assertFalse(origin_allowed('https://other-9232.app.github.dev','http://web:9232/','same-origin'))
             self.assertFalse(origin_allowed(origin,'http://web:9232/','cross-site'))
             self.assertEqual(public_origin(SimpleNamespace(base_url='http://web:9232/')),origin)
-    def test_explicit_and_malformed(self):
-        with patch.dict('os.environ',{'SC_PUBLIC_ORIGIN':'https://sc.example.org:443/'},clear=True):
-            self.assertEqual(configured_origin(),'https://sc.example.org')
-            self.assertTrue(origin_allowed('https://sc.example.org','http://web:9232/'))
+    def test_no_manual_origin_required(self):
+        with patch.dict('os.environ',{},clear=True):
+            self.assertIsNone(configured_origin())
+            request=SimpleNamespace(headers={'host':'sc.example.org','x-forwarded-proto':'https'},url=SimpleNamespace(scheme='http'),base_url='http://sc.example.org/')
+            self.assertEqual(public_origin(request),'https://sc.example.org')
             for v in ('https://sc.example.org.evil.test','https://sc.example.org@evil.test','https://sc.example.org/evil','https://sc.example.org:12345','null'):
-                self.assertFalse(origin_allowed(v,'http://web:9232/'))
-        with patch.dict('os.environ',{'SC_PUBLIC_ORIGIN':'https://sc.example.org/path'},clear=True):
-            with self.assertRaises(ValueError):configured_origin()
+                self.assertFalse(origin_allowed(v,'https://sc.example.org/'))
     def test_codespaces_proxy_without_environment(self):
         with patch.dict('os.environ',{},clear=True):
             origin='https://sc-demo-9232.app.github.dev'
@@ -34,7 +33,7 @@ class OriginTests(unittest.TestCase):
             self.assertFalse(origin_allowed(origin,'http://web:9232/','same-site'))
             self.assertFalse(origin_allowed('https://evil.example','http://web:9232/','same-origin'))
             self.assertFalse(origin_allowed('https://sc-demo-9999.app.github.dev','http://web:9232/','same-origin'))
-        with patch.dict('os.environ',{'SC_PUBLIC_ORIGIN':'https://sc.example.org'},clear=True):
+        with patch.dict('os.environ',{'CODESPACE_NAME':'different','APP_PORT':'9232'},clear=True):
             self.assertFalse(origin_allowed(origin,'http://web:9232/','same-origin'))
     def test_codespaces_name_without_domain(self):
         with patch.dict('os.environ',{'CODESPACE_NAME':'sc-demo','GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN':'','APP_PORT':'9232'},clear=True):
@@ -52,11 +51,11 @@ class OriginTests(unittest.TestCase):
             self.assertFalse(origin_allowed(origin,base,'cross-site'))
             self.assertFalse(origin_allowed('https://other-9232.app.github.dev',base))
             self.assertFalse(origin_allowed(origin,'http://web:9232/'))
-        with patch.dict('os.environ',{'SC_PUBLIC_ORIGIN':'https://sc.example.org'},clear=True):
+        with patch.dict('os.environ',{'CODESPACE_NAME':'different','APP_PORT':'9232'},clear=True):
             self.assertFalse(origin_allowed(origin,base))
     def test_codespaces_rewritten_localhost_origin(self):
         for env in ({'CODESPACE_NAME':'sc-demo','APP_PORT':'9232'},
-                    {'SC_PUBLIC_ORIGIN':'https://sc-demo-9232.app.github.dev','APP_PORT':'9232'}):
+                    {'CODESPACE_NAME':'sc-demo','APP_PORT':'9232','GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN':'app.github.dev'}):
             with patch.dict('os.environ',env,clear=True):
                 origin='https://localhost:9232'
                 base='http://localhost:9232/'
@@ -68,7 +67,7 @@ class OriginTests(unittest.TestCase):
                 self.assertFalse(origin_allowed(origin,'http://web:9232/','same-origin'))
                 self.assertFalse(origin_allowed('https://evil.example:9232',base,'same-origin'))
                 self.assertFalse(origin_allowed('https://127.0.0.1:9232',base,'same-origin'))
-        for env in ({},{'SC_PUBLIC_ORIGIN':'https://sc.example.org'}):
+        for env in ({},{'CODESPACE_NAME':'different','APP_PORT':'9232'}):
             with patch.dict('os.environ',env,clear=True):
                 self.assertFalse(origin_allowed('https://localhost:9232','http://localhost:9232/','same-origin'))
     def test_normalization(self):
