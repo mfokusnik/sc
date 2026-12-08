@@ -1,7 +1,7 @@
 import re
 from fastapi.testclient import TestClient
 from app import public_site, db
-from app.models import Order, Client, PriceItem, Organization, PortalAccount
+from app.models import Order, Client, PriceItem, Organization, PortalAccount, PortalGrant
 from app.website_config import normalize_tracking_phone
 from app.security import ph
 from test_workflows import ok,intake
@@ -347,6 +347,39 @@ def test_shared_phone_requires_email_to_disambiguate_customer_accounts(env,monke
             'login':'first@example.com','password':'first-password-123',
         })
         assert by_email.status_code==200 and 'Мои ремонты' in by_email.text
+    finally:
+        public_site.app.dependency_overrides.clear()
+
+
+def test_existing_email_account_backfills_phone_from_verified_repair(env,monkeypatch):
+    make,factory=env
+    admin=make();engineer=make('engineer')
+    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
+    def dep():
+        with factory() as session:yield session
+    public_site.app.dependency_overrides[db.db_session]=dep
+    try:
+        settings=ok(admin.get('/api/website-settings'))['settings']
+        settings['tracking']=True
+        ok(admin.put('/api/website-settings',json=settings))
+        item=intake(admin);oid=item['order']['id']
+        with factory.begin() as session:
+            order=session.get(Order,oid)
+            session.get(Client,order.client_id).phone='8 (900) 123-45-67'
+        token=ok(engineer.post('/api/orders/'+str(oid)+'/customer-link'))['url'].rsplit('/',1)[1]
+        with factory.begin() as session:
+            order=session.get(Order,oid)
+            account=PortalAccount(email='legacy@example.com',password_hash=ph.hash('legacy-password-123'))
+            session.add(account);session.flush()
+            session.add(PortalGrant(account_id=account.id,order_id=oid,client_id=order.client_id,tracking_token=token))
+        public=TestClient(public_site.app,base_url='https://customer.example.org')
+        response=public.post('/account/login',data={
+            'login':'legacy@example.com','password':'legacy-password-123',
+        })
+        assert response.status_code==200 and 'Мои ремонты' in response.text
+        with factory() as session:
+            account=session.query(PortalAccount).filter_by(email='legacy@example.com').first()
+            assert account.phone=='79001234567'
     finally:
         public_site.app.dependency_overrides.clear()
 
