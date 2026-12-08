@@ -223,6 +223,7 @@ LANDING_CSS=r"""
 .contact-card .contact-label{margin:0 0 12px;color:var(--brand-accent);font-size:9px;font-weight:850;letter-spacing:.17em}
 .site-home .contact-card h3{margin:0 0 18px;color:#23372a;font-size:24px;letter-spacing:-.04em}
 .site-home .contact-card p{margin:8px 0;color:#5c6d61;font-size:13px;line-height:1.7}
+.site-home .contact-hours{white-space:pre-line}
 .site-home .contact-card a{color:var(--brand-accent);font-weight:750;text-decoration:none}
 .site-home footer{border-top:1px solid #dce5dc;background:#edf2ec;color:#647267}
 .site-home footer .wrap{max-width:1360px;padding:25px 28px;display:flex;justify-content:space-between;gap:20px;align-items:center}
