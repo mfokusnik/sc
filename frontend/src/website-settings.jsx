@@ -30,6 +30,14 @@ function Editor({data,dirty}){
  const [saved,S]=useState(()=>JSON.stringify(initial));
  const [publishedOrigin,PO]=useState(data.origin);
  const action=useAction();
+ useEffect(()=>{
+  if(data.managed_proxy){
+   const public_url=data.settings.public_url||'';
+   V(old=>({...old,public_url}));
+   S(old=>JSON.stringify({...JSON.parse(old),public_url}));
+   PO(data.origin);
+  }
+ },[data.managed_proxy,data.settings.public_url,data.origin]);
  const changed=JSON.stringify(v)!==saved;
  const categoryOptions=data.categories.map(row=>({value:row.key,label:row.label}));
  const categoryLabels=Object.fromEntries(data.categories.map(row=>[row.key,row.label]));
@@ -71,7 +79,7 @@ function Editor({data,dirty}){
      </Group>
     </Group>
     <Text size="sm" c="dimmed">Сайт работает отдельно от рабочего интерфейса на порту 9233. Адрес определяется автоматически. Если у сайта есть собственный публичный адрес, его можно указать ниже — без изменения ENV. Название, логотип, фирменный цвет, телефон и адрес берутся из настроек организации.</Text>
-    <TextInput label="Публичный адрес сайта" description={'Необязательно. Адрес для клиентов: '+publishedOrigin} placeholder="Определяется автоматически" value={v.public_url||''} maxLength={300} onChange={event=>patch({public_url:event.currentTarget.value})} disabled={action.busy}/>
+    <TextInput label="Публичный адрес сайта" description={data.managed_proxy?'Адрес задаётся в разделе «Сервер и домены».':'Необязательно. Адрес для клиентов: '+publishedOrigin} placeholder="Определяется автоматически" value={v.public_url||''} maxLength={300} onChange={event=>patch({public_url:event.currentTarget.value})} disabled={action.busy||data.managed_proxy}/>
     <Divider/>
     <Text fw={700}>Первый экран</Text>
     <TextInput label="Заголовок" description="Крупная надпись на первом экране сайта." value={v.headline} maxLength={160} onChange={event=>patch({headline:event.currentTarget.value})} disabled={action.busy}/>

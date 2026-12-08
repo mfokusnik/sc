@@ -72,11 +72,13 @@ def addresses(b):
 def caddyfile(b):
     # User values are validated as individual domain names / public IPv4.
     # Upstreams, admin address, ports and directives are never user-controlled.
-    lines=['{',' admin 172.31.93.2:2019','}','','http://:80 {',' respond "SC: configure domains in the administration interface" 404','}']
+    lines=['{',' admin 172.31.93.2:2019']
+    if b.site_mode=='ip' or b.staff_mode=='ip':lines.append(' default_sni '+b.ip)
+    lines.extend(['}','','http://:80 {',' respond "SC: configure domains in the administration interface" 404','}'])
     def add(host,upstream,ip=False,redirect=None):
         lines.extend(['',host+' {'])
         if ip:
-            lines.extend([' tls force_automate {','  issuer acme {','   profile shortlived','  }',' }'])
+            lines.extend([' tls {','  issuer acme {','   profile shortlived','  }',' }'])
         if redirect:lines.append(' redir '+redirect+'{uri} permanent')
         else:lines.append(' reverse_proxy '+upstream)
         lines.append('}')
@@ -132,6 +134,11 @@ def stats():
     return {'disk_total':disk.total,'disk_free':disk.free,'memory_total':memory.get('MemTotal'),
             'memory_available':memory.get('MemAvailable'),'load':load,'cpu_count':os.cpu_count()}
 
+def site_ready():
+    try:
+        with OPENER.open('http://site:9233/healthz',timeout=2) as res:return res.status==200
+    except OSError:return False
+
 def status(db):
     b=stored(db);a=addresses(b)
     proxy_ok=False
@@ -140,7 +147,7 @@ def status(db):
         except HTTPException:pass
     return {'managed':bool(ADMIN),'proxy_ok':proxy_ok,'settings':b.model_dump(),'urls':a,
             'tls':{k:tls_status(v) for k,v in a.items()} if proxy_ok else {},
-            'stats':stats(),'ports':{'staff':9232,'site':9233,'http':80,'https':443,'site_ip':8443}}
+            'stats':stats(),'services':{'web':True,'db':True,'site':site_ready() if ADMIN else None},'ports':{'staff':9232,'site':9233,'http':80,'https':443,'site_ip':8443}}
 
 @router.get('/api/infrastructure')
 def read_infrastructure(db:Session=Depends(db_session),u=Depends(require('settings'))):

@@ -34,8 +34,53 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          load: true
+          push: false
+          tags: sc-build-test:local
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Test domain configuration and actual VPS stack
+        env:
+          POSTGRES_PASSWORD: ci-synthetic
+          SC_IMAGE: sc-build-test:local
+          SC_SEED_DIR: ./artifacts/empty-seed
+        run: |
+          mkdir -p artifacts/empty-seed
+          docker run --rm -i sc-build-test:local python - < tests/infrastructure_smoke.py
+          docker compose -f compose.vps.yaml up -d --wait
+          curl --fail --silent http://127.0.0.1:9232/healthz
+          docker compose -f compose.vps.yaml exec -T web python - <<'PY'
+          from app.infrastructure import proxy, site_ready
+          import time
+          for i in range(15):
+              try:
+                  proxy('GET','/config/')
+                  assert site_ready()
+                  break
+              except Exception:
+                  if i==14:raise
+                  time.sleep(2)
+          PY
+          docker compose -f compose.vps.yaml exec -T web python -c "from app.infrastructure import Routes,normalize,caddyfile;print(caddyfile(normalize(Routes(ip='8.8.8.8',site_mode='domain',site_domain='example.com',www=True,staff_mode='ip'))))" | docker compose -f compose.vps.yaml exec -T proxy caddy adapt --config /dev/stdin --adapter caddyfile
+      - name: Publish tested image
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            docker tag sc-build-test:local "$tag"
+            docker push "$tag"
+          done <<< "$TAGS"
+      - name: Diagnose failed stack
+        if: failure()
+        env:
+          POSTGRES_PASSWORD: ci-synthetic
+          SC_IMAGE: sc-build-test:local
+        run: docker compose -f compose.vps.yaml ps -a; docker compose -f compose.vps.yaml logs --tail=100
+      - name: Stop test stack
+        if: always()
+        env:
+          POSTGRES_PASSWORD: ci-synthetic
+          SC_IMAGE: sc-build-test:local
+        run: docker compose -f compose.vps.yaml down -v

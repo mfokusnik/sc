@@ -1,5 +1,5 @@
 """Staff-only publication settings and customer link issuance."""
-import re, secrets
+import os, re, secrets
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field
@@ -95,10 +95,13 @@ def receipt_tracking(db,doc,layout,*,origin='',commit=True):
 def read_settings(request:Request,db:Session=Depends(db_session),u=Depends(require('settings'))):
     choices=[{'id':p.id,'title':p.title,'model':p.model,'price':p.price,'category':p.category} for p in db.scalars(select(PriceItem).where(PriceItem.active==True,PriceItem.price>0).order_by(PriceItem.category,PriceItem.title,PriceItem.id))]
     from .access import mail_config, mail_ready
-    return {'settings':website_settings(db).model_dump(),'origin':customer_origin(request,website_settings(db).public_url),'mail_configured':mail_ready(mail_config(db)),'prices':choices,'categories':[r for r in equipment_catalog(db) if r['active']]}
+    return {'managed_proxy':bool(os.getenv('SC_PROXY_ADMIN')),'settings':website_settings(db).model_dump(),'origin':customer_origin(request,website_settings(db).public_url),'mail_configured':mail_ready(mail_config(db)),'prices':choices,'categories':[r for r in equipment_catalog(db) if r['active']]}
 
 @router.put('/api/website-settings')
 def save_settings(body:WebsiteIn,request:Request,db:Session=Depends(db_session),u=Depends(require('settings'))):
+    if os.getenv('SC_PROXY_ADMIN'):
+        # The active proxy owns the external address, not an older editor form.
+        body.public_url=website_settings(db).public_url
     if body.public_url:
         normalized=normalize_origin(body.public_url.strip())
         if not normalized:raise HTTPException(422,'Введите адрес сайта с http:// или https://, без пути и параметров')

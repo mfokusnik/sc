@@ -2,7 +2,7 @@
 Профиль compose.vps.yaml не меняет локальную установку. Он использует один образ SC для двух процессов, db и Caddy. Порт 9232 привязан к loopback; 9233 внутри Docker, PostgreSQL не публикуется. Caddy обслуживает 80/443 и 8443 (режим сайта по IP). Управляющий интерфейс Caddy доступен только web на отдельной внутренней сети 172.31.93.0/28; при конфликте подсети настройте её до первого запуска. Docker socket не монтируется.
 
 ## Первый запуск
-После публикации репозитория и пакета GHCR:
+После слияния ветки в main, запуска workflow Build SC container image на main (тег latest) и публикации репозитория и пакета GHCR:
 ```sh
 mkdir -p ~/sc && cd ~/sc
 curl -fsSL https://raw.githubusercontent.com/mfokusnik/sc/main/scripts/install_vps.sh -o install_vps.sh
