@@ -25,6 +25,7 @@ def check_landing(browser):
         range.setEnd(title.firstChild, title.textContent.length);
         return range.getClientRects().length === 1 && title.scrollWidth <= title.clientWidth + 1;
     """)
+    wait.until(lambda _: browser.execute_script("return document.getAnimations().every(a => !a.effect.target.closest('.bench-panel') || a.playState !== 'running')"))
     browser.save_screenshot(str(shots / 'desktop.png'))
     select('mobile').send_keys(Keys.ARROW_RIGHT)
     assert panel('printing').is_displayed() and not panel('mobile').is_displayed()
@@ -36,6 +37,17 @@ def check_landing(browser):
     assert action.get_attribute('data-price-jump') == 'cartridge'
     action.click()
     assert browser.find_element(By.CSS_SELECTOR, '[data-price-group][data-category="cartridge"]').get_property('open')
+    browser.get('https://site.localhost/#devices')
+    directory_link = browser.find_element(By.ID, 'showcase-tab-printing')
+    browser.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", directory_link)
+    directory_link.click()
+    assert browser.find_element(By.ID, 'showcase-panel-printing').is_displayed()
+    assert not browser.find_element(By.ID, 'showcase-panel-computers').is_displayed()
+    browser.refresh()
+    wait.until(lambda _: browser.find_element(By.ID, 'showcase-tab-printing').get_attribute('aria-current') == 'location')
+    browser.execute_script("document.getElementById('devices').scrollIntoView({behavior:'instant'})")
+    wait.until(lambda _: browser.find_element(By.CSS_SELECTOR, '#devices .section-heading').get_attribute('class').find('is-visible') >= 0)
+    browser.save_screenshot(str(shots / 'services.png'))
     browser.execute_cdp_cmd('Emulation.setDeviceMetricsOverride', {'width':390, 'height':844, 'deviceScaleFactor':1, 'mobile':True})
     browser.execute_cdp_cmd('Emulation.setTouchEmulationEnabled', {'enabled':True})
     browser.execute_cdp_cmd('Emulation.setEmulatedMedia', {'features':[{'name':'prefers-reduced-motion','value':'reduce'}]})

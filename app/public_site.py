@@ -246,12 +246,11 @@ def showcase_section(visible,prices):
     if not groups:return ''
     tabs=[]
     panels=[]
-    for i,(key,title,description,keys) in enumerate(groups,1):
+    for key,title,description,keys in groups:
         story=SERVICE_STORIES.get(key,('Поможем разобраться','Уточнение неисправности','Диагностика по модели'))
         tabs.append(
             f'<a id="showcase-tab-{e(key)}" class="chapter-link" href="#showcase-panel-{e(key)}" data-showcase-tab="{e(key)}">'
-            f'<span class="chapter-menu-number">{i:02d}</span><span class="chapter-menu-title">{e(title)}</span>'
-            f'<span class="chapter-menu-icon">{category_icon(keys[0])}</span><span class="chapter-menu-arrow" aria-hidden="true">↓</span></a>'
+            f'<span class="chapter-menu-icon">{category_icon(keys[0])}</span><span class="chapter-menu-title">{e(title)}</span></a>'
         )
         symptoms=''.join(f'<li>{e(symptom)}</li>' for symptom in story[1:])
         priced_keys={p.category for p in prices}
@@ -263,8 +262,8 @@ def showcase_section(visible,prices):
         )
         panels.append(
             f'<article class="showcase-panel service-chapter chapter-{e(key)}" id="showcase-panel-{e(key)}" data-showcase-panel="{e(key)}" aria-labelledby="showcase-heading-{e(key)}">'
-            f'<div class="chapter-visual" data-scene><span class="chapter-index" aria-hidden="true">{i:02d}</span>'
-            f'<div class="chapter-art">{device_visual(key)}</div><div class="chapter-art-caption"><span>{e(title)}</span><span>Иллюстрация</span></div></div>'
+            f'<div class="chapter-visual" data-scene>'
+            f'<div class="chapter-art">{device_visual(key)}</div></div>'
             f'<div class="showcase-copy chapter-copy" data-reveal><p class="chapter-eyebrow">{e(story[0])}</p>'
             f'<h3 id="showcase-heading-{e(key)}">{e(title)}</h3><p>{e(description)}</p>'
             f'<ul class="chapter-symptoms" aria-label="С чем можно обратиться">{symptoms}</ul>'

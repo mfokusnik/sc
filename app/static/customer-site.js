@@ -141,6 +141,34 @@
   // Chapter navigation: all sections remain in the document, including without JS.
   const chapters = Array.from(document.querySelectorAll('[data-showcase-panel]'));
   const chapterLinks = Array.from(document.querySelectorAll('[data-showcase-tab]'));
+  // Ordinary fragment links still expose the complete catalogue without scripting.
+  function showChapter(id) {
+    const active = document.getElementById(id);
+    if (!chapters.includes(active)) return;
+    for (const chapter of chapters) chapter.hidden = chapter !== active;
+    setChapterLink(active.dataset.showcasePanel);
+  }
+  function setChapterLink(key) {
+    for (const link of chapterLinks) {
+      if (link.dataset.showcaseTab === key) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+  }
+  if (chapters.length) {
+    const syncChapter = () => {
+      const id = location.hash.slice(1);
+      if (chapters.some(chapter => chapter.id === id)) showChapter(id);
+      else if (!id || id === 'devices') showChapter(chapters[0].id);
+    };
+    showChapter(chapters[0].id);
+    syncChapter();
+    for (const link of chapterLinks) {
+      link.addEventListener('click', event => {
+        if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) showChapter(link.hash.slice(1));
+      });
+    }
+    window.addEventListener('hashchange', syncChapter);
+  }
   const sections = Array.from(document.querySelectorAll('main .site-section[id]'));
   const navLinks = Array.from(document.querySelectorAll('header .links a[href^="/#"]'));
   const progress = document.querySelector('[data-reading-progress]');
@@ -177,9 +205,7 @@
     const doc = document.documentElement;
     const range = Math.max(1, doc.scrollHeight - innerHeight);
     if (progress) progress.style.transform = 'scaleX(' + clamp(scrollY / range) + ')';
-    const chapter = current(chapters);
     const section = current(sections);
-    setActive(chapterLinks, link => link.dataset.showcaseTab === chapter?.dataset.showcasePanel);
     setActive(navLinks, link => link.getAttribute('href') === '/#' + section?.id);
     if (process) {
       const rect = process.getBoundingClientRect();
