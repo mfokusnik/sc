@@ -118,7 +118,7 @@ def form(action,fields,button,session=None):
     return f'<form class="form" method="post" action="{action}">{hidden}{fields}<button type="submit">{button}</button></form>'
 
 EMAIL='<label for="email">Электронная почта</label><input id="email" name="email" type="email" autocomplete="email" maxlength="254" required>'
-LOGIN='<label for="login">Электронная почта или телефон</label><input id="login" name="login" type="text" inputmode="text" autocomplete="username" maxlength="254" required>'
+LOGIN='<label for="login">Электронная почта или телефон</label><input id="login" name="login" type="text" inputmode="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Почта или +7 900 123-45-67" maxlength="254" required>'
 PASSWORD='<label for="password">Пароль</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required><p class="muted">Не менее 12 символов.</p>'
 CODE='<label for="code">Код из письма</label><input id="code" name="code" autocomplete="one-time-code" maxlength="22" required spellcheck="false">'
 def panel(title,body,error=''):
