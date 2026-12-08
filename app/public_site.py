@@ -1,10 +1,7 @@
 """Public-only ASGI service: no employee APIs or sessions."""
-import asyncio
 from datetime import timedelta
 from pathlib import Path
 from html import escape
-import ipaddress
-import logging
 import re, secrets, threading, time
 from fastapi import FastAPI, Depends, Form, Request
 from fastapi.responses import HTMLResponse, Response, FileResponse
@@ -14,39 +11,15 @@ from sqlalchemy.orm import Session
 from .db import db_session
 from .models import CustomerTracking, now
 from .domain import order_number
-import os
 from .website_config import normalize_tracking_phone, site_origin, TOKEN
 from .site_data import organization, settings as website_settings, categories as public_categories, prices as public_prices, tracked_orders
-from .public_origin import normalize_origin
-from .portal_accounts import router as portal_router, remember_order, saved_order, current_portal, cleanup_expired_guests
+from .public_origin import normalize_origin, public_origin
+from .portal_accounts import router as portal_router, remember_order, saved_order, current_portal
 from .site_design import HERO_ART, EXTRA_CSS, LANDING_CSS, category_icon
 
-if os.getenv('SC_SITE_MODE')=='1' and site_origin() and site_origin().startswith('https://') and not os.getenv('SC_SITE_DB_PASSWORD'):
-    raise RuntimeError('Configure a separate SC_SITE_DB_PASSWORD before exposing the customer site over HTTPS')
-
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+app.dependency_overrides[db_session]=customer_db_session
 app.include_router(portal_router)
-
-async def portal_cleanup_loop():
-    while True:
-        try:
-            await asyncio.to_thread(cleanup_expired_guests)
-        except Exception:
-            logging.getLogger(__name__).exception('Customer portal retention cleanup failed')
-        await asyncio.sleep(3600)
-
-@app.on_event('startup')
-async def start_portal_cleanup():
-    if os.getenv('SC_SITE_MODE')=='1':
-        app.state.portal_cleanup_task=asyncio.create_task(portal_cleanup_loop())
-
-@app.on_event('shutdown')
-async def stop_portal_cleanup():
-    task=getattr(app.state,'portal_cleanup_task',None)
-    if task:
-        task.cancel()
-        try:await task
-        except asyncio.CancelledError:pass
 STEPS={'received':('Техника принята','Заявка зарегистрирована.'),'diagnostics':('Диагностика','Проверяем оборудование.'),'approval':('Согласование','Требуется согласование дальнейших работ.'),'repair':('В ремонте','Выполняются ремонтные работы.'),'waiting_parts':('Ожидание запчастей','Ожидаем необходимые комплектующие.'),'outsource':('В работе','Работа продолжается.'),'ready':('Готово к выдаче','Уточните получение техники в сервисном центре.'),'issued':('Техника выдана','Обслуживание завершено.'),'cancelled':('Работы прекращены','Подробности уточните в сервисном центре.')}
 STYLE="""*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#f5f7f6;color:#172722;font:16px/1.6 system-ui,sans-serif}a{color:inherit}header{border-bottom:1px solid #d9e4de;background:#fff}nav,.wrap{max-width:1120px;margin:auto;padding:24px}nav{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.brand{display:flex;align-items:center;gap:12px;font-size:21px;font-weight:750;text-decoration:none}.brand img{width:42px;height:42px;object-fit:contain;border-radius:9px}.links{display:flex;gap:20px;flex-wrap:wrap}.links a{text-decoration:none;font-weight:550;font-size:14px}.hero{background:#173d32;color:#fff;border-radius:24px;padding:clamp(28px,6vw,76px);display:grid;grid-template-columns:1.25fr .75fr;gap:38px;align-items:center}.eyebrow{font-size:13px;letter-spacing:.1em;text-transform:uppercase;font-weight:650;color:#b5dbcb}h1{font-size:clamp(32px,5vw,58px);line-height:1.08;letter-spacing:-.035em;margin:14px 0 18px;overflow-wrap:anywhere}h2{font-size:clamp(24px,3vw,34px);letter-spacing:-.025em;line-height:1.2;margin:0 0 18px}h3{font-size:18px;margin:0 0 6px}.hero p{max-width:560px;white-space:pre-wrap;color:#d9e8e0}.button,button{display:inline-block;text-decoration:none;background:#166348;color:white;border:0;border-radius:10px;padding:12px 20px;font:inherit;font-weight:650;cursor:pointer}.hero .button{background:#e2f1e8;color:#13382a}.info{border:1px solid #ffffff35;border-radius:18px;padding:24px;overflow-wrap:anywhere}.section{margin:48px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}.card,.status-card{background:#fff;border:1px solid #dce5df;border-radius:18px;padding:24px;overflow-wrap:anywhere}.status-card{max-width:640px;margin:42px auto}.status-card h1{font-size:36px}.price{display:flex;align-items:start;justify-content:space-between;gap:16px;padding:15px 0;border-bottom:1px solid #e6ebe8}.price:last-child{border-bottom:0}.muted{color:#53645c;font-size:14px}.price b{white-space:nowrap}.form{display:grid;gap:12px}label{font-weight:600}input{width:100%;padding:12px;border:1px solid #9baea4;border-radius:9px;background:#fff;color:#172722;font:inherit}input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #58a989;outline-offset:3px}.error{background:#fff1ed;color:#8c2b22;padding:12px;border-radius:9px}.status{border-left:4px solid #20805b;padding:12px 18px;background:#e9f4ed;border-radius:8px;margin:20px 0}.status h2{font-size:26px;margin:0 0 5px}.contact{white-space:pre-wrap;overflow-wrap:anywhere}footer{border-top:1px solid #d9e4de;color:#53645c;font-size:14px}footer p{margin:5px 0}@media(max-width:720px){.hero{grid-template-columns:1fr;gap:20px}.wrap,nav{padding:18px}.section{margin:32px 0}.status-card{margin:12px auto;padding:20px}.price{flex-wrap:wrap}.price b{white-space:normal}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}"""
 def e(v):return escape(str(v or ''),quote=True)
@@ -69,14 +42,14 @@ def theme_css(o):
     variables=f':root{{--brand-deep:{deep};--brand-ink:{dark};--brand-accent:{accent};--brand-soft:{pale};}}'
     return variables+(STYLE+EXTRA_CSS+LANDING_CSS).replace('#173d32',dark).replace('#166348',accent).replace('#e2f1e8',pale)
 
-def shell(o,body,title,tracking=False,body_class='',description=''):
+def shell(o,body,title,tracking=False,body_class='',description='',request=None):
     logo='<img src="/logo" alt="">' if o.brand_icon else '<span class="brand-mark" aria-hidden="true">А</span>'
     links='<a href="/#devices">Техника</a><a href="/#prices">Цены</a><a href="/#process">Как работаем</a><a href="/#contacts">Контакты</a>'
     if tracking:links+='<a href="/#track">Статус ремонта</a><a class="account-nav" href="/account">Кабинет</a>'
     legal=' · '.join(e(v) for v in (o.name,'ИНН '+o.inn if o.inn else '', 'ОГРН '+o.ogrn if o.ogrn else '') if v)
     desc=description or 'Ремонт и обслуживание компьютеров, ноутбуков, смартфонов, принтеров и другой техники.'
     class_attr=f' class="{e(body_class)}"' if body_class else ''
-    canonical_url=site_origin() if body_class=='site-home' else None
+    canonical_url=(public_origin(request)+site_origin()) if body_class=='site-home' and request is not None else None
     canonical=f'<link rel="canonical" href="{e(canonical_url)}">' if canonical_url else ''
     page_title=title+' — '+name(o)
     social=(f'<meta property="og:locale" content="ru_RU"><meta property="og:type" content="website"><meta property="og:site_name" content="{e(name(o))}"><meta property="og:title" content="{e(page_title)}"><meta property="og:description" content="{e(desc)}"><meta name="twitter:card" content="summary">')
@@ -88,11 +61,11 @@ def tracking_form(token='',error=''):
     code='' if token else '<label for="code">Код с квитанции</label><input id="code" name="code" required maxlength="22" autocomplete="off" spellcheck="false">'
     action='/t/'+token if token else '/track'
     return f'{message}<form class="form" method="post" action="{action}">{code}<label for="phone">Телефон из заявки</label><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="64" placeholder="+7 (___) ___-__-__"><label class="remember"><input type="checkbox" name="remember" value="1" checked> Запомнить ремонт на этом устройстве</label><p class="muted">На общем компьютере снимите отметку.</p><button type="submit">Проверить статус</button></form>'
-def tracking_page(o,token='',error='',status=200,result=''):
+def tracking_page(o,token='',error='',status=200,result='',request=None):
     body='<section class="status-card"><a class="muted" href="/">← На сайт сервисного центра</a><h1>Статус ремонта</h1>'
     if result:body+=result+'<p><a class="button" href="/account">Мои ремонты</a></p><p><a href="/t/'+token+'">Обновить статус</a></p>'
     else:body+='<p class="muted">Укажите телефон, который оставили при приёмке техники.</p>'+tracking_form(token,error)
-    return HTMLResponse(shell(o,body+'</section>','Статус ремонта',True,body_class='site-portal'),status_code=status)
+    return HTMLResponse(shell(o,body+'</section>','Статус ремонта',True,body_class='site-portal',request=request),status_code=status)
 @app.middleware('http')
 async def headers(request,call_next):
     if request.method=='POST':
@@ -101,12 +74,33 @@ async def headers(request,call_next):
         content_type=request.headers.get('content-type','').split(';',1)[0].lower()
         try:size=int(request.headers.get('content-length','-1'))
         except ValueError:size=-1
-        if request.headers.get('sec-fetch-site')=='cross-site' or (request.headers.get('origin') is not None and normalize_origin(request.headers.get('origin'))!=site_origin()):res=Response(status_code=403)
+        if request.headers.get('sec-fetch-site')=='cross-site' or (request.headers.get('origin') is not None and normalize_origin(request.headers.get('origin'))!=public_origin(request)):res=Response(status_code=403)
         elif content_type!='application/x-www-form-urlencoded':res=Response(status_code=415)
         elif not 0<=size<=4096:res=Response(status_code=413)
         else:res=await call_next(request)
     else:res=await call_next(request)
-    res.headers.update({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",'X-Robots-Tag':'noindex, nofollow' if request.url.path!='/' else 'index, follow'})
+    res.headers.update({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",'X-Robots-Tag':'noindex, nofollow' if request.url.path!='/' else 'index, follow'})
+    prefix=(request.scope.get('root_path') or '').rstrip('/')
+    if prefix:
+        prefix_bytes=prefix.encode()
+        headers=[]
+        for key,value in res.raw_headers:
+            if key.lower()==b'location' and value.startswith(b'/') and not value.startswith(prefix_bytes+b'/'):
+                value=prefix_bytes+value
+            elif key.lower()==b'set-cookie':
+                match=re.search(rb"""(?i)(;\s*path=)(/[^;]*)""",value)
+                if match and not match.group(2).startswith(prefix_bytes):
+                    value=value[:match.start(2)]+prefix_bytes+match.group(2)+value[match.end(2):]
+            headers.append((key,value))
+        res.raw_headers=headers
+        if 'text/html' in res.headers.get('content-type',''):
+            body=b''.join([chunk async for chunk in res.body_iterator])
+            body=re.sub(rb"""(["'])/(?!/)""",lambda match:match.group(1)+prefix_bytes+b'/',body)
+            async def rewritten_body():
+                yield body
+            res.body_iterator=rewritten_body()
+            res.raw_headers=[(key,value) for key,value in res.raw_headers if key.lower()!=b'content-length']
+            res.raw_headers.append((b'content-length',str(len(body)).encode()))
     return res
 @app.exception_handler(RequestValidationError)
 async def invalid_form(request,exc):
@@ -190,15 +184,15 @@ def price_row(p):
     )
 
 @app.get('/robots.txt')
-def robots():
-    origin=site_origin()
-    rules=['User-agent: *','Allow: /','Disallow: /account','Disallow: /t/']
+def robots(request:Request):
+    origin=public_origin(request)+site_origin()
+    rules=['User-agent: *','Allow: /customer','Disallow: /customer/account','Disallow: /customer/t/']
     if origin:rules.append('Sitemap: '+origin+'/sitemap.xml')
     return Response('\n'.join(rules)+'\n',media_type='text/plain; charset=utf-8')
 
 @app.get('/sitemap.xml')
-def sitemap():
-    origin=site_origin()
+def sitemap(request:Request):
+    origin=public_origin(request)+site_origin()
     if not origin:return Response(status_code=404)
     xml=('<?xml version="1.0" encoding="UTF-8"?>'
          '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
@@ -385,42 +379,14 @@ def home(request:Request,db:Session=Depends(db_session)):
     )
     mobile_cta=(f'<a class="mobile-contact-cta" href="tel:{e(phone_number)}">Позвонить в сервисный центр</a>' if can_call else '<a class="mobile-contact-cta" href="#prices">Услуги и цены</a>')
     body=hero+devices+why+pricing+process+faq_section+tracking_section+contact_section+mobile_cta
-    return HTMLResponse(shell(o,body,'Ремонт техники',tracking,body_class='site-home',description=description))
+    return HTMLResponse(shell(o,body,'Ремонт техники',tracking,body_class='site-home',description=description,request=request))
 
 _lock=threading.Lock()
 _buckets={}
 
 def client_ip(request):
-    peer=request.client.host if request.client else 'unknown'
-    try:
-        peer_address=ipaddress.ip_address(peer.split('%',1)[0])
-    except ValueError:
-        return peer
-    if isinstance(peer_address,ipaddress.IPv6Address) and peer_address.ipv4_mapped:
-        peer_address=peer_address.ipv4_mapped
-    trusted=[]
-    for value in os.getenv('SC_SITE_TRUSTED_PROXY_IPS','').split(','):
-        value=value.strip()
-        if not value:continue
-        try:trusted.append(ipaddress.ip_network(value,strict=False))
-        except ValueError:continue
-    def is_trusted(address):
-        return any(address.version==network.version and address in network for network in trusted)
-    if not is_trusted(peer_address):return str(peer_address)
-    forwarded=[]
-    for value in request.headers.get('x-forwarded-for','').split(','):
-        value=value.strip()
-        if not value:continue
-        try:address=ipaddress.ip_address(value.split('%',1)[0])
-        except ValueError:continue
-        if isinstance(address,ipaddress.IPv6Address) and address.ipv4_mapped:
-            address=address.ipv4_mapped
-        forwarded.append(address)
-    # Walk from the socket peer towards the client. Ignore trusted proxies and
-    # stop at the first untrusted address; never trust a client-supplied left edge.
-    for address in reversed(forwarded):
-        if not is_trusted(address):return str(address)
-    return str(peer_address)
+    # Uvicorn does not trust forwarded headers; the socket peer is authoritative.
+    return request.client.host if request.client else 'unknown'
 
 def allow_ip(request):
     key=client_ip(request);t=time.monotonic()
@@ -434,35 +400,35 @@ def allow_ip(request):
         if count>=60:return False
         _buckets[key]=(start,count+1)
         return True
-def unavailable(o):return HTMLResponse(shell(o,'<section class="status-card"><h1>Проверка ремонта недоступна</h1><p>Свяжитесь с сервисным центром.</p></section>','Проверка ремонта',body_class='site-portal'),status_code=404)
+def unavailable(o,request=None):return HTMLResponse(shell(o,'<section class="status-card"><h1>Проверка ремонта недоступна</h1><p>Свяжитесь с сервисным центром.</p></section>','Проверка ремонта',body_class='site-portal',request=request),status_code=404)
 @app.get('/t/{token}',response_class=HTMLResponse)
 def tracking_get(token:str,request:Request,db:Session=Depends(db_session)):
     o=organization(db)
-    if not site_origin() or not website_settings(db).tracking:return unavailable(o)
+    if not site_origin() or not website_settings(db).tracking:return unavailable(o,request)
     row=saved_order(db,request,token) if TOKEN.fullmatch(token) else None
-    if row:return tracking_page(o,token,result=public_status(row))
-    return tracking_page(o,token if TOKEN.fullmatch(token) else '')
+    if row:return tracking_page(o,token,result=public_status(row),request=request)
+    return tracking_page(o,token if TOKEN.fullmatch(token) else '',request=request)
 def verify_tracking(db,request,token,phone,remember=False):
     o=organization(db)
-    if not site_origin() or not website_settings(db).tracking:return unavailable(o)
+    if not site_origin() or not website_settings(db).tracking:return unavailable(o,request)
     valid=bool(TOKEN.fullmatch(token));display=token if valid else ''
     failure='Не удалось найти заявку по этому коду и телефону. Проверьте данные или попробуйте позже.'
-    if not allow_ip(request):return tracking_page(o,display,'Слишком много попыток. Попробуйте позже.',429)
+    if not allow_ip(request):return tracking_page(o,display,'Слишком много попыток. Попробуйте позже.',429,request=request)
     supplied=normalize_tracking_phone(phone)
-    if not valid or not supplied:return tracking_page(o,display,failure,400)
+    if not valid or not supplied:return tracking_page(o,display,failure,400,request=request)
     t=now();cutoff=t-timedelta(minutes=15)
     expired=or_(CustomerTracking.window_started==None,CustomerTracking.window_started<=cutoff)
     reserved=db.execute(update(CustomerTracking).where(CustomerTracking.token==token,or_(expired,CustomerTracking.attempts<8)).values(window_started=case((expired,t),else_=CustomerTracking.window_started),attempts=case((expired,1),else_=CustomerTracking.attempts+1))).rowcount
     if reserved!=1:
         db.rollback()
-        return tracking_page(o,display,failure,400)
+        return tracking_page(o,display,failure,400,request=request)
     # Fetch only explicitly public order fields and phone for comparison.
     source=tracked_orders(db)
     row=db.execute(select(source).where(source.c.token==token)).first()
     db.commit()
     expected=normalize_tracking_phone(row.phone) if row else None
-    if not expected or not secrets.compare_digest(supplied,expected):return tracking_page(o,display,failure,400)
-    response=tracking_page(o,display,result=public_status(row))
+    if not expected or not secrets.compare_digest(supplied,expected):return tracking_page(o,display,failure,400,request=request)
+    response=tracking_page(o,display,result=public_status(row),request=request)
     return remember_order(db,request,response,row.id,row.client_id,token) if remember else response
 
 def public_status(row):

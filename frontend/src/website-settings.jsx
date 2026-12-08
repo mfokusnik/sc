@@ -63,12 +63,11 @@ function Editor({data,dirty}){
     <Group justify="space-between" align="center">
      <div><Text fw={750} size="lg">Публичная страница</Text><Text size="sm" c="dimmed">Готовый сайт сервисного центра — без ручной сборки блоков.</Text></div>
      <Group gap="xs">
-      <Badge color={data.origin?'green':'orange'} variant="light">{data.origin?'Адрес сайта задан':'Нужен адрес сайта'}</Badge>
-      {data.origin&&<Button component="a" href={data.origin} target="_blank" rel="noopener noreferrer" variant="light">Открыть сайт ↗</Button>}
+      <Badge color="green" variant="light">Работает на адресе SC</Badge>
+      <Button component="a" href={data.origin} target="_blank" rel="noopener noreferrer" variant="light">Открыть сайт ↗</Button>
      </Group>
     </Group>
-    <Text size="sm" c="dimmed">Название, логотип, фирменный цвет, телефон и адрес берутся из настроек организации. Каталог и цены синхронизируются с основным прайсом SC.</Text>
-    {!data.origin&&<Alert color="orange" title="Клиентские ссылки ещё не настроены">Для проверки ремонта по квитанции и личного кабинета задайте SC_SITE_ORIGIN в настройках сервера. Публикация каталога и прайса от этого не зависит.</Alert>}
+    <Text size="sm" c="dimmed">Сайт открывается по текущему адресу SC с добавлением /customer. Отдельный домен, порт или настройки сервера не нужны. Название, логотип, фирменный цвет, телефон и адрес берутся из настроек организации.</Text>
     <Divider/>
     <Text fw={700}>Первый экран</Text>
     <TextInput label="Заголовок" description="Крупная надпись на первом экране сайта." value={v.headline} maxLength={160} onChange={event=>patch({headline:event.currentTarget.value})} disabled={action.busy}/>
@@ -153,9 +152,9 @@ function Editor({data,dirty}){
     <div><Text fw={750} size="lg">Клиентский кабинет</Text><Text size="sm" c="dimmed">Проверка статуса ремонта и сохранение обращений клиента.</Text></div>
     <Switch
      label="Разрешить проверку ремонта по квитанции"
-     description="Клиент вводит код с квитанции и телефон, указанный при приёмке."
+     description="После включения ссылка и QR появятся на новых квитанциях. Клиент сможет проверить этап ремонта по коду и телефону."
      checked={v.tracking}
-     disabled={(!data.origin&&!v.tracking)||action.busy}
+     disabled={action.busy}
      onChange={event=>patch({tracking:event.currentTarget.checked})}
     />
     {!data.mail_configured&&v.tracking&&<Alert color="yellow">Проверка по квитанции и сохранение на этом устройстве доступны. Регистрация по почте и восстановление пароля заработают после настройки SMTP.</Alert>}

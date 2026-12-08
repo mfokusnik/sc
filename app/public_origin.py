@@ -1,4 +1,4 @@
-"""Explicit external origin for reverse proxies; never trust forwarded headers."""
+"""Derive public links from the current request; detect Codespaces origins automatically."""
 import os
 import re
 from urllib.parse import urlsplit
@@ -19,13 +19,7 @@ def normalize_origin(value):
     except ValueError:
         return None
 
-def configured_origin():
-    explicit=os.getenv('SC_PUBLIC_ORIGIN','').strip()
-    if explicit:
-        result=normalize_origin(explicit)
-        if result is None:raise ValueError('SC_PUBLIC_ORIGIN must be an HTTP(S) origin without a path')
-        return result
-    name=os.getenv('CODESPACE_NAME','').strip().lower()
+def configured_origin():    name=os.getenv('CODESPACE_NAME','').strip().lower()
     domain=os.getenv('GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN','').strip() or 'app.github.dev'
     port=os.getenv('APP_PORT','9232')
     if (re.fullmatch(r'[a-z0-9-]+',name) and re.fullmatch(r'[a-z0-9-]+(?:\.[a-z0-9-]+)+',domain) and port.isascii() and port.isdigit() and 1<=int(port)<=65535):
@@ -40,8 +34,8 @@ def origin_allowed(origin,base_url,fetch_site=None):
     configured=configured_origin()
     if value==normalize_origin(base_url) or value==configured:return True
     # Codespaces HTTPS proxy may rewrite Host/scheme and omit environment vars.
-    # Browser-controlled Fetch Metadata must attest same-origin; explicit or
-    # discovered public origin remains authoritative when configured.
+    # Browser-controlled Fetch Metadata must attest same-origin; the only
+    # preconfigured public origin is the automatically detected Codespaces URL.
     port=os.getenv('APP_PORT','9232')
     base=normalize_origin(base_url)
     # Codespaces can rewrite the browser Origin to HTTPS localhost while
@@ -53,10 +47,29 @@ def origin_allowed(origin,base_url,fetch_site=None):
         return True
     if configured is not None:return False
     if not re.fullmatch(r'https://[a-z0-9-]+-'+re.escape(port)+r'\.app\.github\.dev',value):return False
-    # If the proxy kept the exact public Host but terminated TLS, an HTTP
-    # base URL is expected. Do not trust arbitrary X-Forwarded-* headers.
+    # A proxy may terminate TLS and forward the request over HTTP. The current
+    # request origin helper uses only the proxy-overwritten scheme and Host.
     if base=='http://'+urlsplit(value).netloc:return fetch_site in (None,'same-origin')
     return fetch_site=='same-origin'
 
+def request_origin(request):
+    host=(request.headers.get('host') or '').lower()
+    for candidate in (request.headers.get('origin'),request.headers.get('referer')):
+        if not candidate:continue
+        try:
+            parsed=urlsplit(candidate)
+            value=normalize_origin(f'{parsed.scheme}://{parsed.netloc}')
+            same_host=normalize_origin(f'{parsed.scheme}://{host}')
+            if value and value==same_host:return value
+        except ValueError:
+            pass
+    forwarded_scheme=(request.headers.get('x-forwarded-proto') or '').split(',',1)[0].strip().lower()
+    scheme=forwarded_scheme if forwarded_scheme in ('http','https') else request.url.scheme
+    current=normalize_origin(f'{scheme}://{host}') if host else None
+    return current or normalize_origin(str(request.base_url).rstrip('/')) or str(request.base_url).rstrip('/')
+
 def public_origin(request):
-    return configured_origin() or str(request.base_url).rstrip('/')
+    return configured_origin() or request_origin(request)
+
+def request_is_secure(request):
+    return public_origin(request).startswith('https://')

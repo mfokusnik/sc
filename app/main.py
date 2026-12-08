@@ -3,7 +3,7 @@ from collections import defaultdict
 from pathlib import Path
 from urllib.parse import urlsplit
 from fastapi import FastAPI, Depends, Request, Response, HTTPException, UploadFile, File, Form, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, or_, func, delete, case
 from sqlalchemy.exc import IntegrityError
@@ -14,7 +14,7 @@ from . import schemas as s
 from .config import settings
 from .public_origin import origin_allowed, public_origin, configured_origin, normalize_origin
 from . import order_payments as payments
-from .db import db_session, SessionLocal
+from .db import db_session, customer_db_session, SessionLocal
 from .models import *
 from .security import *
 from .domain import *
@@ -43,6 +43,9 @@ app.include_router(frontdesk_router)
 app.include_router(print_layouts_router)
 from .website_config import router as website_router, receipt_tracking, site_origin, website_settings
 app.include_router(website_router)
+from .public_site import app as customer_site_app
+from .portal_accounts import cleanup_expired_guests
+customer_site_app.dependency_overrides[db_session]=customer_db_session
 app.include_router(import_router)
 app.include_router(analytics_router)
 app.include_router(client_router)
@@ -76,17 +79,27 @@ app.include_router(system_backup_router)
 from .backup_schedule import router as backup_schedule_router, scheduler as backup_scheduler
 app.include_router(backup_schedule_router)
 
+async def portal_cleanup_scheduler():
+    while True:
+        await asyncio.sleep(3600)
+        try:
+            await asyncio.to_thread(cleanup_expired_guests)
+        except Exception:
+            logging.getLogger(__name__).exception('Customer portal retention cleanup failed')
+
 @app.on_event('startup')
 async def start_backup_scheduler():
     app.state.backup_scheduler=asyncio.create_task(backup_scheduler())
+    app.state.portal_cleanup_scheduler=asyncio.create_task(portal_cleanup_scheduler())
 
 @app.on_event('shutdown')
 async def stop_backup_scheduler():
-    task=getattr(app.state,'backup_scheduler',None)
-    if task:
-        task.cancel()
-        try:await task
-        except asyncio.CancelledError:pass
+    for name in ('backup_scheduler','portal_cleanup_scheduler'):
+        task=getattr(app.state,name,None)
+        if task:
+            task.cancel()
+            try:await task
+            except asyncio.CancelledError:pass
 from .personal_workspace import router as personal_workspace_router
 app.include_router(personal_workspace_router)
 from .personal_notes import router as personal_notes_router
@@ -101,6 +114,22 @@ from .device_library import router as device_library_router
 app.include_router(device_library_router)
 from .mobile import router as mobile_router
 app.include_router(mobile_router)
+@app.get('/customer',include_in_schema=False)
+def customer_site_root():
+    return RedirectResponse('/customer/',status_code=307)
+
+app.mount('/customer',customer_site_app,name='customer')
+
+@app.get('/robots.txt',include_in_schema=False)
+def root_robots(request:Request):
+    origin=public_origin(request)
+    return Response(
+        'User-agent: *\nDisallow: /\nAllow: /customer\n'
+        'Disallow: /customer/account\nDisallow: /customer/t/\n'
+        'Sitemap: '+origin+'/customer/sitemap.xml\n',
+        media_type='text/plain; charset=utf-8',
+    )
+
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 UI=Path(__file__).parent/'ui'
@@ -108,9 +137,10 @@ if (UI/'index.html').is_file(): app.mount('/ui',StaticFiles(directory=UI),name='
 
 @app.middleware('http')
 async def security_headers(request, call_next):
-    if request.method not in ('GET','HEAD','OPTIONS'):
+    customer_path=request.url.path=='/customer' or request.url.path.startswith('/customer/')
+    if not customer_path and request.method not in ('GET','HEAD','OPTIONS'):
         origin=request.headers.get('origin')
-        base=str(request.base_url)
+        base=public_origin(request)
         site=request.headers.get('sec-fetch-site')
         if not origin_allowed(origin,base,site):
             # Log only normalized origins and an enumerated Fetch Metadata value;
@@ -122,11 +152,11 @@ async def security_headers(request, call_next):
                 site if site in ('same-origin','same-site','cross-site','none') else 'absent-or-unknown')
             return JSONResponse({'detail':'Недопустимый источник запроса'},403)
     res=await call_next(request)
-    res.headers['X-Content-Type-Options']='nosniff'; res.headers['X-Frame-Options']='DENY'; res.headers['Referrer-Policy']='same-origin'
+    res.headers['X-Content-Type-Options']='nosniff'; res.headers['X-Frame-Options']='DENY'; res.headers['Referrer-Policy']='no-referrer' if customer_path else 'same-origin'
     if not request.url.path.startswith('/static/'): res.headers['Cache-Control']='no-store'
     if not request.url.path.startswith('/print/'):
         # Mantine and AG Grid generate styles at runtime. No inline scripts or eval.
-        style="'self' 'unsafe-inline'" if request.url.path in ('/','/mobile','/mobile/') and (UI/'index.html').is_file() or request.url.path.startswith('/ui/') else "'self'"
+        style="'self' 'unsafe-inline'" if customer_path or request.url.path in ('/','/mobile','/mobile/') and (UI/'index.html').is_file() or request.url.path.startswith('/ui/') else "'self'"
         res.headers['Content-Security-Policy']=f"default-src 'self'; script-src 'self'; style-src {style}; img-src 'self' blob: data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     elif request.url.path=='/print/template-preview' and request.query_params.get('embedded')=='1' and res.status_code==200:
         # Only the fictional, authorized preview may be embedded in the same SC origin.
@@ -702,7 +732,7 @@ def print_label(oid:int,request:Request,db:Session=Depends(db_session),u=Depends
 def print_doc(did:int,request:Request,db:Session=Depends(db_session),u=Depends(require('orders'))):
     doc=get(db,Document,did)
     layout=selected_layout(db,request.query_params.get('template'),doc.kind)
-    return HTMLResponse(render(doc,public_origin(request),request.query_params.get('auto')=='1',layout=layout,customer_url=receipt_tracking(db,doc,layout)))
+    return HTMLResponse(render(doc,public_origin(request),request.query_params.get('auto')=='1',layout=layout,customer_url=receipt_tracking(db,doc,layout,origin=public_origin(request))))
 MAX_IMAGE=10*1024*1024
 Image.MAX_IMAGE_PIXELS=25_000_000
 @app.post('/api/orders/{oid}/attachments',status_code=201)

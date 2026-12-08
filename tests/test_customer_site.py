@@ -1,4 +1,5 @@
 import re
+from fastapi import FastAPI
 from datetime import timedelta
 from types import SimpleNamespace
 from fastapi.testclient import TestClient
@@ -23,7 +24,6 @@ def test_phone_formats():
 def test_public_site_defaults_to_full_active_catalog_and_supports_exclusions(env,monkeypatch):
     make,factory=env
     admin=make()
-    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
     def dep():
         with factory() as session:yield session
     public_site.app.dependency_overrides[db.db_session]=dep
@@ -38,12 +38,17 @@ def test_public_site_defaults_to_full_active_catalog_and_supports_exclusions(env
                 'headline':'','description':'','hours':'','tracking':False,
                 'price_ids':[],'categories':[],
             }}
-        settings=ok(admin.get('/api/website-settings'))['settings']
+        website_response=ok(admin.get('/api/website-settings'))
+        settings=website_response['settings']
+        assert website_response['origin'].endswith('/customer')
+        assert settings['tracking'] is False
+        root_robots=admin.get('/robots.txt')
+        assert root_robots.status_code==200 and '/customer/sitemap.xml' in root_robots.text
         assert settings['price_mode']=='all'
         assert settings['price_ids']==[]
         assert settings['excluded_price_ids']==[]
         assert 'pc' in settings['categories'] and 'phone' in settings['categories']
-        public=TestClient(public_site.app)
+        public=TestClient(public_site.app,base_url='https://customer.example.org')
         html=public.get('/').text
         for section in ('id="devices"','id="prices"','id="process"','id="contacts"'):
             assert section in html
@@ -54,14 +59,14 @@ def test_public_site_defaults_to_full_active_catalog_and_supports_exclusions(env
         assert 'property="og:type" content="website"' in html
         assert 'mobile-contact-cta' in html
         assert 'padding-bottom:84px' in html
-        assert 'rel="canonical" href="https://customer.example.org"' in html
+        assert 'rel="canonical" href="https://customer.example.org/customer"' in html
         script=public.get('/assets/customer-site.js')
         assert script.status_code==200 and 'IntersectionObserver' in script.text
         robots=public.get('/robots.txt')
-        assert robots.status_code==200 and 'Disallow: /account' in robots.text
-        assert 'Sitemap: https://customer.example.org/sitemap.xml' in robots.text
+        assert robots.status_code==200 and 'Disallow: /customer/account' in robots.text
+        assert 'Sitemap: https://customer.example.org/customer/sitemap.xml' in robots.text
         sitemap=public.get('/sitemap.xml')
-        assert sitemap.status_code==200 and 'https://customer.example.org' in sitemap.text
+        assert sitemap.status_code==200 and 'https://customer.example.org/customer' in sitemap.text
         assert 'позиций в опубликованном прайсе' in html and 'Ориентир' in html
         assert 'DEFAULT_PUBLIC_MARKER' in html
         assert 'DEFAULT_PRIVATE_MARKER' in html
@@ -83,7 +88,6 @@ def test_public_site_defaults_to_full_active_catalog_and_supports_exclusions(env
 def test_public_site_isolated_and_tracking_private(env,monkeypatch):
     make,factory=env
     admin=make();engineer=make('engineer')
-    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
     def dep():
         with factory() as session:yield session
     public_site.app.dependency_overrides[db.db_session]=dep
@@ -134,10 +138,8 @@ def test_public_site_isolated_and_tracking_private(env,monkeypatch):
         assert public.post(path,data={'phone':'79001234567'}).status_code==400
         replacement=ok(admin.post(endpoint+'/rotate'))['url']
         assert replacement!=link and public.post(path,data={'phone':'79001234567'}).status_code==400
-        monkeypatch.delenv('SC_SITE_ORIGIN')
         assert public.get('/t/'+replacement.rsplit('/',1)[1]).status_code==404
-        monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
-        data['tracking']=False;ok(admin.put('/api/website-settings',json=data))
+            data['tracking']=False;ok(admin.put('/api/website-settings',json=data))
         assert public.get('/t/'+replacement.rsplit('/',1)[1]).status_code==404
     finally:
         public_site.app.dependency_overrides.clear()
@@ -147,7 +149,6 @@ def test_public_site_isolated_and_tracking_private(env,monkeypatch):
 def test_legacy_category_only_settings_keep_prices_private(env,monkeypatch):
     make,factory=env
     admin=make()
-    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
     def dep():
         with factory() as session:yield session
     public_site.app.dependency_overrides[db.db_session]=dep
@@ -173,7 +174,6 @@ def test_legacy_category_only_settings_keep_prices_private(env,monkeypatch):
 def test_legacy_custom_copy_without_selected_prices_stays_private(env,monkeypatch):
     make,factory=env
     admin=make()
-    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
     def dep():
         with factory() as session:yield session
     public_site.app.dependency_overrides[db.db_session]=dep
@@ -198,7 +198,6 @@ def test_legacy_custom_copy_without_selected_prices_stays_private(env,monkeypatc
 def test_legacy_selected_prices_without_category_selection_remain_visible(env,monkeypatch):
     make,factory=env
     admin=make()
-    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
     def dep():
         with factory() as session:yield session
     public_site.app.dependency_overrides[db.db_session]=dep
@@ -224,7 +223,6 @@ def test_legacy_selected_prices_without_category_selection_remain_visible(env,mo
 def test_hero_category_badges_follow_published_categories(env,monkeypatch):
     make,factory=env
     admin=make()
-    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
     def dep():
         with factory() as session:yield session
     public_site.app.dependency_overrides[db.db_session]=dep
@@ -246,7 +244,6 @@ def test_hero_category_badges_follow_published_categories(env,monkeypatch):
 def test_returning_customer_home_opens_account_without_reentering_receipt(env,monkeypatch):
     make,factory=env
     admin=make();engineer=make('engineer')
-    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
     def dep():
         with factory() as session:yield session
     public_site.app.dependency_overrides[db.db_session]=dep
@@ -279,7 +276,6 @@ def test_returning_customer_home_opens_account_without_reentering_receipt(env,mo
 
 def test_customer_can_log_in_with_verified_phone_or_email(env,monkeypatch):
     make,factory=env
-    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
     def dep():
         with factory() as session:yield session
     public_site.app.dependency_overrides[db.db_session]=dep
@@ -313,7 +309,6 @@ def test_customer_can_log_in_with_verified_phone_or_email(env,monkeypatch):
 def test_receipt_saved_to_guest_account_remembers_verified_phone(env,monkeypatch):
     make,factory=env
     admin=make();engineer=make('engineer')
-    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
     def dep():
         with factory() as session:yield session
     public_site.app.dependency_overrides[db.db_session]=dep
@@ -337,7 +332,6 @@ def test_receipt_saved_to_guest_account_remembers_verified_phone(env,monkeypatch
 
 def test_shared_phone_requires_email_to_disambiguate_customer_accounts(env,monkeypatch):
     make,factory=env
-    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
     def dep():
         with factory() as session:yield session
     public_site.app.dependency_overrides[db.db_session]=dep
@@ -364,7 +358,6 @@ def test_shared_phone_requires_email_to_disambiguate_customer_accounts(env,monke
 def test_existing_email_account_backfills_phone_from_verified_repair(env,monkeypatch):
     make,factory=env
     admin=make();engineer=make('engineer')
-    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
     def dep():
         with factory() as session:yield session
     public_site.app.dependency_overrides[db.db_session]=dep
@@ -395,7 +388,6 @@ def test_existing_email_account_backfills_phone_from_verified_repair(env,monkeyp
 
 def test_customer_login_rejects_missing_csrf_token(env,monkeypatch):
     make,factory=env
-    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
     def dep():
         with factory() as session:yield session
     public_site.app.dependency_overrides[db.db_session]=dep
@@ -421,22 +413,15 @@ def test_customer_login_rejects_missing_csrf_token(env,monkeypatch):
     finally:
         public_site.app.dependency_overrides.clear()
 
-def test_rate_limit_uses_forwarded_ip_only_from_trusted_proxy(monkeypatch):
-    monkeypatch.setenv('SC_SITE_TRUSTED_PROXY_IPS','127.0.0.1,10.0.0.0/8')
+def test_rate_limit_uses_socket_peer_not_forwarded_headers():
     request=SimpleNamespace(
         client=SimpleNamespace(host='127.0.0.1'),
         headers={'x-forwarded-for':'198.51.100.23, 10.2.3.4'},
     )
-    assert public_site.client_ip(request)=='198.51.100.23'
-    request.client.host='198.51.100.24'
-    assert public_site.client_ip(request)=='198.51.100.24'
-    monkeypatch.setenv('SC_SITE_TRUSTED_PROXY_IPS','')
-    request.client.host='127.0.0.1'
     assert public_site.client_ip(request)=='127.0.0.1'
-
 def test_expired_guest_accounts_are_purged_but_registered_and_active_accounts_remain(env,monkeypatch):
     make,factory=env
-    monkeypatch.setattr(portal_accounts,'SessionLocal',factory)
+    monkeypatch.setattr(portal_accounts,'customer_session',factory)
     old=now()-timedelta(days=31)
     expired_hash='a'*64;registered_hash='b'*64;active_hash='c'*64
     with factory.begin() as session:
@@ -459,3 +444,33 @@ def test_expired_guest_accounts_are_purged_but_registered_and_active_accounts_re
         assert session.get(PortalSession,registered_hash) is None
         assert session.get(PortalSession,active_hash) is not None
 
+def test_customer_site_same_origin_mount_rewrites_paths_and_cookies(env):
+    make,factory=env
+    admin=make()
+    def dep():
+        with factory() as session:yield session
+    public_site.app.dependency_overrides[db.db_session]=dep
+    try:
+        settings=ok(admin.get('/api/website-settings'))['settings']
+        settings['tracking']=True
+        ok(admin.put('/api/website-settings',json=settings))
+        parent=FastAPI()
+        parent.mount('/customer',public_site.app)
+        public=TestClient(parent,base_url='https://customer.example.org')
+        home=public.get('/customer/')
+        assert home.status_code==200
+        assert 'href="/customer/#devices"' in home.text
+        assert 'src="/customer/assets/customer-site.js"' in home.text
+        assert public.get('/customer/assets/customer-site.js').status_code==200
+        assert public.get('/customer/logo').status_code in (200,404)
+        login=public.get('/customer/account/login')
+        assert login.status_code==200
+        assert 'action="/customer/account/login"' in login.text
+        cookie=login.headers.get('set-cookie','').lower()
+        assert 'sc_login_csrf=' in cookie and 'path=/customer/account' in cookie
+        response=public.post('/customer/account/login',data={
+            'login':'missing@example.com','password':'wrong-password-123','csrf':'A'*43,
+        })
+        assert response.status_code==403
+    finally:
+        public_site.app.dependency_overrides.clear()

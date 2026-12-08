@@ -21,7 +21,7 @@ def settings(db):
         return WebsiteIn(
             headline=DEFAULT_HEADLINE,
             description=DEFAULT_DESCRIPTION,
-            tracking=bool(site_origin()),
+            tracking=False,
             price_mode='all',
             categories=[r['key'] for r in catalog_rows(o.intake_policy or {}) if r['active']],
         )
@@ -40,7 +40,7 @@ def settings(db):
         if not raw.get('description'):
             raw['description']=DEFAULT_DESCRIPTION
         if 'tracking' not in raw:
-            raw['tracking']=bool(site_origin()) if not configured else False
+            raw['tracking']=False
     return WebsiteIn.model_validate(raw)
 
 def categories(o):

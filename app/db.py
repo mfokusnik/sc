@@ -1,5 +1,5 @@
 from sqlalchemy import create_engine, event
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, sessionmaker, Session
 from .config import settings
 
 class Base(DeclarativeBase): pass
@@ -17,6 +17,20 @@ def make_engine(url):
 
 engine = make_engine(settings.database_url)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+@event.listens_for(Session, 'after_begin')
+def _restrict_customer_session(session, transaction, connection):
+    if session.info.get('sc_customer_role') and connection.dialect.name=='postgresql' and not transaction.nested:
+        connection.exec_driver_sql('SET LOCAL ROLE sc_site')
+
+def customer_session():
+    session=SessionLocal()
+    session.info['sc_customer_role']=True
+    return session
+
+def customer_db_session():
+    with customer_session() as db:
+        yield db
 
 def db_session():
     with SessionLocal() as db:

@@ -16,10 +16,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
-from .db import db_session, SessionLocal
+from .db import db_session, customer_session
 from .models import PortalAccount, PortalSession, PortalGrant, PortalChallenge, CustomerTracking, Order, now
 from .security import sha, ph, verify, DUMMY_HASH
 from .website_config import site_origin, TOKEN, normalize_tracking_phone
+from .public_origin import request_is_secure
 from .site_data import settings as website_settings, tracked_orders
 from .access import mail_config, mail_ready, send_mail, email_valid
 
@@ -78,9 +79,10 @@ def purge_expired_guests(db):
     ))
 
 def cleanup_expired_guests():
-    # Use the site's own restricted database role, not the staff application role.
-    with SessionLocal.begin() as db:
+    # Use the same restricted database role as public customer requests.
+    with customer_session() as db:
         purge_expired_guests(db)
+        db.commit()
 
 def new_session(db,account,request,response):
     # Rotation on login and email activation; guest sessions are also random.
@@ -90,7 +92,7 @@ def new_session(db,account,request,response):
     token=secrets.token_urlsafe(32)
     db.add(PortalSession(token_hash=sha(token),account_id=account.id,csrf=secrets.token_urlsafe(32),expires_at=now()+timedelta(days=DAYS)))
     db.commit()
-    response.set_cookie(COOKIE,token,httponly=True,secure=site_origin().startswith('https://'),samesite='lax',max_age=DAYS*86400,path='/')
+    response.set_cookie(COOKIE,token,httponly=True,secure=request_is_secure(request),samesite='lax',max_age=DAYS*86400,path='/')
     response.delete_cookie(LOGIN_CSRF,path='/account')
     return response
 
@@ -147,10 +149,10 @@ def login_view(db,error='',status=200,csrf=''):
     fields+='<label class="remember"><input type="checkbox" name="transfer" value="1"> Добавить ремонты, сохранённые на этом устройстве</label>'
     return page(db,panel('Вход в кабинет','<p>Входите по подтверждённой почте или по телефону из сохранённой квитанции.</p>'+form('/account/login',fields,'Войти')+'<p><a href="/account/recovery">Забыли пароль?</a></p><p>Первый визит? <a href="/#track">Проверьте заявку по квитанции</a>.</p>',error),'Вход',status)
 
-def login_form(db,error='',status=200,token=''):
+def login_form(db,request,error='',status=200,token=''):
     token=token if re.fullmatch(r'[A-Za-z0-9_-]{43}',token or '') else secrets.token_urlsafe(32)
     response=login_view(db,error,status,token)
-    response.set_cookie(LOGIN_CSRF,token,httponly=True,secure=site_origin().startswith('https://'),samesite='lax',max_age=600,path='/account')
+    response.set_cookie(LOGIN_CSRF,token,httponly=True,secure=request_is_secure(request),samesite='lax',max_age=600,path='/account')
     return response
 def order_cards(rows):
     from .public_site import e,STEPS
@@ -161,7 +163,7 @@ def order_cards(rows):
 def account_page(request:Request,section:Literal['active','completed']='active',page_no:int=Query(default=1,ge=1,le=1000000),db:Session=Depends(db_session)):
     if not enabled(db):return unavailable(db)
     account,session=current_portal(db,request)
-    if not account:return login_form(db,token=request.cookies.get(LOGIN_CSRF,''))
+    if not account:return login_form(db,request,token=request.cookies.get(LOGIN_CSRF,''))
     from .public_site import e
     query,c=grant_query(db,account.id)
     query=query.where(c.status.in_(('issued','cancelled')) if section=='completed' else c.status.not_in(('issued','cancelled')))
@@ -189,7 +191,7 @@ def account_page(request:Request,section:Literal['active','completed']='active',
 
 @router.get('/account/login',response_class=HTMLResponse)
 def login_get(request:Request,db:Session=Depends(db_session)):
-    return login_form(db,token=request.cookies.get(LOGIN_CSRF,'')) if enabled(db) else unavailable(db)
+    return login_form(db,request,token=request.cookies.get(LOGIN_CSRF,'')) if enabled(db) else unavailable(db)
 
 @router.post('/account/login',response_class=HTMLResponse)
 def login_post(request:Request,login:str=Form('',max_length=254),email:str=Form('',max_length=254),password:str=Form(...,max_length=128),transfer:str=Form('',max_length=1),csrf:str=Form(...,max_length=64),db:Session=Depends(db_session)):
@@ -197,8 +199,8 @@ def login_post(request:Request,login:str=Form('',max_length=254),email:str=Form(
     if not enabled(db):return unavailable(db)
     cookie=request.cookies.get(LOGIN_CSRF,'')
     if not re.fullmatch(r'[A-Za-z0-9_-]{43}',cookie) or not re.fullmatch(r'[A-Za-z0-9_-]{43}',csrf) or not secrets.compare_digest(cookie,csrf):
-        return login_form(db,'Форма входа устарела. Обновите страницу и попробуйте снова.',403)
-    if not allow_ip(request):return login_form(db,'Попробуйте позже.',429,cookie)
+        return login_form(db,request,'Форма входа устарела. Обновите страницу и попробуйте снова.',403)
+    if not allow_ip(request):return login_form(db,request,'Попробуйте позже.',429,cookie)
     kind,value=normalized_login(login or email)
     error='Не удалось войти. Проверьте почту или телефон и пароль либо попробуйте позже.'
     account=None
@@ -210,9 +212,9 @@ def login_post(request:Request,login:str=Form('',max_length=254),email:str=Form(
     if account and account.password_hash:
         t=now();expired=or_(PortalAccount.failed_at==None,PortalAccount.failed_at<=t-timedelta(minutes=15))
         reserved=db.execute(update(PortalAccount).where(PortalAccount.id==account.id,or_(expired,PortalAccount.failures<8)).values(failed_at=case((expired,t),else_=PortalAccount.failed_at),failures=case((expired,1),else_=PortalAccount.failures+1))).rowcount
-        if reserved!=1:db.rollback();return login_form(db,error,400,cookie)
+        if reserved!=1:db.rollback();return login_form(db,request,error,400,cookie)
         db.refresh(account)
-        if not account.password_hash or not verify(password,account.password_hash):db.commit();return login_form(db,error,400,cookie)
+        if not account.password_hash or not verify(password,account.password_hash):db.commit();return login_form(db,request,error,400,cookie)
         account.failures=0;account.failed_at=None
         if not account.phone:
             account.phone=verified_account_phone(db,account.id)
@@ -226,7 +228,7 @@ def login_post(request:Request,login:str=Form('',max_length=254),email:str=Form(
                 db.execute(insert(PortalGrant).values(account_id=account.id,order_id=grant.order_id,client_id=grant.client_id,tracking_token=grant.tracking_token,created_at=now()).on_conflict_do_update(index_elements=['account_id','order_id'],set_={'client_id':grant.client_id,'tracking_token':grant.tracking_token}))
         return new_session(db,account,request,RedirectResponse('/account',303))
     verify(password,DUMMY_HASH)
-    return login_form(db,error,400,cookie)
+    return login_form(db,request,error,400,cookie)
 
 @router.post('/account/logout')
 def logout(request:Request,csrf:str=Form(...,max_length=64),db:Session=Depends(db_session)):
