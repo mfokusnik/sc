@@ -24,6 +24,10 @@ def test_public_site_isolated_and_tracking_private(env,monkeypatch):
         assert public.get('/api/me').status_code==404
         assert public.get('/api/orders').status_code==404
         assert public.get('/docs').status_code==404
+        assert public.post('/track',json={'code':'x','phone':'secret'}).status_code==415
+        assert public.post('/track',data={'phone':'x'*5000}).status_code==413
+        invalid=public.post('/track',data={'phone':'PRIVATE_INVALID_PHONE'})
+        assert invalid.status_code==400 and 'PRIVATE_INVALID_PHONE' not in invalid.text
         assert engineer.get('/api/website-settings').status_code==403
         with factory.begin() as session:
             published=PriceItem(category='pc',title='Публичная услуга',price=50000,cost=23456,active=True)
@@ -58,6 +62,9 @@ def test_public_site_isolated_and_tracking_private(env,monkeypatch):
         assert public.post(path,data={'phone':'79001234567'}).status_code==400
         replacement=ok(admin.post(endpoint+'/rotate'))['url']
         assert replacement!=link and public.post(path,data={'phone':'79001234567'}).status_code==400
+        monkeypatch.delenv('SC_SITE_ORIGIN')
+        assert public.get('/t/'+replacement.rsplit('/',1)[1]).status_code==404
+        monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
         data['tracking']=False;ok(admin.put('/api/website-settings',json=data))
         assert public.get('/t/'+replacement.rsplit('/',1)[1]).status_code==404
     finally:

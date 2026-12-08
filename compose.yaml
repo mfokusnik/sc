@@ -58,6 +58,7 @@ services:
       - "${SITE_BIND_HOST:-127.0.0.1}:${SITE_PORT:-9233}:9233"
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      SC_SITE_ORIGIN: ${SC_SITE_ORIGIN:-}
     depends_on:
       web:
         condition: service_healthy

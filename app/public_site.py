@@ -1,15 +1,16 @@
 """Public-only ASGI service: no employee APIs or sessions."""
 from datetime import timedelta
 from html import escape
-import secrets, threading, time
+import re, secrets, threading, time
 from fastapi import FastAPI, Depends, Form, Request
 from fastapi.responses import HTMLResponse, Response
+from fastapi.exceptions import RequestValidationError
 from sqlalchemy import select, update, or_, case
 from sqlalchemy.orm import Session
 from .db import db_session
 from .models import Organization, PriceItem, CustomerTracking, Order, Client, now
 from .domain import equipment_catalog, order_number
-from .website_config import website_settings, normalize_tracking_phone, TOKEN
+from .website_config import website_settings, normalize_tracking_phone, site_origin, TOKEN
 
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 STEPS={'received':('Техника принята','Заявка зарегистрирована.'),'diagnostics':('Диагностика','Проверяем оборудование.'),'approval':('Согласование','Требуется согласование дальнейших работ.'),'repair':('В ремонте','Выполняются ремонтные работы.'),'waiting_parts':('Ожидание запчастей','Ожидаем необходимые комплектующие.'),'outsource':('В работе','Работа продолжается.'),'ready':('Готово к выдаче','Уточните получение техники в сервисном центре.'),'issued':('Техника выдана','Обслуживание завершено.'),'cancelled':('Работы прекращены','Подробности уточните в сервисном центре.')}
@@ -18,13 +19,24 @@ def e(v):return escape(str(v or ''),quote=True)
 def money(value):return f'{value/100:,.2f}'.replace(',',' ').replace('.',',')+' ₽'
 def organization(db):return db.get(Organization,1)
 def name(o):return o.brand_name or o.name
-def contact(o):return ''.join(f'<p class="contact">{e(v)}</p>' for v in (o.address,o.phone) if v)
+def contact(o):
+    address=f'<p class="contact">{e(o.address)}</p>' if o.address else ''
+    if not o.phone:return address
+    number=re.sub(r'[^+0-9]','',o.phone)
+    phone=f'<a href="tel:{e(number)}">{e(o.phone)}</a>' if re.fullmatch(r'\+?[0-9]{7,15}',number) else e(o.phone)
+    return address+f'<p class="contact">{phone}</p>'
+
+PALETTES={'teal':('#173d32','#166348','#e2f1e8'),'green':('#213e29','#26683b','#e7f1e7'),'blue':('#183b56','#245d88','#e7f1fb'),'indigo':('#292e58','#494d96','#ececff'),'violet':('#382b50','#64488b','#f1ebf7'),'grape':('#412b50','#795095','#f1ebf7'),'orange':('#512e1d','#9b4b17','#fff0e2'),'red':('#52252b','#9e343b','#f9e5e6'),'gray':('#29373d','#465860','#edf0f2')}
+def theme_css(o):
+    dark,accent,pale=PALETTES.get(o.accent,PALETTES['teal'])
+    return STYLE.replace('#173d32',dark).replace('#166348',accent).replace('#e2f1e8',pale)
+
 def shell(o,body,title,tracking=False):
     logo='<img src="/logo" alt="">' if o.brand_icon else ''
     links='<a href="/#services">Услуги</a><a href="/#contacts">Контакты</a>'
     if tracking:links+='<a href="/#track">Проверить ремонт</a>'
     legal=' · '.join(e(v) for v in (o.name,'ИНН '+o.inn if o.inn else '', 'ОГРН '+o.ogrn if o.ogrn else '') if v)
-    return f'<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)} — {e(name(o))}</title><style>{STYLE}</style></head><body><header><nav><a class="brand" href="/">{logo}{e(name(o))}</a><div class="links">{links}</div></nav></header><main class="wrap">{body}</main><footer><div class="wrap">{legal}{contact(o)}</div></footer></body></html>'
+    return f'<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)} — {e(name(o))}</title><style>{theme_css(o)}</style></head><body><header><nav><a class="brand" href="/">{logo}{e(name(o))}</a><div class="links">{links}</div></nav></header><main class="wrap">{body}</main><footer><div class="wrap">{legal}{contact(o)}</div></footer></body></html>'
 def tracking_form(token='',error=''):
     message=f'<div class="error" role="alert">{e(error)}</div>' if error else ''
     code='' if token else '<label for="code">Код с квитанции</label><input id="code" name="code" required maxlength="22" autocomplete="off" spellcheck="false">'
@@ -37,10 +49,24 @@ def tracking_page(o,token='',error='',status=200,result=''):
     return HTMLResponse(shell(o,body+'</section>','Статус ремонта',True),status_code=status)
 @app.middleware('http')
 async def headers(request,call_next):
-    if request.method=='POST' and request.headers.get('sec-fetch-site')=='cross-site':res=Response(status_code=403)
+    if request.method=='POST':
+        # Browser forms use URL-encoded data, not file uploads. Bound request
+        # size before FastAPI parses it; the proxy must enforce its own limit.
+        content_type=request.headers.get('content-type','').split(';',1)[0].lower()
+        try:size=int(request.headers.get('content-length','-1'))
+        except ValueError:size=-1
+        if request.headers.get('sec-fetch-site')=='cross-site':res=Response(status_code=403)
+        elif content_type!='application/x-www-form-urlencoded':res=Response(status_code=415)
+        elif not 0<=size<=4096:res=Response(status_code=413)
+        else:res=await call_next(request)
     else:res=await call_next(request)
     res.headers.update({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",'X-Robots-Tag':'noindex, nofollow' if request.url.path!='/' else 'index, follow'})
     return res
+@app.exception_handler(RequestValidationError)
+async def invalid_form(request,exc):
+    # Do not echo submitted phone numbers or validation payloads.
+    return HTMLResponse('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Проверьте данные</title><p>Проверьте данные и повторите попытку.</p><a href="/">На сайт</a></html>',status_code=400)
+
 @app.get('/healthz')
 def health(db:Session=Depends(db_session)):
     if not organization(db):return Response(status_code=503)
@@ -56,13 +82,21 @@ def home(db:Session=Depends(db_session)):
     categories={r['key']:r['label'] for r in equipment_catalog(db) if r['active']}
     visible=[categories[k] for k in cfg.categories if k in categories]
     prices=list(db.scalars(select(PriceItem).where(PriceItem.active==True,PriceItem.id.in_(cfg.price_ids)).order_by(PriceItem.category,PriceItem.title,PriceItem.id)))
-    tracking=cfg.tracking
+    tracking=cfg.tracking and bool(site_origin())
     intro=f'<p>{e(cfg.description)}</p>' if cfg.description else ''
     calls=('<a class="button" href="#track">Проверить ремонт</a>' if tracking else '<a class="button" href="#contacts">Контакты</a>')
     info=contact(o)+(f'<p class="contact">{e(cfg.hours)}</p>' if cfg.hours else '')
     body=f'<section class="hero"><div><div class="eyebrow">Сервисный центр</div><h1>{e(cfg.headline or name(o))}</h1>{intro}{calls}</div><div class="info"><h3>Как связаться</h3>{info}</div></section><section id="services" class="section"><h2>Услуги</h2>'
     if visible:body+='<div class="grid">'+''.join(f'<div class="card"><h3>{e(v)}</h3></div>' for v in visible)+'</div>'
-    if prices:body+='<div class="card section"><h2>Прайс-лист</h2>'+''.join(f'<div class="price"><div><strong>{e(p.title)}</strong><div class="muted">{e(p.model)}</div></div><b>{money(p.price)}</b></div>' for p in prices)+'</div>'
+    if prices:
+        groups={}
+        for p in prices:
+            if p.category in categories:groups.setdefault(p.category,[]).append(p)
+        if groups:
+            body+='<div class="section"><h2>Прайс-лист</h2><div class="grid">'
+            for key,items in groups.items():
+                body+=f'<section class="card"><h3>{e(categories[key])}</h3>'+''.join(f'<div class="price"><div><strong>{e(p.title)}</strong><div class="muted">{e(p.model)}</div></div><b>{money(p.price)}</b></div>' for p in items)+'</section>'
+            body+='</div></div>'
     if not visible and not prices:body+='<p>Уточнить возможность ремонта и стоимость можно в сервисном центре.</p>'
     body+='</section>'
     if tracking:body+='<section id="track" class="section"><h2>Проверка ремонта</h2><div class="card">'+tracking_form()+'</div></section>'
@@ -86,11 +120,11 @@ def unavailable(o):return HTMLResponse(shell(o,'<section class="status-card"><h1
 @app.get('/t/{token}',response_class=HTMLResponse)
 def tracking_get(token:str,db:Session=Depends(db_session)):
     o=organization(db)
-    if not website_settings(db).tracking:return unavailable(o)
+    if not site_origin() or not website_settings(db).tracking:return unavailable(o)
     return tracking_page(o,token if TOKEN.fullmatch(token) else '')
 def verify_tracking(db,request,token,phone):
     o=organization(db)
-    if not website_settings(db).tracking:return unavailable(o)
+    if not site_origin() or not website_settings(db).tracking:return unavailable(o)
     valid=bool(TOKEN.fullmatch(token));display=token if valid else ''
     failure='Не удалось найти заявку по этому коду и телефону. Проверьте данные или попробуйте позже.'
     if not allow_ip(request):return tracking_page(o,display,'Слишком много попыток. Попробуйте позже.',429)
