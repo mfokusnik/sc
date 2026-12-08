@@ -26,6 +26,16 @@ def provision():
             cur.execute("GRANT UPDATE (window_started,attempts) ON customer_tracking TO sc_site")
             cur.execute("GRANT SELECT,INSERT,UPDATE,DELETE ON portal_accounts,portal_sessions,portal_grants,portal_challenges TO sc_site")
             cur.execute("GRANT USAGE,SELECT ON SEQUENCE portal_accounts_id_seq TO sc_site")
+            # Refuse a pre-existing role with inherited/public privileges on private tables.
+            cur.execute("""SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                WHERE n.nspname='public' AND c.relkind IN ('r','p')
+                AND c.relname NOT IN ('portal_accounts','portal_sessions','portal_grants','portal_challenges','mail_settings','customer_tracking')
+                AND (has_table_privilege('sc_site',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                     OR has_any_column_privilege('sc_site',c.oid,'SELECT,INSERT,UPDATE,REFERENCES'))
+                LIMIT 1""")
+            if cur.fetchone():raise RuntimeError('Unexpected private table privilege')
+            cur.execute("SELECT has_schema_privilege('sc_site','public','CREATE')")
+            if cur.fetchone()[0]:raise RuntimeError('Unexpected schema creation privilege')
         connection.commit()
     except Exception:
         connection.rollback()
