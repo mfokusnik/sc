@@ -85,6 +85,12 @@ jobs:
           python -m venv "$RUNNER_TEMP/sc-browser"
           "$RUNNER_TEMP/sc-browser/bin/pip" -q install selenium==4.30.0
           "$RUNNER_TEMP/sc-browser/bin/python" tests/vps_browser.py /tmp/sc-session
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: landing-preview
+          path: artifacts/landing/*.png
+          if-no-files-found: ignore
       - name: Install and update from a registry in a clean directory
         env:
           POSTGRES_PASSWORD: ci-synthetic

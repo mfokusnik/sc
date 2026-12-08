@@ -225,7 +225,7 @@ def test_legacy_selected_prices_without_category_selection_remain_visible(env,mo
         public_site.app.dependency_overrides.clear()
 
 
-def test_hero_category_badges_follow_published_categories(env,monkeypatch):
+def test_workbench_uses_only_published_categories(env,monkeypatch):
     make,factory=env
     admin=make()
     def dep():
@@ -236,12 +236,11 @@ def test_hero_category_badges_follow_published_categories(env,monkeypatch):
         settings.update(categories=['pc'],price_mode='all',price_ids=[],excluded_price_ids=[])
         ok(admin.put('/api/website-settings',json=settings))
         html=TestClient(public_site.app).get('/').text
-        start=html.index('class="hero-float hero-float--left"')
-        float_markup=html[start:html.index('</div>',start)+6]
-        assert '<span>Компьютеры</span>' in float_markup
-        assert 'Смартфоны' not in float_markup and 'Печать' not in float_markup
-        body=html.split('</style>',1)[1]
-        assert 'hero-float--right' not in body
+        bench=html.split('data-workbench>',1)[1].split('</section>',1)[0]
+        assert 'data-bench-choice="computers">Компьютеры</a>' in bench
+        assert 'data-bench-panel="computers"' in bench
+        assert 'data-bench-choice="mobile"' not in bench
+        assert 'data-bench-choice="printing"' not in bench
     finally:
         public_site.app.dependency_overrides.clear()
 

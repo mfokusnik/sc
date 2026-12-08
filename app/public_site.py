@@ -183,6 +183,52 @@ def preview_prices(prices,keys,kind):
     rows=''.join(f'<li><span>{e(p.title)}</span><strong>{money(p.price)}'+(' <small>ориентир</small>' if getattr(p,'line_kind','')=='unclassified' else '')+'</strong></li>' for p in items[:3])
     return '<div class="chapter-price-preview"><p>Примеры цен из прайса</p><ul>'+rows+'</ul></div>'
 
+# Each scene points to a category actually published by this installation.
+WORKBENCH_SCENES = (
+    ('mobile', ('phone', 'tablet'), 'Не заряжается?', 'Проверим кабель, разъём и аккумулятор. Объясним, что мешает зарядке и сколько будет стоить ремонт.', 'Разъём питания'),
+    ('printing', ('printer',), 'Полосы на листе?', 'По отпечатку и состоянию принтера проверим, откуда берутся полосы. Стоимость согласуем до начала работ.', 'Пробный отпечаток'),
+    ('computers', ('laptop', 'pc'), 'Шумит и греется?', 'Проверим охлаждение и выясним, почему техника шумит даже при небольшой нагрузке.', 'Проверка охлаждения'),
+    ('refills', ('cartridge',), 'Бледная печать?', 'Осмотрим картридж и подберём обслуживание по модели. Результат проверим на контрольном листе.', 'Плотность отпечатка'),
+)
+
+def workbench(visible, prices, headline, description, tracking, customer_session):
+    labels = dict(visible)
+    priced = {row.category for row in prices}
+    choices = []
+    panels = []
+    for kind, keys, question, explanation, caption in WORKBENCH_SCENES:
+        key = next((k for k in keys if k in labels), None)
+        if key is None:
+            continue
+        label = labels[key]
+        choices.append(f'<a href="#bench-{kind}" id="choose-{kind}" data-bench-choice="{kind}">{e(label)}</a>')
+        target = (f'<a class="bench-action" href="#prices" data-price-jump="{e(key)}">Услуги и цены <span aria-hidden="true">↗</span></a>'
+                  if key in priced else '<a class="bench-action" href="#contacts">Уточнить стоимость <span aria-hidden="true">↗</span></a>')
+        visual = device_visual(kind)
+        if not panels:
+            visual = visual.replace('loading="lazy"', 'loading="eager" fetchpriority="high"')
+        if kind in ('printing', 'refills'):
+            detail = ('<div class="proof-sheet" aria-hidden="true"><div class="proof-ink"></div><div class="proof-divider"></div></div>'
+                      '<label class="proof-control" hidden>Сравнить отпечатки <input type="range" min="0" max="100" value="50" aria-label="Доля чистого отпечатка"></label>')
+        else:
+            detail = '<span class="bench-loupe" aria-hidden="true">'+visual+'</span>'
+        panels.append(f'<article class="bench-panel bench-{kind}" id="bench-{kind}" data-bench-panel="{kind}">'
+                      f'<div class="bench-copy"><h2>{question}</h2><p>{explanation}</p>{target}</div>'
+                      f'<figure class="bench-figure"><div class="bench-object">{visual}{detail}</div>'
+                      f'<figcaption>{caption}</figcaption></figure></article>')
+    status_link = ('<a href="/account">Мой кабинет ↗</a>' if customer_session else
+                   '<a href="#track">Проверить статус ремонта ↗</a>') if tracking else ''
+    if not panels:
+        panels.append('<article class="bench-panel"><div class="bench-copy"><h2>Что случилось с техникой?</h2>'
+                      '<p>Расскажите о неисправности. Подскажем, с чего начать.</p>'
+                      '<a class="bench-action" href="#contacts">Связаться с сервисом ↗</a></div>'
+                      '<figure class="bench-figure">'+device_visual('hero')+'</figure></article>')
+    choices_html = ('<div class="bench-choices" aria-label="Выберите технику">' + ''.join(choices) + '</div>') if choices else ''
+    return ('<section class="workbench" data-workbench><div class="bench-inner">'
+            f'<div class="bench-mast"><h1>{e(headline)}</h1>{status_link}</div>{choices_html}'
+            + ''.join(panels) + (f'<p class="bench-description">{e(description)}</p>' if description else '')
+            + '</div></section>')
+
 def showcase_section(visible,prices):
     labels=dict(visible)
     groups=[]
@@ -263,63 +309,15 @@ def home(request:Request,db:Session=Depends(db_session)):
     add_repair_requested=request.query_params.get('add')=='1'
     details_open=' open' if add_repair_requested else ''
     headline=cfg.headline or 'Ремонт техники и обслуживание оргтехники'
-    headline_html=('Ремонт техники <span>и обслуживание оргтехники</span>'
-                   if headline=='Ремонт техники и обслуживание оргтехники' else e(headline))
     description=cfg.description or 'Диагностируем технику, объясняем неисправность и согласуем стоимость до начала работ.'
     phone_number=re.sub(r'[^+0-9]','',o.phone or '')
     can_call=bool(re.fullmatch(r'\+?[0-9]{7,15}',phone_number))
-    hero_actions='<a class="button button-light" href="#prices">Услуги и цены <span aria-hidden="true">↗</span></a><a class="secondary-action" href="#devices">Что ремонтируем</a>'
-    if tracking:
-        if customer_session:
-            hero_actions+='<a class="hero-status-link" href="/account">Мой кабинет <span aria-hidden="true">→</span></a>'
-        else:
-            hero_actions+='<a class="hero-status-link" href="#track">Проверить статус <span aria-hidden="true">→</span></a>'
-    floating_categories=[]
-    for index,(key,label) in enumerate(visible[:2]):
-        side='left' if index==0 else 'right'
-        floating_categories.append(
-            f'<div class="hero-float hero-float--{side}">{category_icon(key)}<span>{e(label)}</span></div>'
-        )
-    hero_art=(
-        '<div class="hero-art-wrap" data-scene><div class="hero-art-glow"></div>'+device_visual('hero')+
-        ''.join(floating_categories)+
-        '<div class="hero-float hero-float--status"><span class="live-dot"></span><span>Стоимость — до начала работ</span></div></div>'
-    )
-    hero=(
-        '<section class="hero"><div class="hero-grid"><div class="hero-copy" data-reveal>'
-        f'<div class="eyebrow"><span class="eyebrow-mark"></span> Сервисный центр · {e(name(o))}</div>'
-        f'<h1>{headline_html}</h1><p class="hero-lead">{e(description)}</p>'
-        f'<div class="hero-actions">{hero_actions}</div>'
-        '<div class="hero-proof"><span>Диагностика</span><i></i><span>Согласование</span><i></i><span>Ремонт</span></div>'
-        '</div><div class="hero-visual" data-reveal>'+hero_art+'</div></div>'
-        '<div class="hero-bottomline"><span>Ремонт · обслуживание · заправка</span><a class="hero-scroll" href="#devices">Выбрать свою технику <span aria-hidden="true">↓</span></a></div></section>'
-    )
-    ticker=''
-    if visible:
-        ticker='<div class="category-ticker" aria-label="Виды техники"><div class="ticker-track">'+''.join(
-            f'<span>{category_icon(key)}{e(label)}</span>' for key,label in visible
-        )+''.join(f'<span aria-hidden="true">{category_icon(key)}{e(label)}</span>' for key,label in visible)+'</div></div>'
+    hero=workbench(visible,prices,headline,cfg.description,tracking,customer_session)
     devices=(
         '<section id="devices" class="site-section devices-section"><div class="section-heading" data-reveal>'
-        '<div><p class="section-kicker">ЧТО МЫ РЕМОНТИРУЕМ</p><h2>Какую технику <span>ремонтируем</span></h2></div>'
-        '<p>Найдите свою технику. Для каждого направления — типичные неисправности, примеры цен и переход к полному прайсу.</p></div>'
+        '<div><h2>Что <span>ремонтируем</span></h2></div>'
+        '<p>Выберите технику, чтобы посмотреть услуги и цены.</p></div>'
         +showcase_section(visible,prices)+'</section>'
-    )
-    feature_items=[
-        ('01','Сначала разобраться','Проверяем устройство и определяем, в чём причина неисправности.'),
-        ('02','Согласовать до ремонта','Объясняем состав работ и стоимость, затем приступаем после вашего согласия.'),
-        ('03','Сроки ремонта','Срок зависит от неисправности и комплектующих — сообщаем его после диагностики.'),
-        ('04','Понимать, что происходит','Этапы обращения и информация о ремонте доступны в одном месте.' if tracking else 'Расскажем о ходе работ и сообщим, когда техника будет готова.'),
-    ]
-    features='<div class="feature-grid">'+''.join(
-        f'<article class="feature-card" data-reveal><span class="feature-number">{num}</span><h3>{e(title)}</h3><p>{e(copy)}</p></article>'
-        for num,title,copy in feature_items
-    )+'</div>'
-    why=(
-        '<section class="site-section principles-section"><div class="section-heading" data-reveal>'
-        '<div><p class="section-kicker">ПОНЯТНЫЙ СЕРВИС</p><h2>Что важно <span>до начала ремонта</span></h2></div>'
-        '<p>Не нужно разбираться в технических терминах. Наша задача — объяснить ситуацию человеческим языком и согласовать дальнейшие действия.</p></div>'
-        +features+'</section>'
     )
     grouped={}
     for p in prices:
@@ -432,9 +430,7 @@ def home(request:Request,db:Session=Depends(db_session)):
         '</div></div></section>'
     )
     mobile_cta=(f'<a class="mobile-contact-cta" href="tel:{e(phone_number)}">Позвонить в сервисный центр</a>' if can_call else '<a class="mobile-contact-cta" href="#prices">Услуги и цены</a>')
-    quick_status='<a href="#track">Проверить ремонт <span aria-hidden="true">↗</span></a>' if tracking else ''
-    quick='<div class="quick-route" aria-label="Быстрые действия"><a href="#devices">Выбрать технику <span aria-hidden="true">↗</span></a><a href="#prices">Найти цену <span aria-hidden="true">↗</span></a>'+quick_status+'<a href="#contacts">Связаться <span aria-hidden="true">↗</span></a></div>'
-    body='<div class="reading-progress" data-reading-progress aria-hidden="true"></div>'+hero+quick+devices+pricing+process+tracking_section+why+faq_section+contact_section+mobile_cta
+    body='<div class="reading-progress" data-reading-progress aria-hidden="true"></div>'+hero+devices+pricing+process+tracking_section+faq_section+contact_section+mobile_cta
     return HTMLResponse(shell(o,body,'Ремонт техники',tracking,body_class='site-home',description=description,request=request))
 
 _lock=threading.Lock()

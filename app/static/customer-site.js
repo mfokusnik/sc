@@ -5,6 +5,70 @@
     .replaceAll('ё', 'е')
     .trim();
 
+
+  function enhanceWorkbench(bench) {
+    const choices = Array.from(bench.querySelectorAll('[data-bench-choice]'));
+    if (!choices.length) return;
+    const panels = choices.map(choice => document.getElementById(choice.hash.slice(1)));
+    const tablist = choices[0].parentElement;
+    tablist.setAttribute('role', 'tablist');
+    function select(index) {
+      choices.forEach((choice, i) => {
+        const active = i === index;
+        choice.tabIndex = active ? 0 : -1;
+        choice.setAttribute('aria-selected', String(active));
+        panels[i].hidden = !active;
+      });
+    }
+    choices.forEach((choice, i) => {
+      const panel = panels[i];
+      choice.setAttribute('role', 'tab');
+      choice.setAttribute('aria-controls', panel.id);
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', choice.id);
+      choice.addEventListener('click', event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        select(i);
+      });
+      choice.addEventListener('keydown', event => {
+        const positions = {ArrowRight: (i + 1) % choices.length,
+          ArrowLeft: (i + choices.length - 1) % choices.length, Home: 0, End: choices.length - 1};
+        if (event.key === ' ') { event.preventDefault(); select(i); return; }
+        if (!(event.key in positions)) return;
+        event.preventDefault();
+        const next = positions[event.key];
+        select(next);
+        choices[next].focus();
+      });
+    });
+    const restore = () => {
+      const index = choices.findIndex(choice => choice.hash === location.hash);
+      if (index !== -1) select(index);
+    };
+    select(0);
+    restore();
+    window.addEventListener('hashchange', restore);
+    for (const box of bench.querySelectorAll('.bench-object')) {
+      const range = box.querySelector('input[type=range]');
+      if (range) {
+        range.parentElement.hidden = false;
+        range.addEventListener('input', () => box.style.setProperty('--split', range.value + '%'));
+        continue;
+      }
+      const inspect = event => {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const bounds = box.getBoundingClientRect();
+        const position = (value, span) => Math.min(84, Math.max(16, value / span * 100)) + '%';
+        box.style.setProperty('--lx', position(event.clientX - bounds.left, bounds.width));
+        box.style.setProperty('--ly', position(event.clientY - bounds.top, bounds.height));
+      };
+      box.addEventListener('pointermove', event => { if (event.pointerType === 'mouse') inspect(event); });
+      box.addEventListener('pointerup', inspect);
+    }
+  }
+  document.querySelectorAll('[data-workbench]').forEach(enhanceWorkbench);
+
   // Price search and category filters.
   const toolbar = document.querySelector('[data-price-search]');
   const input = toolbar?.querySelector('input[type="search"]');
