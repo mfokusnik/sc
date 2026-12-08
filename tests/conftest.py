@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
-from app import main, db, models
+from app import main, db, models, public_site
 from app.security import ph
 
 @pytest.fixture
@@ -14,6 +14,7 @@ def env(tmp_path, monkeypatch):
     main.app.dependency_overrides[db.db_session]=dep
     monkeypatch.setattr(main,'SessionLocal',factory)
     main.attempts.clear()
+    public_site._buckets.clear()
     with factory.begin() as s:
         s.add(models.Organization(id=1,name='Тестовый сервис',diagnosis_fee=50000))
         for login,roles in [('admin',['admin','director']),('engineer',['engineer']),('buyer',['buyer']),('reception',['reception']),('forms-director',['director'])]:
@@ -22,4 +23,8 @@ def env(tmp_path, monkeypatch):
         c=TestClient(main.app); r=c.post('/api/login',json={'login':role,'password':'test-password-123'}); assert r.status_code==200,r.text
         c.headers['X-CSRF-Token']=r.json()['csrf']; return c
     yield client,factory
-    main.app.dependency_overrides.clear(); engine.dispose()
+    main.app.dependency_overrides.clear()
+    public_site.app.dependency_overrides.clear()
+    public_site.app.dependency_overrides[db.db_session]=db.customer_db_session
+    public_site._buckets.clear()
+    engine.dispose()

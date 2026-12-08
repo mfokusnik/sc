@@ -79,7 +79,7 @@ async def headers(request,call_next):
         elif not 0<=size<=4096:res=Response(status_code=413)
         else:res=await call_next(request)
     else:res=await call_next(request)
-    res.headers.update({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",'X-Robots-Tag':'noindex, nofollow' if request.url.path!='/' else 'index, follow'})
+    res.headers.update({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",'X-Robots-Tag':'index, follow' if request.url.path in ('/', (request.scope.get('root_path') or '').rstrip('/')+'/') else 'noindex, nofollow'})
     prefix=(request.scope.get('root_path') or '').rstrip('/')
     if prefix:
         prefix_bytes=prefix.encode()

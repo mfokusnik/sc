@@ -41,8 +41,10 @@ def test_first_setup_single_use_and_existing_accounts(env,tmp_path,monkeypatch):
     assert c.post('/api/setup',json={**payload,'password':'short'}).status_code==422
     assert c.post('/api/setup',json=payload,headers={'Origin':'https://evil.example'}).status_code==403
     def create(login):
-        with TestClient(app) as client:
-            return client.post('/api/setup',json={**payload,'login':login}).status_code
+        # This race test needs concurrent requests, not concurrent ASGI lifespan managers.
+        # Each TestClient is intentionally used without entering its lifespan context.
+        client=TestClient(app)
+        return client.post('/api/setup',json={**payload,'login':login}).status_code
     with ThreadPoolExecutor(max_workers=2) as pool:
         statuses=list(pool.map(create,['first-admin','second-admin']))
     assert sorted(statuses)==[201,409]
