@@ -51,6 +51,7 @@ LANDING_CSS=r"""
 .site-home .links a:hover{color:var(--brand-accent);text-decoration:none}
 .site-home .links .account-nav{padding:9px 14px!important;border:1px solid #cbd9ce;border-radius:999px;color:#1d5138}
 .site-home main.wrap{max-width:none;width:100%;padding:0;overflow:hidden}
+.site-home .site-section{scroll-margin-top:92px}
 .site-home .hero{position:relative;isolation:isolate;max-width:1440px;margin:26px auto 0;padding:0;border-radius:34px;overflow:hidden;background:radial-gradient(ellipse at 78% 46%,#377b5a55,transparent 38%),linear-gradient(122deg,#10271e 0%,#173e2e 56%,#10281f 100%);color:#fff;box-shadow:0 28px 80px #122c1d22}
 .site-home .hero:before{content:"";position:absolute;inset:0;z-index:-1;background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:54px 54px;mask-image:linear-gradient(90deg,#000,transparent 88%);opacity:.45}
 .site-home .hero:after{content:"";position:absolute;z-index:-1;width:520px;height:520px;right:-170px;top:-240px;border:1px solid #d9f4df22;border-radius:50%;box-shadow:0 0 0 54px #d9f4df08,0 0 0 110px #d9f4df05}
@@ -77,8 +78,8 @@ LANDING_CSS=r"""
 .hero-art .signal{animation:signal-pulse 2.8s ease-in-out infinite}
 .hero-float{position:absolute;z-index:3;display:flex;align-items:center;gap:10px;padding:11px 14px;border:1px solid #ffffff3b;border-radius:15px;background:#f5fff0e8;color:#1a4330;box-shadow:0 18px 40px #071a1230;font-size:12px;font-weight:750;white-space:nowrap;backdrop-filter:blur(10px)}
 .hero-float svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.hero-float--phone{left:1%;top:22%;animation:float-soft 6s ease-in-out infinite}
-.hero-float--printer{right:0;bottom:15%;animation:float-soft 6.8s .5s ease-in-out infinite}
+.hero-float--left{left:1%;top:22%;animation:float-soft 6s ease-in-out infinite}
+.hero-float--right{right:0;bottom:15%;animation:float-soft 6.8s .5s ease-in-out infinite}
 .hero-float--status{right:5%;top:5%;background:#163c2d;color:#e8f5e9;border-color:#a4d4b64d;animation:float-soft 7s .2s ease-in-out infinite}
 .live-dot{width:7px;height:7px;border-radius:50%;background:#9be1a8;box-shadow:0 0 0 5px #9be1a822}
 .hero-bottomline{max-width:1360px;margin:auto;padding:0 clamp(34px,6vw,88px) 24px;display:flex;justify-content:space-between;gap:16px;color:#9bbda6;font-size:9px;font-weight:700;letter-spacing:.17em}
@@ -262,8 +263,8 @@ LANDING_CSS=r"""
  .hero-art-wrap{max-width:500px}
  .hero-float{padding:8px 10px;font-size:10px;border-radius:12px}
  .hero-float svg{width:19px;height:19px}
- .hero-float--phone{left:0;top:18%}
- .hero-float--printer{right:0;bottom:12%}
+ .hero-float--left{left:0;top:18%}
+ .hero-float--right{right:0;bottom:12%}
  .hero-float--status{right:0;top:0}
  .hero-bottomline{padding:0 26px 20px;font-size:8px;letter-spacing:.1em}
  .site-section{padding:70px 20px}
@@ -309,6 +310,7 @@ LANDING_CSS=r"""
  .site-home .hero .hero-lead{font-size:14px}
  .site-home .hero .button{padding:12px 15px;font-size:12px}
  .site-home .hero .secondary-action,.site-home .hero .hero-status-link{font-size:11px}
+ .site-home .site-section{scroll-margin-top:72px}
  .hero-proof{font-size:8px;letter-spacing:.06em}
  .hero-bottomline{font-size:7px;gap:8px}
  .hero-bottomline span:last-child{text-align:right}

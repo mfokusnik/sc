@@ -51,9 +51,13 @@ def shell(o,body,title,tracking=False,body_class='',description=''):
     legal=' · '.join(e(v) for v in (o.name,'ИНН '+o.inn if o.inn else '', 'ОГРН '+o.ogrn if o.ogrn else '') if v)
     desc=description or 'Ремонт и обслуживание компьютеров, ноутбуков, смартфонов, принтеров и другой техники.'
     class_attr=f' class="{e(body_class)}"' if body_class else ''
-    canonical=f'<link rel="canonical" href="{e(site_origin())}">' if body_class=='site-home' and site_origin() else ''
+    canonical_url=site_origin() if body_class=='site-home' else None
+    canonical=f'<link rel="canonical" href="{e(canonical_url)}">' if canonical_url else ''
+    page_title=title+' — '+name(o)
+    social=(f'<meta property="og:locale" content="ru_RU"><meta property="og:type" content="website"><meta property="og:site_name" content="{e(name(o))}"><meta property="og:title" content="{e(page_title)}"><meta property="og:description" content="{e(desc)}"><meta name="twitter:card" content="summary">')
+    if canonical_url:social+=f'<meta property="og:url" content="{e(canonical_url)}">'
     theme=PALETTES.get(o.accent,PALETTES['teal'])[0]
-    return f'<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="{e(desc)}"><meta name="theme-color" content="{e(theme)}">{canonical}<title>{e(title)} — {e(name(o))}</title><style>{theme_css(o)}</style><script src="/assets/customer-site.js" defer></script></head><body{class_attr}><a class="skip-link" href="#main-content">К содержанию</a><header><nav aria-label="Основная навигация"><a class="brand" href="/">{logo}<span>{e(name(o))}</span></a><div class="links">{links}</div></nav></header><main id="main-content" class="wrap">{body}</main><footer><div class="wrap">{legal}{contact(o)}</div></footer></body></html>'
+    return f'<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="{e(desc)}"><meta name="theme-color" content="{e(theme)}">{canonical}{social}<title>{e(page_title)}</title><style>{theme_css(o)}</style><script src="/assets/customer-site.js" defer></script></head><body{class_attr}><a class="skip-link" href="#main-content">К содержанию</a><header><nav aria-label="Основная навигация"><a class="brand" href="/">{logo}<span>{e(name(o))}</span></a><div class="links">{links}</div></nav></header><main id="main-content" class="wrap">{body}</main><footer><div class="wrap">{legal}{contact(o)}</div></footer></body></html>'
 def tracking_form(token='',error=''):
     message=f'<div class="error" role="alert">{e(error)}</div>' if error else ''
     code='' if token else '<label for="code">Код с квитанции</label><input id="code" name="code" required maxlength="22" autocomplete="off" spellcheck="false">'
@@ -176,10 +180,15 @@ def home(db:Session=Depends(db_session)):
     can_call=bool(re.fullmatch(r'\+?[0-9]{7,15}',phone_number))
     hero_actions='<a class="button button-light" href="#prices">Услуги и цены <span aria-hidden="true">↗</span></a><a class="secondary-action" href="#devices">Что ремонтируем</a>'
     if tracking:hero_actions+='<a class="hero-status-link" href="#track">Проверить статус <span aria-hidden="true">→</span></a>'
+    floating_categories=[]
+    for index,(key,label) in enumerate(visible[:2]):
+        side='left' if index==0 else 'right'
+        floating_categories.append(
+            f'<div class="hero-float hero-float--{side}">{category_icon(key)}<span>{e(label)}</span></div>'
+        )
     hero_art=(
         '<div class="hero-art-wrap"><div class="hero-art-glow"></div>'+HERO_ART+
-        f'<div class="hero-float hero-float--phone">{category_icon("phone")}<span>Смартфоны</span></div>'
-        f'<div class="hero-float hero-float--printer">{category_icon("printer")}<span>Печать</span></div>'
+        ''.join(floating_categories)+
         '<div class="hero-float hero-float--status"><span class="live-dot"></span><span>Стоимость — до начала работ</span></div></div>'
     )
     hero=(
