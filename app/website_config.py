@@ -49,15 +49,18 @@ def website_settings(db):
     # Older editor versions stored empty selections even when the owner had
     # never configured publication. Treat that blank state as "publish all".
     if 'price_mode' not in raw:
-        raw['price_mode']='selected' if any((raw.get('price_ids'),raw.get('categories'),raw.get('headline'),raw.get('description'),raw.get('hours'),raw.get('tracking'))) else 'all'
-        if not raw.get('categories'):
+        configured=any((raw.get('price_ids'),raw.get('categories'),raw.get('headline'),raw.get('description'),raw.get('hours'),raw.get('tracking')))
+        raw['price_mode']='selected' if configured else 'all'
+        # Preserve an intentionally empty category list, except when selected
+        # prices need category groups to remain visible on the public page.
+        if not raw.get('categories') and (not configured or raw.get('price_ids')):
             raw['categories']=categories
         if not raw.get('headline'):
             raw['headline']=DEFAULT_HEADLINE
         if not raw.get('description'):
             raw['description']=DEFAULT_DESCRIPTION
         if 'tracking' not in raw:
-            raw['tracking']=bool(site_origin())
+            raw['tracking']=bool(site_origin()) if not configured else False
     return WebsiteIn.model_validate(raw)
 
 def site_origin():

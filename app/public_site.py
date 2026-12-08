@@ -41,7 +41,8 @@ def contact(o):
 PALETTES={'teal':('#173d32','#166348','#e2f1e8'),'green':('#213e29','#26683b','#e7f1e7'),'blue':('#183b56','#245d88','#e7f1fb'),'indigo':('#292e58','#494d96','#ececff'),'violet':('#382b50','#64488b','#f1ebf7'),'grape':('#412b50','#795095','#f1ebf7'),'orange':('#512e1d','#9b4b17','#fff0e2'),'red':('#52252b','#9e343b','#f9e5e6'),'gray':('#29373d','#465860','#edf0f2')}
 def theme_css(o):
     dark,accent,pale=PALETTES.get(o.accent,PALETTES['teal'])
-    variables=f':root{{--brand-ink:{dark};--brand-accent:{accent};--brand-soft:{pale};}}'
+    deep='#'+''.join(f'{round(int(dark[i:i+2],16)*.68):02x}' for i in (1,3,5))
+    variables=f':root{{--brand-deep:{deep};--brand-ink:{dark};--brand-accent:{accent};--brand-soft:{pale};}}'
     return variables+(STYLE+EXTRA_CSS+LANDING_CSS).replace('#173d32',dark).replace('#166348',accent).replace('#e2f1e8',pale)
 
 def shell(o,body,title,tracking=False,body_class='',description=''):

@@ -167,3 +167,29 @@ def test_legacy_custom_copy_without_selected_prices_stays_private(env,monkeypatc
     finally:
         public_site.app.dependency_overrides.clear()
 
+
+def test_legacy_selected_prices_without_category_selection_remain_visible(env,monkeypatch):
+    make,factory=env
+    admin=make()
+    monkeypatch.setenv('SC_SITE_ORIGIN','https://customer.example.org')
+    def dep():
+        with factory() as session:yield session
+    public_site.app.dependency_overrides[db.db_session]=dep
+    try:
+        with factory.begin() as session:
+            item=PriceItem(category='pc',title='LEGACY_SELECTED_PRICE_MARKER',price=85000,cost=19000,active=True)
+            session.add(item);session.flush();price_id=item.id
+            org=session.get(Organization,1)
+            org.intake_policy={**(org.intake_policy or {}),'_website':{
+                'headline':'','description':'','hours':'','tracking':False,
+                'price_ids':[price_id],'categories':[],
+            }}
+        settings=ok(admin.get('/api/website-settings'))['settings']
+        assert settings['price_mode']=='selected'
+        assert settings['price_ids']==[price_id]
+        assert 'pc' in settings['categories']
+        html=TestClient(public_site.app).get('/').text
+        assert 'LEGACY_SELECTED_PRICE_MARKER' in html
+    finally:
+        public_site.app.dependency_overrides.clear()
+
