@@ -61,7 +61,8 @@ def receipt_tracking(db,doc,layout,*,commit=True):
 @router.get('/api/website-settings')
 def read_settings(db:Session=Depends(db_session),u=Depends(require('settings'))):
     choices=[{'id':p.id,'title':p.title,'model':p.model,'price':p.price,'category':p.category} for p in db.scalars(select(PriceItem).where(PriceItem.active==True).order_by(PriceItem.category,PriceItem.title,PriceItem.id))]
-    return {'settings':website_settings(db).model_dump(),'origin':site_origin(),'prices':choices,'categories':[r for r in equipment_catalog(db) if r['active']]}
+    from .access import mail_config, mail_ready
+    return {'settings':website_settings(db).model_dump(),'origin':site_origin(),'mail_configured':mail_ready(mail_config(db)),'prices':choices,'categories':[r for r in equipment_catalog(db) if r['active']]}
 
 @router.put('/api/website-settings')
 def save_settings(body:WebsiteIn,db:Session=Depends(db_session),u=Depends(require('settings'))):

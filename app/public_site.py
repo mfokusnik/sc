@@ -90,7 +90,7 @@ def home(db:Session=Depends(db_session)):
     o=organization(db);cfg=website_settings(db)
     categories={r['key']:r['label'] for r in equipment_catalog(db) if r['active']}
     visible=[(k,categories[k]) for k in cfg.categories if k in categories]
-    prices=list(db.scalars(select(PriceItem).where(PriceItem.active==True,PriceItem.id.in_(cfg.price_ids)).order_by(PriceItem.category,PriceItem.title,PriceItem.id)))
+    prices=list(db.execute(select(PriceItem.id,PriceItem.category,PriceItem.title,PriceItem.model,PriceItem.price).where(PriceItem.active==True,PriceItem.id.in_(cfg.price_ids),PriceItem.category.in_(list(categories))).order_by(PriceItem.category,PriceItem.title,PriceItem.id)))
     tracking=cfg.tracking and bool(site_origin())
     intro=f'<p>{e(cfg.description)}</p>' if cfg.description else ''
     calls='<a class="button" href="#track">Проверить ремонт</a><a class="secondary-action" href="#services">Услуги и цены</a>' if tracking else '<a class="button" href="#services">Услуги и цены</a><a class="secondary-action" href="#contacts">Контакты</a>'
@@ -128,7 +128,7 @@ def allow_ip(request):
         return True
 def unavailable(o):return HTMLResponse(shell(o,'<section class="status-card"><h1>Проверка ремонта недоступна</h1><p>Свяжитесь с сервисным центром.</p></section>','Проверка ремонта'),status_code=404)
 @app.get('/t/{token}',response_class=HTMLResponse)
-def tracking_get(token:str,db:Session=Depends(db_session)):
+def tracking_get(token:str,request:Request,db:Session=Depends(db_session)):
     o=organization(db)
     if not site_origin() or not website_settings(db).tracking:return unavailable(o)
     row=saved_order(db,request,token) if TOKEN.fullmatch(token) else None

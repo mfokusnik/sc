@@ -5,10 +5,11 @@ customer record. Each grant is tied to that specific order, its client and its
 current tracking token; no lookup by phone is used to list repairs.
 """
 from datetime import timedelta
+from typing import Literal
 import logging
 import re
 import secrets
-from fastapi import APIRouter, BackgroundTasks, Depends, Form, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, Request, Query
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select, update, delete, or_, case
 from sqlalchemy.exc import IntegrityError
@@ -99,6 +100,7 @@ def panel(title,body,error=''):
     return f'<section class="status-card"><h1>{e(title)}</h1>{msg}{body}</section>'
 def login_view(db,error='',status=200):
     fields=EMAIL+PASSWORD.replace('new-password','current-password').replace(' minlength="12"','').replace('<p class="muted">Не менее 12 символов.</p>','')
+    fields+='<label class="remember"><input type="checkbox" name="transfer" value="1"> Добавить ремонты, сохранённые на этом устройстве</label>'
     return page(db,panel('Вход в кабинет',form('/account/login',fields,'Войти')+'<p><a href="/account/recovery">Забыли пароль?</a></p><p>Первый визит? <a href="/#track">Проверьте заявку по квитанции</a>.</p>',error),'Вход',status)
 def order_cards(rows):
     from .public_site import e,STEPS
@@ -106,14 +108,15 @@ def order_cards(rows):
     return ''.join(f'<article class="card repair-card"><div class="muted">Заявка № {e(order_number(r))}</div><h3>{e(r.device)}</h3><div class="status"><strong>{e(STEPS.get(r.status,("В обработке",""))[0])}</strong><p>{e(STEPS.get(r.status,("","Уточните подробности в сервисном центре."))[1])}</p></div></article>' for r in rows)
 
 @router.get('/account',response_class=HTMLResponse)
-def account_page(request:Request,db:Session=Depends(db_session)):
+def account_page(request:Request,section:Literal['active','completed']='active',page_no:int=Query(default=1,ge=1,le=1000000),db:Session=Depends(db_session)):
     if not enabled(db):return unavailable(db)
     account,session=current_portal(db,request)
     if not account:return login_view(db)
     from .public_site import e
-    rows=list(db.execute(grant_query(account.id).order_by(Order.updated_at.desc(),Order.id.desc()).limit(200)))
-    active=[r for r in rows if r.status not in ('issued','cancelled')]
-    finished=[r for r in rows if r.status in ('issued','cancelled')]
+    query=grant_query(account.id)
+    query=query.where(Order.status.in_(('issued','cancelled')) if section=='completed' else Order.status.not_in(('issued','cancelled')))
+    rows=list(db.execute(query.order_by(Order.updated_at.desc(),Order.id.desc()).offset((page_no-1)*50).limit(51)))
+    more=len(rows)>50;rows=rows[:50]
     body='<section class="account-head"><div><div class="eyebrow">Личный кабинет</div><h1>Мои ремонты</h1></div>'+form('/account/logout','', 'Выйти',session)+'</section>'
     if account.email:body+=f'<p class="muted">Вход: {e(account.email)}</p>'
     else:
@@ -121,10 +124,17 @@ def account_page(request:Request,db:Session=Depends(db_session)):
         if mail_ready(mail_config(db)):body+='<a class="button" href="/account/register">Создать личный кабинет</a>'
         else:body+='<p class="muted">Привязка почты пока недоступна. На этом устройстве заявки останутся сохранёнными.</p>'
         body+='</div>'
-    body+='<section class="section"><h2>Активные ремонты</h2>'+('<div class="grid">'+order_cards(active)+'</div>' if active else '<p class="muted">Нет подтверждённых активных заявок.</p>')+'</section>'
-    if finished:body+='<section class="section"><h2>Завершённые</h2><div class="grid">'+order_cards(finished)+'</div></section>'
+    body+='<nav class="account-tabs" aria-label="Ремонты">'+''.join(f'<a href="/account?section={key}"'+(' aria-current="page"' if section==key else '')+f'>{label}</a>' for key,label in (('active','Активные'),('completed','Завершённые')))+'</nav>'
+    body+='<section class="section"><h2>'+('Завершённые ремонты' if section=='completed' else 'Активные ремонты')+'</h2>'+('<div class="grid">'+order_cards(rows)+'</div>' if rows else '<p class="muted">Здесь пока нет подтверждённых заявок.</p>')
+    if page_no>1 or more:
+        body+='<div class="account-pager">'
+        if page_no>1:body+=f'<a href="/account?section={section}&amp;page_no={page_no-1}">← Назад</a>'
+        body+=f'<span>Страница {page_no}</span>'
+        if more:body+=f'<a href="/account?section={section}&amp;page_no={page_no+1}">Далее →</a>'
+        body+='</div>'
+    body+='</section>'
     body+='<div class="card"><h3>Добавить ремонт</h3><p>Откройте ссылку или отсканируйте QR с новой квитанции и подтвердите телефон. Заявка появится здесь.</p><a class="button" href="/#track">Добавить по квитанции</a></div>'
-    if not account.email:body+='<p><a href="/account/login">Уже есть кабинет? Войти по почте</a> · При входе в другой кабинет эти ремонты потребуется добавить по квитанции заново.</p>'
+    if not account.email:body+='<p><a href="/account/login">Уже есть кабинет? Войти по почте</a> · При входе можно перенести сохранённые здесь ремонты в свой кабинет.</p>'
     return page(db,body,'Мои ремонты')
 
 @router.get('/account/login',response_class=HTMLResponse)
@@ -132,7 +142,7 @@ def login_get(db:Session=Depends(db_session)):
     return login_view(db) if enabled(db) else unavailable(db)
 
 @router.post('/account/login',response_class=HTMLResponse)
-def login_post(request:Request,email:str=Form(...,max_length=254),password:str=Form(...,max_length=128),db:Session=Depends(db_session)):
+def login_post(request:Request,email:str=Form(...,max_length=254),password:str=Form(...,max_length=128),transfer:str=Form('',max_length=1),db:Session=Depends(db_session)):
     from .public_site import allow_ip
     if not enabled(db):return unavailable(db)
     if not allow_ip(request):return login_view(db,'Попробуйте позже.',429)
@@ -146,7 +156,13 @@ def login_post(request:Request,email:str=Form(...,max_length=254),password:str=F
         db.refresh(account)
         if not account.password_hash or not verify(password,account.password_hash):db.commit();return login_view(db,error,400)
         account.failures=0;account.failed_at=None
-        # Do not merge unverified identities or other orders by matching email/phone.
+        # Merge only explicitly proven grants in this browser, and only on opt-in.
+        guest,_=current_portal(db,request)
+        if transfer=='1' and guest and not guest.email and guest.id!=account.id:
+            grants=db.execute(select(PortalGrant.order_id,PortalGrant.client_id,PortalGrant.tracking_token).join(Order,Order.id==PortalGrant.order_id).join(CustomerTracking,CustomerTracking.order_id==Order.id).where(PortalGrant.account_id==guest.id,PortalGrant.client_id==Order.client_id,PortalGrant.tracking_token==CustomerTracking.token))
+            insert=pg_insert if db.bind.dialect.name=='postgresql' else sqlite_insert
+            for grant in grants:
+                db.execute(insert(PortalGrant).values(account_id=account.id,order_id=grant.order_id,client_id=grant.client_id,tracking_token=grant.tracking_token,created_at=now()).on_conflict_do_update(index_elements=['account_id','order_id'],set_={'client_id':grant.client_id,'tracking_token':grant.tracking_token}))
         return new_session(db,account,request,RedirectResponse('/account',303))
     verify(password,DUMMY_HASH)
     return login_view(db,error,400)
@@ -158,14 +174,18 @@ def logout(request:Request,csrf:str=Form(...,max_length=64),db:Session=Depends(d
     db.delete(session);db.commit()
     response=RedirectResponse('/',303);response.delete_cookie(COOKIE,path='/');return response
 
-def registration_view(db,session,error='',status=200,confirm=False):
+def registration_view(db,session,error='',status=200,confirm=False,email=''):
+    from .public_site import e
+    email_field=EMAIL.replace('name="email"','name="email" value="'+e(email)+'"')
     body='<p>Подтвердите почту, чтобы сохранить доступ к своим заявкам.</p>'
-    body+=form('/account/register/confirm' if confirm else '/account/register',EMAIL+(CODE+PASSWORD if confirm else ''),'Создать кабинет' if confirm else 'Получить код',session)
+    body+=form('/account/register/confirm' if confirm else '/account/register',email_field+(CODE+PASSWORD if confirm else ''),'Создать кабинет' if confirm else 'Получить код',session)
     if confirm:body+='<p><a href="/account/register">Отправить код повторно</a></p>'
     return page(db,panel('Создание кабинета',body,error),'Создание кабинета',status)
 
-def recovery_view(db,error='',status=200,confirm=False):
-    body='<p>Укажите подтверждённую почту кабинета.</p>'+form('/account/recovery/confirm' if confirm else '/account/recovery',EMAIL+(CODE+PASSWORD if confirm else ''),'Установить новый пароль' if confirm else 'Получить код')
+def recovery_view(db,error='',status=200,confirm=False,email=''):
+    from .public_site import e
+    email_field=EMAIL.replace('name="email"','name="email" value="'+e(email)+'"')
+    body='<p>Укажите подтверждённую почту кабинета.</p>'+form('/account/recovery/confirm' if confirm else '/account/recovery',email_field+(CODE+PASSWORD if confirm else ''),'Установить новый пароль' if confirm else 'Получить код')
     if confirm:body+='<p><a href="/account/recovery">Отправить код повторно</a></p>'
     if not mail_ready(mail_config(db)):body='<p>Восстановление по почте сейчас недоступно. Свяжитесь с сервисным центром.</p><p><a href="/account/login">Вернуться ко входу</a></p>'
     return page(db,panel('Восстановление доступа',body,error),'Восстановление доступа',status)
@@ -220,7 +240,7 @@ def register_post(request:Request,tasks:BackgroundTasks,email:str=Form(...,max_l
     if not mail_ready(mail_config(db)):return registration_view(db,session,'Почта пока недоступна.',503)
     if not db.scalar(select(PortalAccount.id).where(PortalAccount.email==email)):
         issue_code(db,account,email,'register',tasks)
-    return registration_view(db,session,'Если адрес доступен, письмо с кодом отправлено. Если кабинет уже существует, войдите в него.',confirm=True)
+    return registration_view(db,session,'Если адрес доступен, письмо с кодом отправлено. Если кабинет уже существует, войдите в него.',confirm=True,email=email)
 
 @router.post('/account/register/confirm',response_class=HTMLResponse)
 def register_confirm(request:Request,email:str=Form(...,max_length=254),code:str=Form(...,max_length=22),password:str=Form(...,max_length=128),csrf:str=Form(...,max_length=64),db:Session=Depends(db_session)):
@@ -231,7 +251,10 @@ def register_confirm(request:Request,email:str=Form(...,max_length=254),code:str
     if not allow_ip(request):return registration_view(db,session,'Попробуйте позже.',429,True)
     email=normalized_email(email)
     if not email or not password_valid(password):return registration_view(db,session,'Проверьте почту и пароль.',400,True)
-    if not consume_code(db,account,email,'register',code):return registration_view(db,session,'Код недействителен. Запросите новый.',400,True)
+    db.execute(update(PortalAccount).where(PortalAccount.id==account.id).values(mail_count=PortalAccount.mail_count))
+    db.refresh(account)
+    if account.email or not consume_code(db,account,email,'register',code):
+        db.rollback();return registration_view(db,session,'Код недействителен. Запросите новый.',400,True,email=email)
     # Lock guest account; the same guest cannot be converted twice.
     try:
         changed=db.execute(update(PortalAccount).where(PortalAccount.id==account.id,PortalAccount.email==None).values(email=email,password_hash=ph.hash(password))).rowcount
@@ -255,7 +278,7 @@ def recovery_post(request:Request,tasks:BackgroundTasks,email:str=Form(...,max_l
     email=normalized_email(email)
     account=db.scalar(select(PortalAccount).where(PortalAccount.email==email)) if email else None
     if account and account.password_hash:issue_code(db,account,email,'reset',tasks)
-    return recovery_view(db,'Если кабинет существует, письмо с кодом отправлено.',confirm=True)
+    return recovery_view(db,'Если кабинет существует, письмо с кодом отправлено.',confirm=True,email=email or '')
 
 @router.post('/account/recovery/confirm',response_class=HTMLResponse)
 def recovery_confirm(request:Request,email:str=Form(...,max_length=254),code:str=Form(...,max_length=22),password:str=Form(...,max_length=128),db:Session=Depends(db_session)):
@@ -265,7 +288,9 @@ def recovery_confirm(request:Request,email:str=Form(...,max_length=254),code:str
     email=normalized_email(email)
     if not email or not password_valid(password):return recovery_view(db,'Проверьте почту и пароль.',400,True)
     account=db.scalar(select(PortalAccount).where(PortalAccount.email==email))
-    if not account or not consume_code(db,account,email,'reset',code):return recovery_view(db,'Код недействителен. Запросите новый.',400,True)
+    if account:db.execute(update(PortalAccount).where(PortalAccount.id==account.id).values(mail_count=PortalAccount.mail_count))
+    if not account or not consume_code(db,account,email,'reset',code):
+        db.rollback();return recovery_view(db,'Код недействителен. Запросите новый.',400,True,email=email)
     account.password_hash=ph.hash(password);account.failed_at=None;account.failures=0
     db.execute(delete(PortalSession).where(PortalSession.account_id==account.id))
     db.execute(delete(PortalChallenge).where(PortalChallenge.account_id==account.id))
