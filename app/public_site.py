@@ -63,7 +63,7 @@ def tracking_page(o,token='',error='',status=200,result=''):
     body='<section class="status-card"><a class="muted" href="/">← На сайт сервисного центра</a><h1>Статус ремонта</h1>'
     if result:body+=result+'<p><a class="button" href="/account">Мои ремонты</a></p><p><a href="/t/'+token+'">Обновить статус</a></p>'
     else:body+='<p class="muted">Укажите телефон, который оставили при приёмке техники.</p>'+tracking_form(token,error)
-    return HTMLResponse(shell(o,body+'</section>','Статус ремонта',True),status_code=status)
+    return HTMLResponse(shell(o,body+'</section>','Статус ремонта',True,body_class='site-portal'),status_code=status)
 @app.middleware('http')
 async def headers(request,call_next):
     if request.method=='POST':
@@ -328,7 +328,7 @@ def allow_ip(request):
         if count>=60:return False
         _buckets[key]=(start,count+1)
         return True
-def unavailable(o):return HTMLResponse(shell(o,'<section class="status-card"><h1>Проверка ремонта недоступна</h1><p>Свяжитесь с сервисным центром.</p></section>','Проверка ремонта'),status_code=404)
+def unavailable(o):return HTMLResponse(shell(o,'<section class="status-card"><h1>Проверка ремонта недоступна</h1><p>Свяжитесь с сервисным центром.</p></section>','Проверка ремонта',body_class='site-portal'),status_code=404)
 @app.get('/t/{token}',response_class=HTMLResponse)
 def tracking_get(token:str,request:Request,db:Session=Depends(db_session)):
     o=organization(db)

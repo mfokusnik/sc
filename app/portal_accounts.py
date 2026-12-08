@@ -84,7 +84,7 @@ def remember_order(db,request,response,order_id,client_id,token):
 
 def page(db,body,title,status=200):
     from .public_site import shell,organization
-    return HTMLResponse(shell(organization(db),body,title,enabled(db)),status_code=status)
+    return HTMLResponse(shell(organization(db),body,title,enabled(db),body_class='site-portal'),status_code=status)
 
 def unavailable(db):
     return page(db,'<section class="status-card"><h1>Личный кабинет недоступен</h1><p>Свяжитесь с сервисным центром.</p></section>','Личный кабинет',404)

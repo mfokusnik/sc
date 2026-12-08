@@ -65,6 +65,7 @@ def test_public_site_isolated_and_tracking_private(env,monkeypatch):
         public=TestClient(public_site.app)
         assert public.get('/api/me').status_code==404
         assert public.get('/api/orders').status_code==404
+        assert '<body class="site-portal">' in public.get('/account/login').text
         assert public.get('/docs').status_code==404
         assert public.post('/track',json={'code':'x','phone':'secret'}).status_code==415
         assert public.post('/track',data={'phone':'x'*5000}).status_code==413
@@ -94,6 +95,8 @@ def test_public_site_isolated_and_tracking_private(env,monkeypatch):
         assert link in receipt.text and 'QR проверки ремонта' in receipt.text
         before=public.get(path)
         assert before.status_code==200 and 'INTERNAL_SECRET_MARKER' not in before.text
+        assert '<body class="site-portal">' in before.text
+        assert 'id="main-content"' in before.text
         assert before.headers['cache-control']=='no-store' and before.headers['referrer-policy']=='no-referrer'
         assert public.post(path,data={'phone':'79009999999'}).status_code==400
         for number in ('+7 (900) 123-45-67','79001234567','89001234567','9001234567'):

@@ -333,3 +333,84 @@ LANDING_CSS=r"""
  .motion-ready [data-reveal]{opacity:1!important;transform:none!important}
 }
 """;
+
+
+/* The customer account and tracking pages share the public site's visual language. */
+.site-portal{min-height:100vh;background:radial-gradient(ellipse at 10% 0%,#dcebe0 0,transparent 38%),#f5f7f4;color:#1b2a20}
+.site-portal header{position:sticky;top:0;z-index:20;background:#f8faf7ed;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-bottom:1px solid #dce5dc}
+.site-portal header nav{max-width:1180px;padding:13px 24px;flex-wrap:nowrap}
+.site-portal .brand{font-size:18px;letter-spacing:-.03em;color:#1c3023}
+.site-portal .brand img,.site-portal .brand-mark{width:38px;height:38px;border-radius:12px}
+.site-portal .brand-mark{display:grid;place-items:center;background:var(--brand-ink);color:#fff;font-weight:800}
+.site-portal .links{gap:clamp(12px,2vw,24px);flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.site-portal .links::-webkit-scrollbar{display:none}
+.site-portal .links a{font-size:12px;color:#4d6152;white-space:nowrap;text-decoration:none}
+.site-portal .links a:hover{color:var(--brand-accent)}
+.site-portal .links .account-nav{padding:8px 13px!important;border:1px solid #cbd9ce;border-radius:999px;color:#1d5138}
+.site-portal main.wrap{max-width:1040px;min-height:calc(100vh - 150px);padding:clamp(30px,5vw,64px) 24px}
+.site-portal footer{background:#edf2ec;border-top:1px solid #dce5dc}
+.site-portal footer .wrap{max-width:1040px;padding:22px 24px}
+.site-portal .status-card{max-width:680px;margin:22px auto;padding:clamp(24px,5vw,44px);border:1px solid #dce6dd;border-radius:26px;background:#fbfcfa;box-shadow:0 22px 60px #173e2e12}
+.site-portal .status-card h1{margin:0 0 18px;color:#1b3022;font-size:clamp(30px,4.5vw,44px);line-height:1.05;letter-spacing:-.055em}
+.site-portal .status-card>p{color:#66766a;font-size:13px;line-height:1.7}
+.site-portal .status-card .form{display:grid;gap:10px;margin:24px 0 16px}
+.site-portal .status-card .form label:not(.remember){margin-top:5px;color:#435548;font-size:12px;font-weight:750}
+.site-portal .status-card .form input:not([type=checkbox]){height:48px;padding:11px 14px;border:1px solid #ccd9ce;border-radius:12px;background:#fff;color:#1b2b20;font-size:14px}
+.site-portal .status-card .form input:focus{border-color:var(--brand-accent);outline:3px solid #6a9e7722}
+.site-portal .status-card .form button,.site-portal .status-card>.button{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:12px 20px;border-radius:999px;background:var(--brand-ink);color:#fff;font-size:13px;font-weight:800;text-decoration:none}
+.site-portal .status-card a:not(.button){color:#28623c;font-size:12px;font-weight:700;text-decoration:none}
+.site-portal .status-card a:not(.button):hover{text-decoration:underline;text-underline-offset:4px}
+.site-portal .status-card .remember{display:flex;align-items:center;gap:9px;color:#5e6e62;font-size:11px;font-weight:550}
+.site-portal .status-card .remember input{width:17px;height:17px;flex:none;accent-color:var(--brand-accent)}
+.site-portal .status-card .error{padding:12px 14px;border:1px solid #f1d2ca;border-radius:12px;background:#fff3ef;color:#8c3328;font-size:12px}
+.site-portal .account-head{position:relative;overflow:hidden;margin:4px 0 22px;padding:clamp(24px,4vw,38px);border-radius:26px;background:radial-gradient(circle at 85% 15%,#6aa77b44,transparent 35%),linear-gradient(120deg,#122c20,#1d4933);color:#fff;box-shadow:0 22px 50px #173e2e20}
+.site-portal .account-head:after{content:"";position:absolute;width:240px;height:240px;right:-90px;bottom:-170px;border:1px solid #d9f4df35;border-radius:50%;box-shadow:0 0 0 32px #d9f4df08,0 0 0 65px #d9f4df05;pointer-events:none}
+.site-portal .account-head .eyebrow{color:#b5d9bf;font-size:10px;font-weight:800;letter-spacing:.17em;text-transform:uppercase}
+.site-portal .account-head h1{margin:8px 0 0;color:#fff;font-size:clamp(34px,5vw,54px);line-height:1;letter-spacing:-.06em}
+.site-portal .account-head form{position:relative;z-index:1}
+.site-portal .account-head form button{border:1px solid #ffffff4a;border-radius:999px;background:#ffffff12;color:#f2f8f2;padding:9px 15px;font-size:11px}
+.site-portal .account-head form button:hover{background:#ffffff22}
+.site-portal .account-note{margin:0 0 24px;padding:22px;border:1px solid #cfe0d1;border-radius:18px;background:#edf5ed}
+.site-portal .account-note h3{margin:0 0 8px;color:#24432d;font-size:16px}
+.site-portal .account-note p{color:#627367;font-size:12px;line-height:1.65}
+.site-portal .account-note .button{display:inline-flex;margin-top:6px;padding:10px 16px;border-radius:999px;background:var(--brand-ink);color:#fff;font-size:12px;text-decoration:none}
+.site-portal .account-tabs{display:flex;gap:8px;max-width:none;margin:0;padding:0;border-bottom:1px solid #d6e1d7;overflow-x:auto}
+.site-portal .account-tabs a{padding:13px 16px;border-bottom:3px solid transparent;color:#647368;font-size:12px;font-weight:750;text-decoration:none;white-space:nowrap}
+.site-portal .account-tabs a[aria-current=page]{border-bottom-color:var(--brand-accent);color:#1f5131}
+.site-portal main.wrap>.section{margin:28px 0 30px}
+.site-portal main.wrap>.section>h2{margin:0 0 18px;color:#24372a;font-size:clamp(22px,3vw,28px);letter-spacing:-.04em}
+.site-portal .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:13px}
+.site-portal .repair-card,.site-portal main.wrap>.card{padding:22px;border:1px solid #dce5dc;border-radius:18px;background:#fbfcfa;box-shadow:0 10px 28px #173e2e09}
+.site-portal .repair-card{transition:transform .2s,border-color .2s,box-shadow .2s}
+.site-portal .repair-card:hover{transform:translateY(-3px);border-color:#b6cdb9;box-shadow:0 16px 34px #173e2e12}
+.site-portal .repair-card h3{margin:8px 0 0;color:#24382a;font-size:18px}
+.site-portal .repair-card .status{margin:15px 0 0;padding:13px 15px;border:1px solid #d6e7d8;border-left:3px solid var(--brand-accent);border-radius:12px;background:#f0f6ef}
+.site-portal .repair-card .status strong{color:#285638;font-size:12px}
+.site-portal .repair-card .status p{margin:5px 0 0;color:#647469;font-size:11px;line-height:1.6}
+.site-portal .account-pager{display:flex;justify-content:center;align-items:center;gap:18px;margin-top:24px;color:#758177;font-size:12px}
+.site-portal .account-pager a{color:#245e39;font-weight:750;text-decoration:none}
+.site-portal main.wrap>.card h3{color:#263a2c;font-size:17px}
+.site-portal main.wrap>.card p{color:#647469;font-size:12px;line-height:1.7}
+.site-portal main.wrap>.card .button{display:inline-flex;padding:10px 16px;border-radius:999px;background:var(--brand-ink);color:#fff;font-size:12px;text-decoration:none}
+.site-portal main.wrap>p.muted{margin:0 0 18px;font-size:12px}
+.site-portal main.wrap>p>a{color:#285e3b;font-weight:750;text-decoration:none}
+.site-portal .status{margin:18px 0;padding:16px 18px;border:1px solid #d6e7d8;border-left:3px solid var(--brand-accent);border-radius:13px;background:#eff6ef}
+.site-portal .status h2{margin:0;color:#244c32;font-size:21px}
+.site-portal .status p{margin:6px 0 0;color:#617266;font-size:12px}
+@media(max-width:680px){
+ .site-portal header nav{padding:10px 15px;gap:12px}
+ .site-portal .brand{font-size:15px}
+ .site-portal .brand img,.site-portal .brand-mark{width:34px;height:34px}
+ .site-portal .links{gap:14px}
+ .site-portal .links a{font-size:10px}
+ .site-portal .links a:nth-child(3){display:none}
+ .site-portal main.wrap{padding:28px 15px}
+ .site-portal .account-head{align-items:flex-start;gap:16px;padding:25px 20px}
+ .site-portal .account-head h1{font-size:38px}
+ .site-portal .status-card{margin:8px auto;padding:24px 19px;border-radius:20px}
+ .site-portal .repair-card,.site-portal main.wrap>.card{padding:18px}
+ .site-portal .account-tabs a{padding:12px 13px}
+}
+@media(prefers-reduced-motion:reduce){
+ .site-portal *, .site-portal *:before, .site-portal *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
