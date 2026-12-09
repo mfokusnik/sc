@@ -5,12 +5,68 @@ from .db import db_session
 from .domain import CATEGORIES, org, event, category_labels
 from .schemas import Strict
 from .security import current, require, can
-from .device_packages import catalog, norm
+from .device_packages import catalog, norm, SOURCES
 
 router=APIRouter(prefix='/api/device-library')
 
 class SettingsIn(Strict):
     enabled:bool
+
+REPAIR_FIELDS={
+    'phone':[
+        ('Плата','Плата'),('Модель платы','Плата'),('Board ID','Плата'),
+        ('Платформа (SoC)','Платформа'),('Процессор','Процессор'),('ОЗУ','ОЗУ'),
+        ('Накопитель (варианты)','Память'),('Накопитель','Память'),
+        ('Матрица','Матрица'),('Панель дисплея','Матрица'),('Тип дисплея','Тип экрана'),
+        ('Разъём дисплея','Разъём дисплея'),('Шлейф дисплея','Шлейф дисплея'),
+        ('Диагональ','Экран'),('Разрешение','Разрешение'),('Аккумулятор','Аккумулятор'),('USB-разъём','USB')],
+    'tablet':[
+        ('Плата','Плата'),('Модель платы','Плата'),('Board ID','Плата'),
+        ('Платформа (SoC)','Платформа'),('Процессор','Процессор'),('ОЗУ','ОЗУ'),
+        ('Накопитель (варианты)','Память'),('Накопитель','Память'),
+        ('Матрица','Матрица'),('Панель дисплея','Матрица'),('Тип дисплея','Тип экрана'),
+        ('Разъём дисплея','Разъём дисплея'),('Шлейф дисплея','Шлейф дисплея'),
+        ('Диагональ','Экран'),('Разрешение','Разрешение'),('Аккумулятор','Аккумулятор'),('USB-разъём','USB')],
+    'laptop':[
+        ('Плата','Плата'),('Модель платы','Плата'),('Board ID','Плата'),
+        ('Процессор','Процессор'),('Графика','Видеочип'),('ОЗУ','ОЗУ'),
+        ('Накопитель','Накопитель'),('Тип накопителя','Тип накопителя'),
+        ('Матрица','Матрица'),('Панель дисплея','Матрица'),('Разъём дисплея','Разъём дисплея'),
+        ('Шлейф дисплея','Шлейф дисплея'),('Диагональ','Экран'),('Разрешение','Разрешение'),
+        ('Аккумулятор','Аккумулятор')],
+    'pc':[
+        ('Плата','Материнская плата'),('Модель платы','Материнская плата'),('Board ID','Плата'),
+        ('Процессор','Процессор'),('Графика','Видеокарта'),('ОЗУ','ОЗУ'),('Накопитель','Накопитель')],
+    'monitor':[
+        ('Модель панели','Матрица'),('Панель','Матрица'),('Матрица','Матрица'),
+        ('Диагональ','Диагональ'),('Разрешение','Разрешение'),('Частота экрана','Частота'),
+        ('Тип дисплея','Тип матрицы'),('Разъёмы','Разъёмы')],
+    'printer':[
+        ('Технология печати','Печать'),('Разрешение из каталога','Разрешение'),
+        ('Языки печати','Языки печати')]
+}
+
+def repair_facts(category,rows,more=False):
+    if not rows or more:return []
+    if len(rows)==1:
+        row=rows[0]
+        if row.get('match_kind') not in ('exact','description'):return []
+        trusted=bool(row.get('upstream_verified')) or category=='printer' and row.get('source')==SOURCES['foomatic']['name']
+        if not trusted:return []
+        specs=row.get('specs') or {}
+    else:
+        if not all(r.get('upstream_verified') for r in rows):return []
+        specs={}
+        for key,_label in REPAIR_FIELDS.get(category,[]):
+            values=[(r.get('specs') or {}).get(key) for r in rows]
+            if values and values[0] and all(v==values[0] for v in values):specs[key]=values[0]
+    facts=[];labels=set()
+    for key,label in REPAIR_FIELDS.get(category,[]):
+        value=specs.get(key)
+        if not isinstance(value,str) or not value.strip() or label in labels:continue
+        facts.append({'label':label,'value':value.strip()[:120]});labels.add(label)
+        if len(facts)>=6:break
+    return facts
 
 def suggestions(db,category,q,rows):
     if not org(db).device_library_enabled or len(norm(q))<2:return rows
@@ -40,5 +96,8 @@ def lookup(category:str,q:str=Query(default='',max_length=240),db:Session=Depend
     if not (can(u,'orders') or can(u,'intake') or can(u,'buy')):raise HTTPException(403,'Недостаточно прав')
     if not org(db).device_library_enabled:return {'enabled':False,'items':[]}
     if category not in category_labels(db):raise HTTPException(422,'Неизвестная категория')
-    rows=catalog().find(category,q,exact=True,limit=7)
-    return {'enabled':True,'items':rows[:6],'more':len(rows)>6}
+    found=catalog().find(category,q,exact=True,limit=25)
+    rows=[r for r in found if r.get('upstream_verified') or category=='printer' and r.get('source')==SOURCES['foomatic']['name']]
+    more=len(rows)>6
+    items=rows[:6]
+    return {'enabled':True,'items':items,'more':more,'repair_facts':repair_facts(category,rows,more)}

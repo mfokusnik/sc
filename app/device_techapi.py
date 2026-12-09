@@ -36,6 +36,15 @@ def identity(v):
 def unique(values):
     return list(dict.fromkeys(x for x in values if x))
 
+def platform_label(value):
+    value=text(value)
+    if not value:return ''
+    value=value.replace('_',' ').replace('-',' ')
+    value=re.sub(r'(?i)\b(kirin|snapdragon|exynos|dimensity|helio|tensor)(\d+[a-z]*)\b',r'\1 \2',value)
+    value=re.sub(r'(?i)\b(mt)(\d{3,5})\b',r'\1 \2',value)
+    names={'hisilicon':'HiSilicon','honor':'Honor','kirin':'Kirin','mediatek':'MediaTek','qualcomm':'Qualcomm','snapdragon':'Snapdragon','exynos':'Exynos','dimensity':'Dimensity','helio':'Helio','tensor':'Tensor','unisoc':'Unisoc','apple':'Apple','samsung':'Samsung','google':'Google','mt':'MT'}
+    return ' '.join(names.get(part.casefold(),part.upper() if re.fullmatch(r'[a-z]{1,3}\d+[a-z]*',part,re.I) else part.title()) for part in value.split())
+
 def normalize_record(category,r):
     if category not in CATEGORIES or not isinstance(r,dict) or r.get('verified') is not True:return None
     slug=text(r.get('slug'));brand=text(r.get('brand'));name=text(r.get('name'))
@@ -54,7 +63,7 @@ def normalize_record(category,r):
         if v is not None:specs[label]=f'{v:g} {unit}'.strip()
     string('Процессор',r.get('cpu_name'))
     if 'Процессор' not in specs:
-        string('Платформа (SoC)',r.get('soc'))
+        string('Платформа (SoC)',platform_label(r.get('soc')))
         if category=='laptop' and 'Платформа (SoC)' not in specs:string('Процессор',r.get('cpu'))
     string('Графика',r.get('gpu_name'))
     numeric('ОЗУ',r.get('ram_gb'),0.015,1024,'ГБ')

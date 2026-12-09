@@ -30,8 +30,10 @@ def test_optional_library_and_permissions(env,tmp_path,monkeypatch):
     cat=sample_catalog(tmp_path)
     monkeypatch.setattr(module,'catalog',lambda:cat)
     make,_=env;a=make();e=make('engineer');url='/api/device-library'
-    assert not ok(a.get(url+'/settings'))['enabled']
-    assert ok(e.get(url+'/lookup',params={'category':'printer','q':'HP Test 123'}))=={'enabled':False,'items':[]}
+    assert ok(a.get(url+'/settings'))['enabled']
+    lookup=ok(e.get(url+'/lookup',params={'category':'printer','q':'HP Test 123'}))
+    assert lookup['enabled'] and len(lookup['items'])==1
+    assert lookup['repair_facts'][0]['label']=='Печать'
     assert e.put(url+'/settings',json={'enabled':True}).status_code==403
     result=ok(a.put(url+'/settings',json={'enabled':True}))
     assert result['enabled'] and result['count']==3
@@ -67,3 +69,20 @@ def test_techapi_snapshot_uses_explicit_model_codes(tmp_path):
     assert found[0]['id']==row['id'] and found[0]['match_kind']=='possible'
     assert cat.find('phone','NEM-L21',exact=True)[0]['specs']['Аккумулятор']=='3000 мА·ч'
     assert not any(r['id']==row['id'] for r in cat.find('tablet','NEM-L21',exact=True))
+
+
+def test_repair_facts_are_automatic_compact_and_variant_safe():
+    from app.device_library import repair_facts
+    one={'match_kind':'exact','upstream_verified':True,'specs':{
+        'Производитель':'Huawei','Платформа (SoC)':'HiSilicon Honor Kirin 650','ОЗУ':'2 ГБ',
+        'Накопитель (варианты)':'16 ГБ','Диагональ':'5.2 дюйма','Разрешение':'1080x1920',
+        'Аккумулятор':'3000 мА·ч','Масса':'156 г'}}
+    facts=repair_facts('phone',[one])
+    assert [f['label'] for f in facts]==['Платформа','ОЗУ','Память','Экран','Разрешение','Аккумулятор']
+    assert not repair_facts('phone',[{**one,'match_kind':'possible'}])
+    assert not repair_facts('phone',[{**one,'upstream_verified':False}])
+    other={**one,'specs':{**one['specs'],'ОЗУ':'4 ГБ','Накопитель (варианты)':'64 ГБ'}}
+    shared=repair_facts('phone',[one,other])
+    assert [f['label'] for f in shared]==['Платформа','Экран','Разрешение','Аккумулятор']
+    assert not repair_facts('phone',[one,other],more=True)
+    assert repair_facts('printer',[{'match_kind':'exact','source':'OpenPrinting Foomatic','specs':{'Технология печати':'Лазерная','Разрешение из каталога':'600 × 600 dpi'}}])[0]['label']=='Печать'
