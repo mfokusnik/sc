@@ -6,6 +6,11 @@ RUN mkdir -p /device-data && if [ "$SC_WITH_DEVICE_LIBRARY" = 1 ]; then \
     tar -xzf devicefarmer-stf-device-db-2.0.2.tgz -C /device-data --strip-components=2 package/dist/devices.json package/dist/LICENSE && \
     tar -xzf devicefarmer-stf-device-db-2.0.2.tgz -C /device-data --strip-components=1 package/NOTICE; fi
 
+FROM python:3.13-slim-trixie AS tech-data
+ARG SC_WITH_DEVICE_LIBRARY=1
+COPY app/device_techapi.py /build/device_techapi.py
+RUN mkdir -p /tech-data && if [ "$SC_WITH_DEVICE_LIBRARY" = 1 ]; then python /build/device_techapi.py /tech-data; fi
+
 FROM node:22-bookworm-slim AS ui-build
 WORKDIR /frontend
 COPY frontend/package*.json ./
@@ -24,6 +29,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && if [ "$SC_WITH_OCR" = 1 ]; then pip install --no-cache-dir --only-binary=:all: zxing-cpp==3.0.0; fi && useradd --create-home --uid 10001 appuser
 COPY app app
 COPY --from=device-data /device-data /opt/sc-device-data
+COPY --from=tech-data /tech-data /opt/sc-device-data
 COPY --from=ui-build /frontend/dist app/ui
 COPY migrations migrations
 COPY alembic.ini .

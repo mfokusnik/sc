@@ -46,3 +46,24 @@ def test_missing_packages_are_safe(tmp_path):
     cat=Catalog(tmp_path/'missing',tmp_path/'missing.json')
     assert all(not s['available'] for s in cat.sources)
     assert not cat.find('phone','SM-TEST',exact=True)
+
+
+def test_techapi_snapshot_uses_explicit_model_codes(tmp_path):
+    import gzip
+    from app.device_techapi import normalize_record
+    from app.device_packages import Catalog
+    sample={'slug':'huawei-honor-5c-nem-l21','name':'Huawei Honor 5C NEM-L21','brand':'huawei','verified':True,'source_urls':['https://example.org/device'],'model_numbers':['NEM-L21'],'ram_gb':2,'storage_options_gb':[16],'battery_mah':3000,'display':{'size_inch':5.2,'resolution':'1080x1920'}}
+    row=normalize_record('smartphone',sample)
+    assert row['specs']['Аккумулятор']=='3000 мА·ч'
+    assert row['specs']['ОЗУ']=='2 ГБ'
+    assert normalize_record('smartphone',{**sample,'verified':False}) is None
+    assert normalize_record('smartphone',{**sample,'source_urls':['javascript:alert(1)']}) is None
+    android=tmp_path/'devices.json'
+    android.write_text(json.dumps({'models':{'nem-l21':{'b':'Huawei','m':'Honor 5C'}},'codenames':{}}))
+    tech=tmp_path/'tech.jsonl.gz'
+    with gzip.open(tech,'wt',encoding='utf-8') as f:f.write(json.dumps(row)+'\n')
+    cat=Catalog(tmp_path/'missing',android,tech)
+    found=cat.find('phone','Huawei Honor 5C',exact=True)
+    assert found[0]['id']==row['id'] and found[0]['match_kind']=='possible'
+    assert cat.find('phone','NEM-L21',exact=True)[0]['specs']['Аккумулятор']=='3000 мА·ч'
+    assert not any(r['id']==row['id'] for r in cat.find('tablet','NEM-L21',exact=True))

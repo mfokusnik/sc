@@ -7,12 +7,15 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 from urllib.parse import urlsplit
 from .device_matching import norm, query_keys, descriptive_matches
+from .device_techapi import tech_rows, FILENAME, SOURCE
 
 FOOMATIC=Path('/usr/share/foomatic/db/source/printer')
 ANDROID=Path('/opt/sc-device-data/devices.json')
+TECH=ANDROID.parent/FILENAME
 SOURCES={
     'foomatic':{'name':'OpenPrinting Foomatic','url':'https://github.com/OpenPrinting/foomatic-db','license':'Лицензии пакета Debian: /usr/share/doc/foomatic-db/copyright'},
     'android':{'name':'DeviceFarmer STF Device DB 2.0.2','url':'https://github.com/DeviceFarmer/stf-device-db','license':'CC BY-SA 4.0; DeviceFarmer and contributors, LineageOS Wiki, Wikidata'},
+    'techapi':{'name':'Data from TechAPI','url':SOURCE,'license':'CC BY-SA 4.0; /opt/sc-device-data/TECHAPI-LICENSE.md'},
 }
 def printer_rows(path):
     for file in sorted(path.glob('*.xml')):
@@ -74,14 +77,26 @@ def android_rows(path):
     yield from groups.values()
 
 class Catalog:
-    def __init__(self,printer_path,android_path):
+    def __init__(self,printer_path,android_path,tech_path=None):
         self.rows=[];self.exact=defaultdict(list);self.sources=[]
-        for key,path,reader in [('foomatic',printer_path,printer_rows),('android',android_path,android_rows)]:
+        readers=[('foomatic',printer_path,printer_rows),('android',android_path,android_rows)]
+        if tech_path is not None:readers.append(('techapi',tech_path,tech_rows))
+        for key,path,reader in readers:
             try:rows=list(reader(path))
             except (OSError,ValueError,TypeError,AttributeError):rows=[]
             detailed=sum(any(k not in ('Производитель','Дата выпуска') for k in row['specs']) for row in rows)
             self.sources.append({'key':key,**SOURCES[key],'count':len(rows),'technical_count':detailed,'available':bool(rows)})
             for row in rows:
+                if key=='techapi' and row['category'] in ('phone','tablet'):
+                    # Add the marketing name only when an explicit factory code and brand agree.
+                    # Do not transfer specs or collapse different regional variants.
+                    brand=norm(row['specs'].get('Производитель'))
+                    for code in row.get('identifiers',[]):
+                        for identity_row in self.exact.get(norm(code),()):
+                            if not identity_row['id'].startswith('android:') or norm(identity_row['specs'].get('Производитель'))!=brand:continue
+                            for alias in (identity_row['name'],identity_row['aliases'][0]):
+                                if norm(alias)!=norm(row['name']) and alias not in row['aliases']:
+                                    row['aliases'].append(alias);row['family_aliases'].append(alias)
                 tokens={norm(x) for x in [row['name'],*row['aliases']] if norm(x)}
                 self.rows.append((row,tokens))
                 for token in tokens:self.exact[token].append(row)
@@ -89,7 +104,7 @@ class Catalog:
     def matches_category(row,category):
         # STF is a mobile-device database (including tablets/wearables); it does not
         # certify the category. Never auto-change the order's category.
-        return row['category']==category or row['category']=='phone' and category=='tablet'
+        return row['category']==category or row['id'].startswith('android:') and row['category']=='phone' and category=='tablet'
     def find(self,category,q,exact=False,limit=8):
         tokens=query_keys(q)
         if not tokens or max(map(len,tokens))<2:return []
@@ -98,8 +113,15 @@ class Catalog:
             for row,keys in self.rows:
                 if self.matches_category(row,category) and any(t in k for t in tokens for k in keys):matched.setdefault(row['id'],row)
                 if len(matched)>=limit:break
-        return list(matched.values())[:limit]
+        def rank(row):
+            detailed=sum(k not in ('Производитель','Дата выпуска','Год выпуска') for k in row['specs'])
+            return (-int(row.get('match_kind')=='exact'),-int(detailed>0),-int(row.get('upstream_verified',False)),-detailed,row['id'])
+        for row in matched.values():
+            if row.get('match_kind')=='exact' and tokens.intersection(norm(x) for x in row.get('family_aliases',[])):
+                row['match_kind']='possible'
+        # Put informative candidates first, without silently selecting a variant.
+        return sorted(matched.values(),key=lambda row:(-int(bool(row.get('upstream_verified'))),*rank(row)))[:limit]
 
 @lru_cache(maxsize=1)
 def catalog():
-    return Catalog(FOOMATIC,ANDROID)
+    return Catalog(FOOMATIC,ANDROID,TECH)
