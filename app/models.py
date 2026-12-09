@@ -166,6 +166,7 @@ class OrderLine(Base):
     discount: Mapped[int] = mapped_column(BigInteger, default=0)
     warranty_months: Mapped[int|None] = mapped_column(Integer, nullable=True)
     is_diagnosis: Mapped[bool] = mapped_column(Boolean,default=False)
+    performed_by_id: Mapped[int|None] = mapped_column(ForeignKey('users.id',name='fk_order_lines_performed_by'),nullable=True)
     line_kind: Mapped[str] = mapped_column(String(20), default='unclassified')
     rule_id: Mapped[int|None] = mapped_column(ForeignKey('commercial_rules.id'), nullable=True)
     rule_revision: Mapped[int|None] = mapped_column(Integer, nullable=True)

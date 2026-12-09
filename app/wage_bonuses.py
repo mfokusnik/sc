@@ -125,7 +125,7 @@ def calculate(db,month,rules):
     # No historical imported work or parts/outsource revenue.
     from sqlalchemy import or_
     orders={}
-    for o in db.scalars(select(Order).where(Order.assignee_id.in_(ids),Order.status=='issued',Order.paid_at.is_not(None),Order.issued_on.is_not(None),or_(Order.issued_on.between(start,end),Order.paid_at.between(lo,hi)))):
+    for o in db.scalars(select(Order).where(or_(Order.assignee_id.in_(ids),select(OrderLine.id).where(OrderLine.order_id==Order.id,OrderLine.line_kind=='labor',OrderLine.performed_by_id.in_(ids)).exists()),Order.status=='issued',Order.paid_at.is_not(None),Order.issued_on.is_not(None),or_(Order.issued_on.between(start,end),Order.paid_at.between(lo,hi)))):
         if o.attributes.get('legacy_no_accrual'):continue
         paid=o.paid_at.replace(tzinfo=timezone.utc).astimezone(tz).date()
         if start<=max(paid,o.issued_on)<=end:orders[o.id]=o
@@ -134,7 +134,8 @@ def calculate(db,month,rules):
     for i in range(0,len(keys),500):
         for line in db.scalars(select(OrderLine).where(OrderLine.order_id.in_(keys[i:i+500]),OrderLine.line_kind=='labor')):
             o=orders[line.order_id];net=line.qty*line.unit_price-line.discount
-            if net>0:work[o.assignee_id].append((o.category,line.title.casefold(),line.qty,net))
+            uid=line.performed_by_id or o.assignee_id
+            if net>0 and uid in work:work[uid].append((o.category,line.title.casefold(),line.qty,net))
     retail={uid:[0,0] for uid in ids}
     for sale in db.scalars(select(RetailSale).where(RetailSale.created_by.in_(ids),RetailSale.sold_on.between(start,end))):
         retail[sale.created_by][0]+=sale.quantity;retail[sale.created_by][1]+=sale.quantity*sale.unit_price

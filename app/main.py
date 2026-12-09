@@ -32,7 +32,7 @@ from .knowledge import router as knowledge_router
 from .setup import router as setup_router
 from .collaboration import router as collaboration_router, pending, notify_staff, reviewers, buyers, inbox_state, resolve_superseded
 from .sales import router as sales_router
-from .wages import router as wages_router, accrue_on_close, reverse_accrual
+from .wages import router as wages_router, accrue_on_close, reverse_accrual, has_accrual, freeze_performers
 from .legacy_sd import router as legacy_sd_router
 from .access import router as access_router, email_valid, invalidate
 from .operations import router as operations_router, assign_number, archive_filters, queue_filters, WageRule
@@ -450,6 +450,8 @@ def order_patch(oid:int,body:s.OrderPatch,db:Session=Depends(db_session),u=Depen
         if body.assignee_id is not None:
             from .assignment import validate_assignee
             validate_assignee(db,body.assignee_id)
+        if has_accrual(db,o.id) or (changes.get('status') or [o.status])[0]=='issued':
+            freeze_performers(db,o)
         changes['assignee_id']=[o.assignee_id,body.assignee_id]; o.assignee_id=body.assignee_id
     if changes:
         if 'status' in changes and o.status in ('issued','cancelled'):
@@ -613,9 +615,30 @@ def edit_line(oid:int,lid:int,body:s.LinePatch,db:Session=Depends(db_session),u=
     after.setdefault('line_kind',x.line_kind)
     if before!=after:
         for k,v in after.items(): setattr(x,k,v)
+        if x.line_kind!='labor' and not has_accrual(db,oid):x.performed_by_id=None
         touch(o); event(db,u,'line.updated','order',oid,{'line_id':lid,'title':x.title,'before':before,'after':after,
             'previous_total':before['qty']*before['unit_price']-before['discount'],
             'new_total':x.qty*x.unit_price-x.discount}); db.commit()
+    return order_dict(db,o,u,True)
+
+@app.patch('/api/orders/{oid}/lines/{lid}/performer')
+def set_line_performer(oid:int,lid:int,body:s.LinePerformer,db:Session=Depends(db_session),u=Depends(require('orders'))):
+    o=get(db,Order,oid);check_version(o,body.version);editable(o)
+    x=get(db,OrderLine,lid)
+    if x.order_id!=oid:raise HTTPException(404,'Позиция не найдена')
+    if x.line_kind!='labor':raise HTTPException(422,'Исполнитель назначается только на работу инженера')
+    if has_accrual(db,oid):raise HTTPException(409,'Начисление уже зафиксировано. Для исправления обратитесь к руководителю')
+    from .assignment import validate_assignee
+    validate_assignee(db,body.performed_by_id)
+    if x.performed_by_id!=body.performed_by_id:
+        previous=x.performed_by_id or o.assignee_id
+        x.performed_by_id=body.performed_by_id
+        current=x.performed_by_id or o.assignee_id
+        touch(o);event(db,u,'line.performer_changed','order',oid,{'line_id':lid,'title':x.title,'performed_by_id':[previous,current]})
+        if current and current!=previous:
+            notify_staff(db,u,{current},o,'order_assigned','Назначена работа: '+x.title)
+        if o.status=='ready':accrue_on_close(db,u,o)
+        db.commit()
     return order_dict(db,o,u,True)
 
 @app.delete('/api/orders/{oid}/lines/{lid}')

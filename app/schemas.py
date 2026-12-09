@@ -103,6 +103,9 @@ class LineIn(Version):
     unit_price:int|None=Field(default=None,ge=0,le=100000000)
     unit_cost:int=Field(default=0,ge=0,le=100000000)
     warranty_months:int|None=Field(default=None,ge=1,le=1200)
+class LinePerformer(Version):
+    performed_by_id:int|None=Field(ge=1)
+
 class LinePatch(Version):
     line_kind:LineKind|None=None
     title:str=Field(min_length=1,max_length=200)

@@ -26,60 +26,84 @@ def lock_user(db,uid):
 def balance(db,uid):
     return int(db.scalar(select(func.coalesce(func.sum(WageEntry.amount),0)).where(WageEntry.user_id==uid)) or 0)
 
-def active_accrual(db,oid):
+def active_accruals(db,oid):
     reversed_ids=select(WageEntry.reverses_id).where(WageEntry.reverses_id.is_not(None))
-    return db.scalar(select(WageEntry).where(WageEntry.order_id==oid,WageEntry.kind=='accrual',WageEntry.id.not_in(reversed_ids)).order_by(WageEntry.id.desc()).limit(1))
+    return list(db.scalars(select(WageEntry).where(WageEntry.order_id==oid,WageEntry.kind=='accrual',WageEntry.id.not_in(reversed_ids)).order_by(WageEntry.id)))
+
+def active_accrual(db,oid):
+    rows=active_accruals(db,oid)
+    return rows[-1] if rows else None
+
+def has_accrual(db,oid):
+    return db.scalar(select(WageEntry.id).where(WageEntry.order_id==oid,WageEntry.kind=='accrual').limit(1)) is not None
+
+def freeze_performers(db,o):
+    if o.assignee_id is not None:
+        for x in lines(db,o.id):
+            if x.line_kind=='labor' and x.performed_by_id is None:x.performed_by_id=o.assignee_id
 
 def accrue_on_close(db,actor,o):
     if o.status not in ('ready','issued') or o.attributes.get('legacy_no_accrual'):return
     settings=org(db)
     if not o.wage_trigger:o.wage_trigger=settings.wage_trigger
     trigger=o.wage_trigger
+    if o.status=='issued':freeze_performers(db,o)
     if trigger=='paid_issued' and (o.status!='issued' or not o.paid_at):return
     if trigger=='paid' and not o.paid_at:return
-    if active_accrual(db,o.id):return
-    # A corrected payment may restore the original award, not use today's rate.
-    previous=db.scalar(select(WageEntry).where(WageEntry.order_id==o.id,WageEntry.kind=='accrual').order_by(WageEntry.id.desc()).limit(1))
-    if previous:
-        lock_user(db,previous.user_id)
-        if active_accrual(db,o.id):return
-        db.add(WageEntry(user_id=previous.user_id,actor_id=actor.id,order_id=o.id,kind='accrual',amount=previous.amount,basis=previous.basis,percent=previous.percent,breakdown=previous.breakdown,trigger=previous.trigger or 'paid_issued',note='Восстановление первоначального начисления'))
-        event(db,actor,'wage.accrued','wage',previous.user_id,{'order_id':o.id});return
-    if not o.assignee_id:return
-    employee=lock_user(db,o.assignee_id)
-    if not employee:return
-    if active_accrual(db,o.id):return
-    policy=settings.wage_rules.get(o.category,{})
-    basis=0;amount=0;breakdown=[];rates=set()
-    for x in lines(db,o.id):
+    if active_accruals(db,o.id):return
+    # Restore each employee's original award after reversing payment.
+    previous={}
+    for e in db.scalars(select(WageEntry).where(WageEntry.order_id==o.id,WageEntry.kind=='accrual').order_by(WageEntry.id)):
+        previous[e.user_id]=e
+    work=lines(db,o.id)
+    groups=defaultdict(list)
+    for x in work:
         if x.line_kind!='labor':continue
-        net=x.qty*x.unit_price-x.discount
-        p=db.get(PriceItem,x.price_item_id) if x.price_item_id else None
-        if p and p.wage_mode!='inherit':mode,value=p.wage_mode,p.wage_value
-        elif o.category=='cartridge' and (p.title if p else x.title).casefold().startswith('заправка') and settings.wage_refill_fixed is not None:
-            mode,value='fixed',settings.wage_refill_fixed
-        else:mode,value=policy.get('mode','inherit'),policy.get('value',0)
-        if mode=='inherit':mode,value='percent',employee.commission_percent if employee.commission_percent is not None else settings.wage_default_percent
-        if value is None or mode=='none' or net<=0:continue
-        accrued=(net*value+50)//100 if mode=='percent' else x.qty*value
-        basis+=net;amount+=accrued;rates.add((mode,value))
-        breakdown.append({'title':x.title,'qty':x.qty,'basis':net,'mode':mode,'value':value,'amount':accrued})
-    if not breakdown:return
-    rate=next(iter(rates))[1] if len(rates)==1 and next(iter(rates))[0]=='percent' else None
-    # Preserve the previous aggregate rounding for a single percentage.
-    if rate is not None:
-        amount=(basis*rate+50)//100
-        breakdown[-1]['amount']+=amount-sum(r['amount'] for r in breakdown)
-    db.add(WageEntry(user_id=employee.id,actor_id=actor.id,order_id=o.id,kind='accrual',amount=amount,basis=basis,percent=rate,breakdown=breakdown,trigger=trigger))
-    # Audit events visible to order staff must not expose wage details.
-    event(db,actor,'wage.accrued','wage',employee.id,{'order_id':o.id})
+        uid=x.performed_by_id or o.assignee_id
+        if uid is None and x.qty*x.unit_price-x.discount>0 and not previous:return
+        if uid is not None:groups[uid].append(x)
+    employees={uid:lock_user(db,uid) for uid in sorted(previous or groups)}
+    if active_accruals(db,o.id):return
+    if previous:
+        for uid,e in previous.items():
+            db.add(WageEntry(user_id=uid,actor_id=actor.id,order_id=o.id,kind='accrual',amount=e.amount,basis=e.basis,percent=e.percent,breakdown=e.breakdown,trigger=e.trigger or 'paid_issued',note='Восстановление первоначального начисления'))
+            event(db,actor,'wage.accrued','wage',uid,{'order_id':o.id})
+        return
+    policy=settings.wage_rules.get(o.category,{})
+    awarded=False
+    for uid,work in groups.items():
+        employee=employees[uid]
+        if not employee:continue
+        basis=0;amount=0;breakdown=[];rates=set()
+        for x in work:
+            net=x.qty*x.unit_price-x.discount
+            p=db.get(PriceItem,x.price_item_id) if x.price_item_id else None
+            if p and p.wage_mode!='inherit':mode,value=p.wage_mode,p.wage_value
+            elif o.category=='cartridge' and (p.title if p else x.title).casefold().startswith('заправка') and settings.wage_refill_fixed is not None:
+                mode,value='fixed',settings.wage_refill_fixed
+            else:mode,value=policy.get('mode','inherit'),policy.get('value',0)
+            if mode=='inherit':mode,value='percent',employee.commission_percent if employee.commission_percent is not None else settings.wage_default_percent
+            if value is None or mode=='none' or net<=0:continue
+            accrued=(net*value+50)//100 if mode=='percent' else x.qty*value
+            basis+=net;amount+=accrued;rates.add((mode,value))
+            breakdown.append({'line_id':x.id,'title':x.title,'qty':x.qty,'basis':net,'mode':mode,'value':value,'amount':accrued})
+        if not breakdown:continue
+        rate=next(iter(rates))[1] if len(rates)==1 and next(iter(rates))[0]=='percent' else None
+        if rate is not None:
+            amount=(basis*rate+50)//100
+            breakdown[-1]['amount']+=amount-sum(r['amount'] for r in breakdown)
+        db.add(WageEntry(user_id=uid,actor_id=actor.id,order_id=o.id,kind='accrual',amount=amount,basis=basis,percent=rate,breakdown=breakdown,trigger=trigger))
+        event(db,actor,'wage.accrued','wage',uid,{'order_id':o.id})
+        awarded=True
+    if awarded:freeze_performers(db,o)
 
 def reverse_accrual(db,actor,o):
-    a=active_accrual(db,o.id)
-    if not a or (a.trigger or 'paid_issued')=='completed':return
-    lock_user(db,a.user_id)
-    db.add(WageEntry(user_id=a.user_id,actor_id=actor.id,order_id=o.id,kind='reversal',amount=-a.amount,basis=a.basis,percent=a.percent,breakdown=a.breakdown,trigger=a.trigger or 'paid_issued',reverses_id=a.id,note='Исправление отметки оплаты'))
-    event(db,actor,'wage.reversed','wage',a.user_id,{'order_id':o.id})
+    rows=[a for a in active_accruals(db,o.id) if (a.trigger or 'paid_issued')!='completed']
+    for uid in sorted({a.user_id for a in rows}):lock_user(db,uid)
+    for a in active_accruals(db,o.id):
+        if (a.trigger or 'paid_issued')=='completed':continue
+        db.add(WageEntry(user_id=a.user_id,actor_id=actor.id,order_id=o.id,kind='reversal',amount=-a.amount,basis=a.basis,percent=a.percent,breakdown=a.breakdown,trigger=a.trigger or 'paid_issued',reverses_id=a.id,note='Исправление отметки оплаты'))
+        event(db,actor,'wage.reversed','wage',a.user_id,{'order_id':o.id})
 
 def entry_dict(e):
     return fields(e,'id','user_id','order_id','kind','amount','basis','percent','note','created_at','reverses_id','breakdown','trigger','wage_request_id')
