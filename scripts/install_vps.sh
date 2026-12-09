@@ -24,6 +24,6 @@ if [ ! -f .env ]; then
 fi
 docker compose -f compose.vps.yaml pull
 docker compose -f compose.vps.yaml up -d --wait
-printf '\nSC запущен. С компьютера администратора откройте SSH-туннель:\n'
-printf 'ssh -L 9232:127.0.0.1:9232 USER@VPS_IP\n'
-printf 'Затем http://localhost:9232 → первичная настройка → Сайт сервисного центра → Сервер и домены.\n'
+docker compose -f compose.vps.yaml exec -T \
+  -e "SC_PUBLIC_IP=${SC_PUBLIC_IP:-}" -e "SSH_CONNECTION=${SSH_CONNECTION:-}" \
+  -e "SC_FIRST_ACCESS=${SC_FIRST_ACCESS:-}" web python -m app.vps_first_access

@@ -83,6 +83,7 @@ def caddyfile(b):
         else:lines.append(' reverse_proxy '+upstream)
         lines.append('}')
     a=addresses(b)
+    if b.staff_mode=='ip':add('http://'+b.ip,'web:9232',redirect=a['staff'])
     if a['site']:add(a['site'],'site:9233',b.site_mode=='ip')
     if b.www:add('https://www.'+b.site_domain,'site:9233',redirect=a['site'])
     if a['staff']:add(a['staff'],'web:9232',b.staff_mode=='ip')

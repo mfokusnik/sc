@@ -107,7 +107,18 @@ jobs:
           mkdir "$RUNNER_TEMP/sc-install"
           cd "$RUNNER_TEMP/sc-install"
           trap 'docker compose -f compose.vps.yaml down -v; docker rm -f sc-test-registry' EXIT
-          sh "$GITHUB_WORKSPACE/scripts/install_vps.sh"
+          SC_FIRST_ACCESS=private sh "$GITHUB_WORKSPACE/scripts/install_vps.sh"
+          docker compose -f compose.vps.yaml exec -T web python - <<'PY'
+          from unittest.mock import patch
+          from app import vps_first_access as entry
+          real = entry.caddyfile
+          def local_certificate(routes):
+              return real(routes).replace(' tls {\\n  issuer acme {\\n   profile shortlived\\n  }\\n }', ' tls internal')
+          with patch.object(entry, 'server_ip', return_value='8.8.8.8'), patch.object(entry, 'caddyfile', local_certificate):
+              assert entry.first_access() == 'https://8.8.8.8'
+          PY
+          docker compose -f compose.vps.yaml cp proxy:/data/caddy/pki/authorities/local/root.crt /tmp/sc-first-access.crt
+          curl --noproxy '*' -fsS --cacert /tmp/sc-first-access.crt --connect-to 8.8.8.8:443:127.0.0.1:443 https://8.8.8.8/api/setup/status | jq -e '.required'
           sha256sum .env > before-update
           curl -fsS -H 'Content-Type: application/json' -d '{"login":"first-admin","password":"temporary-ci-password"}' http://127.0.0.1:9232/api/setup | jq -e '.user.login == "first-admin"'
           docker compose -f compose.vps.yaml down
