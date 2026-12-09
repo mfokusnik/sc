@@ -1,3 +1,4 @@
+# Release build: shared service performers and Russian grid localization.
 FROM node:22-bookworm-slim AS device-data
 ARG SC_WITH_DEVICE_LIBRARY=1
 RUN mkdir -p /device-data && if [ "$SC_WITH_DEVICE_LIBRARY" = 1 ]; then \
