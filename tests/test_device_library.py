@@ -12,6 +12,8 @@ def sample_catalog(tmp_path):
 def test_package_catalog_exact_and_unknown(tmp_path):
     cat=sample_catalog(tmp_path)
     assert all(s['available'] for s in cat.sources)
+    android=next(s for s in cat.sources if s['key']=='android')
+    assert android['count']==2 and android['technical_count']==1
     items=cat.find('printer','Принтер HP Test 123',exact=True)
     assert len(items)==1 and items[0]['specs']['Разрешение из каталога']=='600 × 600 dpi'
     assert not cat.find('printer','Test 12',exact=True)

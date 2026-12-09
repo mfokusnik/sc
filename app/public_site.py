@@ -2,7 +2,9 @@
 from datetime import timedelta
 from pathlib import Path
 from html import escape
-import re, secrets, threading, time
+import json, re, secrets, threading, time
+from io import BytesIO
+from PIL import Image, ImageOps
 from fastapi import FastAPI, Depends, Form, Request
 from fastapi.responses import HTMLResponse, Response, FileResponse
 from fastapi.exceptions import RequestValidationError
@@ -11,7 +13,7 @@ from sqlalchemy.orm import Session
 from .db import db_session, customer_db_session
 from .models import CustomerTracking, now
 from .domain import order_number
-from .website_config import normalize_tracking_phone, TOKEN
+from .website_config import normalize_tracking_phone, TOKEN, seo_metadata
 from .site_data import organization, settings as website_settings, categories as public_categories, prices as public_prices, tracked_orders
 from .public_origin import origin_allowed, configured_origin, request_origin, public_origin
 from .portal_accounts import router as portal_router, remember_order, saved_order, current_portal
@@ -43,7 +45,7 @@ def theme_css(o):
     variables=f':root{{--brand-deep:{deep};--brand-ink:{dark};--brand-accent:{accent};--brand-soft:{pale};}}'
     return variables+(STYLE+EXTRA_CSS+LANDING_CSS).replace('#173d32',dark).replace('#166348',accent).replace('#e2f1e8',pale)
 
-def shell(o,body,title,tracking=False,body_class='',description='',request=None):
+def shell(o,body,title,tracking=False,body_class='',description='',request=None,seo=None,cfg=None):
     logo='<img src="/logo" alt="">' if o.brand_icon else '<span class="brand-mark" aria-hidden="true">А</span>'
     links='<a href="/#devices">Техника</a><a href="/#prices">Цены</a><a href="/#process">Как работаем</a><a href="/#contacts">Контакты</a>'
     if tracking:links+='<a href="/#track">Статус ремонта</a><a class="account-nav" href="/account">Кабинет</a>'
@@ -51,12 +53,33 @@ def shell(o,body,title,tracking=False,body_class='',description='',request=None)
     desc=description or 'Ремонт и обслуживание компьютеров, ноутбуков, смартфонов, принтеров и другой техники.'
     class_attr=f' class="{e(body_class)}"' if body_class else ''
     canonical_url=(public_origin(request)+((request.scope.get('root_path') or '').rstrip('/'))+'/') if body_class=='site-home' and request is not None else None
+    extra=''
+    if seo and cfg:
+        desc=seo['description']
+        extra=f'<meta name="keywords" content="{e(seo["keywords"])}"><meta name="robots" content="{("index, follow" if cfg.seo_index else "noindex, follow")}">'
+        for key,value in [('google-site-verification',cfg.seo_google_verification),('yandex-verification',cfg.seo_yandex_verification)]:
+            if value:extra+=f'<meta name="{key}" content="{e(value)}">'
+        if canonical_url:
+            business={'@context':'https://schema.org','@type':'LocalBusiness','name':name(o),'url':canonical_url,'description':desc}
+            if o.phone:business['telephone']=o.phone
+            if o.address or cfg.seo_city.strip():
+                business['address']={'@type':'PostalAddress'}
+                if o.address:business['address']['streetAddress']=o.address
+                if cfg.seo_city.strip():business['address']['addressLocality']=cfg.seo_city.strip()
+            if o.brand_icon:business['logo']=canonical_url+'logo'
+            if share_image_available(o,cfg):business['image']=canonical_url+'social-image.jpg'
+            payload=json.dumps(business,ensure_ascii=False).replace('<','\\u003c').replace('>','\\u003e').replace('&','\\u0026')
+            extra+=f'<script type="application/ld+json">{payload}</script>'
     canonical=f'<link rel="canonical" href="{e(canonical_url)}">' if canonical_url else ''
-    page_title=title+' — '+name(o)
+    page_title=seo['title'] if seo else title+' — '+name(o)
     social=(f'<meta property="og:locale" content="ru_RU"><meta property="og:type" content="website"><meta property="og:site_name" content="{e(name(o))}"><meta property="og:title" content="{e(page_title)}"><meta property="og:description" content="{e(desc)}"><meta name="twitter:card" content="summary">')
-    if canonical_url:social+=f'<meta property="og:url" content="{e(canonical_url)}">'
+    if canonical_url:
+        social+=f'<meta property="og:url" content="{e(canonical_url)}">'
+        if cfg and share_image_available(o,cfg):
+            image=e(canonical_url+'social-image.jpg')
+            social=social.replace('content="summary"','content="summary_large_image"')+f'<meta property="og:image" content="{image}"><meta name="twitter:image" content="{image}">'
     theme=PALETTES.get(o.accent,PALETTES['teal'])[0]
-    return f'<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="{e(desc)}"><meta name="theme-color" content="{e(theme)}">{canonical}{social}<title>{e(page_title)}</title><style>{theme_css(o)}</style><script src="/assets/customer-site.js" defer></script></head><body{class_attr}><a class="skip-link" href="#main-content">К содержанию</a><header><nav aria-label="Основная навигация"><a class="brand" href="/">{logo}<span>{e(name(o))}</span></a><div class="links">{links}</div></nav></header><main id="main-content" class="wrap">{body}</main><footer><div class="wrap">{legal}{contact(o)}</div></footer></body></html>'
+    return f'<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="{e(desc)}"><meta name="theme-color" content="{e(theme)}"><link rel="icon" href="/favicon.ico" sizes="any">{canonical}{social}{extra}<title>{e(page_title)}</title><style>{theme_css(o)}</style><script src="/assets/customer-site.js" defer></script></head><body{class_attr}><a class="skip-link" href="#main-content">К содержанию</a><header><nav aria-label="Основная навигация"><a class="brand" href="/">{logo}<span>{e(name(o))}</span></a><div class="links">{links}</div></nav></header><main id="main-content" class="wrap">{body}</main><footer><div class="wrap">{legal}{contact(o)}</div></footer></body></html>'
 def tracking_form(token='',error=''):
     message=f'<div class="error" role="alert">{e(error)}</div>' if error else ''
     code='' if token else '<label for="code">Код с квитанции</label><input id="code" name="code" required maxlength="22" autocomplete="off" spellcheck="false">'
@@ -80,7 +103,7 @@ async def headers(request,call_next):
         elif not 0<=size<=4096:res=Response(status_code=413)
         else:res=await call_next(request)
     else:res=await call_next(request)
-    res.headers.update({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",'X-Robots-Tag':'index, follow' if request.url.path in ('/', (request.scope.get('root_path') or '').rstrip('/')+'/') else 'noindex, nofollow'})
+    res.headers.update({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",'X-Robots-Tag':res.headers.get('X-Robots-Tag','index, follow' if request.url.path in ('/', (request.scope.get('root_path') or '').rstrip('/')+'/','/favicon.ico','/logo','/social-image.jpg') or request.url.path.startswith('/assets/landing/') else 'noindex, nofollow')})
     prefix=(request.scope.get('root_path') or '').rstrip('/')
     if prefix:
         prefix_bytes=prefix.encode()
@@ -129,6 +152,32 @@ def logo(db:Session=Depends(db_session)):
     o=organization(db)
     if not o or not o.brand_icon:return Response(status_code=404)
     return Response(o.brand_icon,media_type='image/png')
+@app.get('/favicon.ico',include_in_schema=False)
+def favicon(db:Session=Depends(db_session)):
+    o=organization(db)
+    if o and o.brand_icon:return Response(o.brand_icon,media_type='image/png')
+    return FileResponse(Path(__file__).parent/'static'/'favicon.svg',media_type='image/svg+xml')
+
+def share_image_available(o,cfg):
+    return bool(o.brand_icon or (ART_DIR/'hero.webp').is_file())
+
+@app.get('/social-image.jpg',include_in_schema=False)
+def social_image(db:Session=Depends(db_session)):
+    o=organization(db)
+    if not o:return Response(status_code=404)
+    cfg=website_settings(db)
+    hero=ART_DIR/'hero.webp'
+    use_logo=bool(o.brand_icon and (cfg.seo_image=='logo' or not hero.is_file()))
+    if not use_logo and not hero.is_file():return Response(status_code=404)
+    with Image.open(BytesIO(o.brand_icon) if use_logo else hero) as image:
+        if use_logo:
+            canvas=Image.new('RGB',(1200,630),PALETTES.get(o.accent,PALETTES['teal'])[0])
+            logo=ImageOps.contain(image.convert('RGBA'),(420,420))
+            canvas.paste(logo,((1200-logo.width)//2,(630-logo.height)//2),logo)
+        else:canvas=ImageOps.fit(image.convert('RGB'),(1200,630))
+        out=BytesIO();canvas.save(out,format='JPEG',quality=88)
+    return Response(out.getvalue(),media_type='image/jpeg')
+
 # Public service directions are editorial groups, not counts of tariff rows.
 SHOWCASE_GROUPS=[
     ('computers','Компьютеры и ноутбуки','Компьютер не включается, тормозит или перегревается? Проверим систему, комплектующие и охлаждение; предложим подходящий вариант обслуживания.',['pc','laptop','monitor']),
@@ -432,7 +481,8 @@ def home(request:Request,db:Session=Depends(db_session)):
     )
     mobile_cta=(f'<a class="mobile-contact-cta" href="tel:{e(phone_number)}">Позвонить в сервисный центр</a>' if can_call else '<a class="mobile-contact-cta" href="#prices">Услуги и цены</a>')
     body='<div class="reading-progress" data-reading-progress aria-hidden="true"></div>'+hero+devices+pricing+process+tracking_section+faq_section+contact_section+mobile_cta
-    return HTMLResponse(shell(o,body,'Ремонт техники',tracking,body_class='site-home',description=description,request=request))
+    seo=seo_metadata(o,cfg,public_categories(o))
+    return HTMLResponse(shell(o,body,'Ремонт техники',tracking,body_class='site-home',description=description,request=request,seo=seo,cfg=cfg),headers={'X-Robots-Tag':'index, follow' if cfg.seo_index else 'noindex, follow'})
 
 _lock=threading.Lock()
 _buckets={}

@@ -24,6 +24,14 @@ class WebsiteIn(Strict):
     hours:str=Field(default='',max_length=300)
     public_url:str=Field(default='',max_length=300)
     tracking:bool=False
+    seo_title:str=Field(default='',max_length=160)
+    seo_description:str=Field(default='',max_length=320)
+    seo_keywords:str=Field(default='',max_length=500)
+    seo_city:str=Field(default='',max_length=100)
+    seo_index:bool=True
+    seo_image:Literal['hero','logo']='hero'
+    seo_google_verification:str=Field(default='',max_length=200,pattern=r'^[A-Za-z0-9_-]*$')
+    seo_yandex_verification:str=Field(default='',max_length=200,pattern=r'^[A-Za-z0-9_-]*$')
     # "all" is the zero-configuration mode: publish every active, priced item
     # and let the owner hide exceptions. "selected" preserves older allow-lists.
     price_mode:Literal['all','selected']='selected'
@@ -65,6 +73,15 @@ def website_settings(db):
             raw['tracking']=False
     return WebsiteIn.model_validate(raw)
 
+def seo_metadata(o,cfg,categories):
+    brand=o.brand_name or o.name
+    city=cfg.seo_city.strip()
+    title=cfg.seo_title.strip() or ('Ремонт техники'+(' — '+city if city else '')+' | '+brand)
+    text=' '.join((cfg.description or DEFAULT_DESCRIPTION).split())
+    description=cfg.seo_description.strip() or (text[:180].rsplit(' ',1)[0]+'…' if len(text)>180 else text)
+    keywords=cfg.seo_keywords.strip() or ', '.join(dict.fromkeys(['ремонт техники',brand,*[categories[k] for k in cfg.categories if k in categories],*([city] if city else [])]))[:500]
+    return {'title':title,'description':description,'keywords':keywords}
+
 def normalize_tracking_phone(value):
     if not isinstance(value,str) or len(value)>64 or not re.fullmatch(r'[+0-9\s().-]+',value):return None
     digits=re.sub(r'[^0-9]','',value)
@@ -95,7 +112,9 @@ def receipt_tracking(db,doc,layout,*,origin='',commit=True):
 def read_settings(request:Request,db:Session=Depends(db_session),u=Depends(require('settings'))):
     choices=[{'id':p.id,'title':p.title,'model':p.model,'price':p.price,'category':p.category} for p in db.scalars(select(PriceItem).where(PriceItem.active==True,PriceItem.price>0).order_by(PriceItem.category,PriceItem.title,PriceItem.id))]
     from .access import mail_config, mail_ready
-    return {'managed_proxy':bool(os.getenv('SC_PROXY_ADMIN')),'settings':website_settings(db).model_dump(),'origin':customer_origin(request,website_settings(db).public_url),'mail_configured':mail_ready(mail_config(db)),'prices':choices,'categories':[r for r in equipment_catalog(db) if r['active']]}
+    cfg=website_settings(db);o=org(db)
+    seo=seo_metadata(o,cfg,{r['key']:r['label'] for r in equipment_catalog(db) if r['active']})
+    return {'seo_effective':seo,'managed_proxy':bool(os.getenv('SC_PROXY_ADMIN')),'settings':website_settings(db).model_dump(),'origin':customer_origin(request,website_settings(db).public_url),'mail_configured':mail_ready(mail_config(db)),'prices':choices,'categories':[r for r in equipment_catalog(db) if r['active']]}
 
 @router.put('/api/website-settings')
 def save_settings(body:WebsiteIn,request:Request,db:Session=Depends(db_session),u=Depends(require('settings'))):

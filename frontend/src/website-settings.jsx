@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useState} from 'react';
-import {Alert,Badge,Button,Divider,Group,MultiSelect,Paper,SegmentedControl,Stack,Switch,Text,Textarea,TextInput} from '@mantine/core';
+import {Alert,Badge,Button,Divider,FileButton,Group,MultiSelect,Paper,SegmentedControl,Stack,Switch,Text,Textarea,TextInput} from '@mantine/core';
 import {Heading,Load,useAction,useData,notify} from './shared.jsx';
 import {api,rub} from './api.js';
 import {Infrastructure} from './infrastructure.jsx';
@@ -30,6 +30,7 @@ function Editor({data,dirty}){
  const [saved,S]=useState(()=>JSON.stringify(initial));
  const [publishedOrigin,PO]=useState(data.origin);
  const action=useAction();
+ const branding=useData(['branding'],'/branding');
  useEffect(()=>{
   if(data.managed_proxy){
    const public_url=data.settings.public_url||'';
@@ -85,6 +86,28 @@ function Editor({data,dirty}){
     <TextInput label="Заголовок" description="Крупная надпись на первом экране сайта." value={v.headline} maxLength={160} onChange={event=>patch({headline:event.currentTarget.value})} disabled={action.busy}/>
     <Textarea label="Короткое описание" description="Несколько предложений о том, чем занимается сервисный центр." value={v.description} maxLength={1000} minRows={3} autosize onChange={event=>patch({description:event.currentTarget.value})} disabled={action.busy}/>
     <Textarea label="Режим работы" description="Показывается в контактах. Оставьте пустым, если график пока не указан." value={v.hours} maxLength={300} minRows={2} autosize onChange={event=>patch({hours:event.currentTarget.value})} disabled={action.busy}/>
+   </Stack>
+  </Paper>
+
+  <Paper withBorder radius="lg" p="lg">
+   <Stack gap="md">
+    <div><Text fw={750} size="lg">SEO и продвижение</Text><Text size="sm" c="dimmed">Настройки поисковой выдачи, фавикона и карточки ссылки. Пустые поля заполняются автоматически из названия, описания и опубликованных услуг.</Text></div>
+    <Group align="center">
+     <img src={'/favicon.ico?v='+(branding.data?.icon||'default')} alt="Фавикон" width={48} height={48} style={{objectFit:'contain'}}/>
+     <FileButton accept="image/png,image/jpeg,image/webp" onChange={file=>{if(file){const form=new FormData();form.append('file',file);action.run(()=>api('/settings/icon','PUT',form),()=>notify('Логотип и фавикон обновлены'))}}}>{props=><Button {...props} variant="light" disabled={action.busy}>Загрузить логотип / фавикон</Button>}</FileButton>
+     <Text size="xs" c="dimmed">Общий логотип организации и публичного сайта.</Text>
+    </Group>
+    <TextInput label="Город / населённый пункт" description="Для локального поиска; указывайте фактическое место работы." value={v.seo_city||''} maxLength={100} onChange={e=>patch({seo_city:e.currentTarget.value})}/>
+    <TextInput label="SEO-заголовок (title)" placeholder={data.seo_effective?.title} value={v.seo_title||''} maxLength={160} onChange={e=>patch({seo_title:e.currentTarget.value})}/>
+    <Textarea label="SEO-описание (description)" placeholder={data.seo_effective?.description} value={v.seo_description||''} maxLength={320} autosize minRows={2} onChange={e=>patch({seo_description:e.currentTarget.value})}/>
+    <Textarea label="Ключевые слова" placeholder={data.seo_effective?.keywords} description="Через запятую. Google не использует этот метатег для ранжирования; важнее реальные тексты и услуги сайта." value={v.seo_keywords||''} maxLength={500} autosize minRows={2} onChange={e=>patch({seo_keywords:e.currentTarget.value})}/>
+    <SegmentedControl fullWidth value={v.seo_image||'hero'} onChange={seo_image=>patch({seo_image})} data={[{value:'hero',label:'Баннер для соцсетей'},{value:'logo',label:'Логотип для соцсетей'}]}/>
+    <Switch label="Разрешить индексацию главной страницы" description="Клиентский кабинет и страницы проверки заявок не индексируются независимо от этой настройки." checked={v.seo_index!==false} onChange={e=>patch({seo_index:e.currentTarget.checked})}/>
+    <Divider/>
+    <Text fw={650}>Подтверждение сайта в поисковых системах</Text>
+    <TextInput label="Google Search Console" description="Только значение content метатега google-site-verification." value={v.seo_google_verification||''} maxLength={200} onChange={e=>patch({seo_google_verification:e.currentTarget.value})}/>
+    <TextInput label="Яндекс Вебмастер" description="Только значение content метатега yandex-verification." value={v.seo_yandex_verification||''} maxLength={200} onChange={e=>patch({seo_yandex_verification:e.currentTarget.value})}/>
+    {publishedOrigin&&<Group gap="xs"><Button component="a" variant="subtle" href={publishedOrigin+'/sitemap.xml'} target="_blank" rel="noopener noreferrer">Sitemap.xml</Button><Button component="a" variant="subtle" href={publishedOrigin+'/robots.txt'} target="_blank" rel="noopener noreferrer">Robots.txt</Button><Button component="a" variant="subtle" href={publishedOrigin+'/social-image.jpg'} target="_blank" rel="noopener noreferrer">Превью ссылки</Button></Group>}
    </Stack>
   </Paper>
 

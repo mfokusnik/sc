@@ -79,7 +79,8 @@ class Catalog:
         for key,path,reader in [('foomatic',printer_path,printer_rows),('android',android_path,android_rows)]:
             try:rows=list(reader(path))
             except (OSError,ValueError,TypeError,AttributeError):rows=[]
-            self.sources.append({'key':key,**SOURCES[key],'count':len(rows),'available':bool(rows)})
+            detailed=sum(any(k not in ('Производитель','Дата выпуска') for k in row['specs']) for row in rows)
+            self.sources.append({'key':key,**SOURCES[key],'count':len(rows),'technical_count':detailed,'available':bool(rows)})
             for row in rows:
                 tokens={norm(x) for x in [row['name'],*row['aliases']] if norm(x)}
                 self.rows.append((row,tokens))

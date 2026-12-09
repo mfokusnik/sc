@@ -548,3 +548,27 @@ def test_service_chapters_are_visible_without_script_and_use_only_public_tariffs
         assert 'Стоимость уточняется после диагностики' in html
     finally:
         public_site.app.dependency_overrides.clear()
+
+
+def test_seo_settings_and_public_favicon(env):
+    make,factory=env;admin=make()
+    def dep():
+        with factory() as session:yield session
+    public_site.app.dependency_overrides[db.db_session]=dep
+    try:
+        public=TestClient(public_site.app,base_url='https://customer.example.org')
+        assert public.get('/favicon.ico').status_code==200
+        cfg=ok(admin.get('/api/website-settings'))['settings']
+        cfg.update(seo_title='Ремонт & сервис',seo_description='Описание сервиса',seo_keywords='ремонт, ноутбук',seo_city='Обь',seo_google_verification='abc-123',seo_yandex_verification='def456',seo_index=False)
+        ok(admin.put('/api/website-settings',json=cfg))
+        page=public.get('/')
+        assert '<title>Ремонт &amp; сервис</title>' in page.text
+        assert 'name="keywords" content="ремонт, ноутбук"' in page.text
+        assert 'name="google-site-verification" content="abc-123"' in page.text
+        assert 'name="yandex-verification" content="def456"' in page.text
+        assert 'application/ld+json' in page.text and '"addressLocality": "Обь"' in page.text
+        assert 'rel="icon" href="/favicon.ico"' in page.text
+        assert page.headers['X-Robots-Tag']=='noindex, follow'
+        assert public.get('/account/login').headers['X-Robots-Tag']=='noindex, nofollow'
+    finally:
+        public_site.app.dependency_overrides.clear()
