@@ -15,6 +15,13 @@ def portal_login(client,data):
     return client.post('/account/login',data={**data,'csrf':csrf})
 
 
+def test_tracking_section_wrapper_uses_full_width_and_inner_grid_owns_columns():
+    css=public_site.theme_css(SimpleNamespace(accent='teal'))
+    assert '.tracking-section{display:block}' in css
+    assert '.tracking-section{display:grid' not in css
+    assert '.tracking-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(320px,.9fr)' in css
+
+
 def test_phone_formats():
     for number in ('+7 (900) 123-45-67','79001234567','89001234567','9001234567'):
         assert normalize_tracking_phone(number)=='79001234567'
