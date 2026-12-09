@@ -67,6 +67,16 @@ def test_shared_repair_individual_wages_and_payment_correction(env):
     assert ledger(first)['entries'][0]['breakdown'][0]['title']=='USB'
     assert ledger(second)['entries'][0]['breakdown'][0]['title']=='Windows'
     assert o['line_performers_locked']
+    # The monthly bonus must count only the employee's own services, even
+    # when the responsible engineer is not among the selected employees.
+    from app.wage_bonuses import BonusRule,calculate
+    from app.domain import business_date
+    _,factory=env
+    with factory() as db:
+        month=business_date(db)[:7]
+        rule=BonusRule(key='windows-revenue',name='Работы',enabled=True,employees=[other],metric='service_revenue',value=1000,effective_month=month)
+        rows=calculate(db,month,[rule])['rows']
+        assert len(rows)==1 and rows[0]['user_id']==other and rows[0]['actual']==100000
     o=ok(first.patch(url+'/payment',json={'version':o['version'],'paid':False}))
     assert ledger(first)['account']['balance']==ledger(second)['account']['balance']==0
     ok(admin.put('/api/wage-policy',json={'trigger':'paid_issued','default_percent':20,'rules':{}}))
