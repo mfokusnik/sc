@@ -218,7 +218,7 @@ class Organization(Base):
     wage_refill_fixed: Mapped[int|None] = mapped_column(BigInteger,nullable=True)
     wage_rules: Mapped[dict] = mapped_column(JSON,default=dict)
     wage_bonus_rules: Mapped[list|None] = mapped_column(JSON,nullable=True)
-    device_library_enabled: Mapped[bool] = mapped_column(Boolean,default=True,server_default='true')
+    device_library_enabled: Mapped[bool] = mapped_column(Boolean,default=False,server_default='false')
 
 class DeviceModel(Base):
     __tablename__='device_models'
