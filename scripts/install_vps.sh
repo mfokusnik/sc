@@ -5,7 +5,9 @@ umask 077
 command -v docker >/dev/null && docker compose version >/dev/null || { echo 'Требуется Docker с плагином Compose v2.' >&2; exit 1; }
 command -v curl >/dev/null || { echo 'Для загрузки файлов требуется curl.' >&2; exit 1; }
 SC_SOURCE=${SC_SOURCE:-https://raw.githubusercontent.com/mfokusnik/sc/main}
-mkdir -p deploy seed
+mkdir -p deploy
+# The web container runs as a non-root user and probes two fixed seed filenames.
+if [ ! -d seed ]; then mkdir -m 711 seed; fi
 # Do not overwrite local configuration or secrets on update.
 stage=$(mktemp -d ./.sc-install.XXXXXX)
 trap 'rm -rf "$stage"' EXIT

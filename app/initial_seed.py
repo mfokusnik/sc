@@ -34,8 +34,12 @@ HEADERS = {
 def seed_path():
     # Fixed server-side paths; no browser-selected filesystem access.
     for path in (ROOT / 'seed' / 'sc_seed.xlsx', ROOT / 'seed' / 'sc_seed_with_refills.xlsx', ROOT / 'sc_seed.xlsx', ROOT / 'sc_seed_with_refills.xlsx'):
-        if path.is_file() and not path.is_symlink():
-            return path
+        try:
+            if path.is_file() and not path.is_symlink():
+                return path
+        except PermissionError:
+            # Optional bind mount may belong to the host user; upload remains available.
+            continue
     return None
 
 

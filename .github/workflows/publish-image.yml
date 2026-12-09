@@ -123,7 +123,7 @@ jobs:
           docker compose -f compose.vps.yaml cp proxy:/data/caddy/pki/authorities/local/root.crt /tmp/sc-first-access.crt
           curl --noproxy '*' -fsS --cacert /tmp/sc-first-access.crt --connect-to 192.0.2.20:443:127.0.0.1:443 https://192.0.2.20/api/setup/status | jq -e '.required'
           sha256sum .env > before-update
-          curl -fsS -H 'Content-Type: application/json' -d '{"login":"first-admin","password":"temporary-ci-password"}' http://127.0.0.1:9232/api/setup | jq -e '.user.login == "first-admin"'
+          curl --noproxy '*' --cacert /tmp/sc-first-access.crt --connect-to 192.0.2.20:443:127.0.0.1:443 -fsS -H 'Origin: https://192.0.2.20' -H 'Content-Type: application/json' -d '{"login":"first-admin","password":"temporary-ci-password"}' https://192.0.2.20/api/setup | jq -e '.user.login == "first-admin"'
           docker compose -f compose.vps.yaml down
           sh "$GITHUB_WORKSPACE/scripts/install_vps.sh"
           sha256sum -c before-update
