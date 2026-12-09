@@ -41,6 +41,23 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Verify offline device catalog in built image
+        run: |
+          docker run --rm --network none -i sc-build-test:local python - <<'PY'
+          from pathlib import Path
+          from app.device_packages import catalog
+          c = catalog()
+          sources = {s['key']:s for s in c.sources}
+          assert sources['android']['available']
+          assert sources['techapi']['technical_count'] >= 1000
+          assert Path('/opt/sc-device-data/TECHAPI-LICENSE.md').is_file()
+          for query in ('Huawei Honor 5C', 'NEM-L21'):
+              rows = c.find('phone', query, exact=True, limit=7)
+              assert any(r.get('upstream_verified') and r['specs'].get('Аккумулятор') == '3000 мА·ч' and r['specs'].get('ОЗУ') == '2 ГБ' for r in rows), (query, rows)
+          from collections import Counter
+          print('Offline technical catalog:', Counter(row['category'] for row, _ in c.rows if row.get('upstream_verified')))
+          print('Source coverage:', [(s['key'], s['count'], s['technical_count']) for s in c.sources])
+          PY
       - name: Test domain configuration and actual VPS stack
         env:
           POSTGRES_PASSWORD: ci-synthetic
