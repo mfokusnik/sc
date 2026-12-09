@@ -1,0 +1,44 @@
+name: Service desk shift rehearsal
+on:
+  push:
+    branches: [audit/service-shift-20261209]
+permissions:
+  contents: read
+jobs:
+  shift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CHROMIUM_PATH: /usr/bin/google-chrome
+      UI_SCREENSHOTS: artifacts/shift
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare synthetic workstations
+        run: |
+          pip install -q -r requirements-dev.txt
+          (cd frontend && npm ci --no-audit --no-fund && npm run build)
+          mkdir -p app/ui artifacts/shift
+          cp -a frontend/dist/. app/ui/
+      - name: Partial payment and warranty state transitions
+        run: python -m pytest -q tests/test_order_payments.py tests/test_warranty_return.py
+      - name: Mobile cartridge intake and printed receipts
+        if: ${{ !cancelled() }}
+        run: python scripts/frontdesk_smoke.py
+      - name: Engineer and buyer handoff and retail sale
+        if: ${{ !cancelled() }}
+        run: python scripts/frontdesk_smoke.py --collaboration-sales
+      - name: Employee payout and director balance
+        if: ${{ !cancelled() }}
+        run: python scripts/frontdesk_smoke.py --wages
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: synthetic-shift
+          path: artifacts/shift
+          retention-days: 5
