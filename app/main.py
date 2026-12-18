@@ -50,6 +50,8 @@ from .portal_accounts import cleanup_expired_guests
 app.include_router(import_router)
 app.include_router(analytics_router)
 app.include_router(client_router)
+from .internal_tags import router as internal_tags_router
+app.include_router(internal_tags_router)
 app.include_router(knowledge_router)
 app.include_router(setup_router)
 from .discussion import router as discussion_router
