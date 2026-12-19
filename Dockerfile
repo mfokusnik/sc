@@ -1,4 +1,4 @@
-# Release build: shared service performers and Russian grid localization.
+# Release build: shared service performers, Russian grid localization and private client/order tags (migration 0043).
 FROM node:22-bookworm-slim AS device-data
 ARG SC_WITH_DEVICE_LIBRARY=1
 RUN mkdir -p /device-data && if [ "$SC_WITH_DEVICE_LIBRARY" = 1 ]; then \
