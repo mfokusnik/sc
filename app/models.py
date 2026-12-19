@@ -583,3 +583,30 @@ class PortalChallenge(Base):
     token_hash: Mapped[str] = mapped_column(String(64))
     sent_at: Mapped[datetime] = mapped_column(DateTime)
     expires_at: Mapped[datetime] = mapped_column(DateTime,index=True)
+
+class InternalTag(Base):
+    """Reusable staff-only label; never a business rule."""
+    __tablename__='internal_tags'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    scope: Mapped[str] = mapped_column(String(12))
+    name: Mapped[str] = mapped_column(String(80))
+    name_key: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(String(300),default='')
+    icon: Mapped[str] = mapped_column(String(24),default='tag')
+    show_in_summary: Mapped[bool] = mapped_column(Boolean,default=False)
+    active: Mapped[bool] = mapped_column(Boolean,default=True)
+    __table_args__=(UniqueConstraint('scope','name_key',name='uq_internal_tag_scope_name'),
+                    CheckConstraint("scope IN ('client','order')",name='ck_internal_tag_scope'))
+
+class InternalTagAssignment(Base):
+    __tablename__='internal_tag_assignments'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tag_id: Mapped[int] = mapped_column(ForeignKey('internal_tags.id'),index=True)
+    client_id: Mapped[int|None] = mapped_column(ForeignKey('clients.id',ondelete='CASCADE'),index=True,nullable=True)
+    order_id: Mapped[int|None] = mapped_column(ForeignKey('orders.id',ondelete='CASCADE'),index=True,nullable=True)
+    note: Mapped[str] = mapped_column(String(500),default='')
+    actor_id: Mapped[int|None] = mapped_column(ForeignKey('users.id',ondelete='SET NULL'),nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=now)
+    __table_args__=(CheckConstraint('(client_id IS NOT NULL AND order_id IS NULL) OR (client_id IS NULL AND order_id IS NOT NULL)',name='ck_internal_tag_target'),
+                    UniqueConstraint('client_id','tag_id',name='uq_internal_tag_client'),
+                    UniqueConstraint('order_id','tag_id',name='uq_internal_tag_order'))

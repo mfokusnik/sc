@@ -4,7 +4,7 @@ import {navLayout,mayOpen,sectionFor,personalMenu} from '../src/navigation.js';
 const has=xs=>p=>xs.includes(p);
 test('administrator settings separate from work and management',()=>{
  const h=has(['orders','intake','pricing','settings','archive','users','reports','wages','staff_access','staff_profiles','own_wages','buy']);const l=navLayout(h);
- assert.equal(l.work.length,8);assert.ok(l.work.includes('messages'));assert.equal(l.admin.length,17);assert.ok(l.admin.includes('device-library'));assert.ok(l.admin.includes('print-templates'));
+ assert.equal(l.work.length,8);assert.ok(l.work.includes('messages'));assert.equal(l.admin.length,18);assert.ok(l.admin.includes('device-library'));assert.ok(l.admin.includes('print-templates'));
  assert.ok(!l.work.includes('prices'));assert.ok(!l.manager.includes('prices'));
  assert.equal(sectionFor('intake-settings',l),'administration');assert.equal(sectionFor('journal-layout',l),'administration');assert.equal(sectionFor('mine',l),'orders');
 });
@@ -32,3 +32,5 @@ test('staff responsibilities are restricted to managers',()=>{assert.ok(mayOpen(
 test('equipment catalog is admin-only',()=>{assert.ok(mayOpen('equipment-catalog',has(['settings'])));assert.ok(!mayOpen('equipment-catalog',has(['forms'])));});
 
 test('public website settings remain admin-only',()=>{assert.ok(mayOpen('website',has(['settings'])));assert.ok(!mayOpen('website',has(['orders','forms'])))});
+
+test('internal tags catalog is admin only',()=>{assert.ok(mayOpen('internal-tags',has(['settings'])));assert.ok(!mayOpen('internal-tags',has(['orders','forms'])))});

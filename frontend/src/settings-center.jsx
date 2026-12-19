@@ -3,6 +3,7 @@ import {Box,Group,Paper,SimpleGrid,Stack,Text,TextInput,Title,UnstyledButton} fr
 import {IconSearch,IconChevronRight} from '@tabler/icons-react';
 import {Heading} from './shared.jsx';
 export const descriptions={
+ 'internal-tags':'Справочные теги клиентов и заявок, иконки и отображение',
  'equipment-catalog':'Категории, иконки, порядок и доступность при приёмке',
  'device-library':'Готовые каталоги моделей, характеристики и включение модуля',
  website:'Публичный сайт, SEO, фавикон, услуги, цены и проверка ремонта',
@@ -26,7 +27,7 @@ export const descriptions={
  'staff-access':'Логины, пароли и восстановление доступа инженеров'
 };
 const sections={
- administration:[['Рабочие процессы',['equipment-catalog','intake-settings','print-templates','status-settings','journal-layout','operations']],['Услуги и расчёты',['prices','rules','wage-policy']],['Организация и доступ',['settings','website','users','staff-profiles','mail']],['Данные',['device-library','import','backup']]],
+ administration:[['Рабочие процессы',['equipment-catalog','internal-tags','intake-settings','print-templates','status-settings','journal-layout','operations']],['Услуги и расчёты',['prices','rules','wage-policy']],['Организация и доступ',['settings','website','users','staff-profiles','mail']],['Данные',['device-library','import','backup']]],
  management:[['Рабочие процессы',['intake-settings','print-templates','status-settings','journal-layout']],['Результаты работы',['reports','daily-report']],['Сотрудники',['wages','staff-profiles','staff-access','wage-policy']],['Прайс и коммерция',['prices','rules']]]
 };
 export function SettingsCenter({kind,allowed,items,go}){
